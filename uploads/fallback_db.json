@@ -27,5 +27,7 @@
   "budgetAllocations": [],
   "payrollRecords": [],
   "payrollDisbursements": [],
-  "rolePermissions": []
+  "rolePermissions": [],
+  "notificationEndpoints": [],
+  "notificationPreferences": []
 }

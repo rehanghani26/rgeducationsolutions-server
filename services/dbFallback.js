@@ -33,6 +33,8 @@ const initialDb = {
   exams: [],
   notices: [],
   notifications: [],
+  notificationEndpoints: [],
+  notificationPreferences: [],
   library: [],
   otps: [],
   results: [],
@@ -83,6 +85,8 @@ const loadData = () => {
       if (!db.exams) db.exams = [];
       if (!db.notices) db.notices = [];
       if (!db.notifications) db.notifications = [];
+      if (!db.notificationEndpoints) db.notificationEndpoints = [];
+      if (!db.notificationPreferences) db.notificationPreferences = [];
       if (!db.library) db.library = [];
       if (!db.otps) db.otps = [];
       if (!db.results) db.results = [];

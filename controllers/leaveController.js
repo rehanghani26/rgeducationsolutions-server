@@ -11,6 +11,12 @@ import LeaveRequest from '../models/LeaveRequest.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { getSchool } from '../services/procurementStore.js';
+import {
+  notifyLeaveApplied,
+  notifyLeaveCancelled,
+  notifyLeaveReviewed,
+} from '../services/notifications/leaveNotifications.js';
 import {
   calculateLeaveDays,
   generateLeaveCode,
@@ -414,6 +420,13 @@ export const requestLeave = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    await notifyLeaveApplied({
+      schoolId: getSchool(req),
+      sessionId: scope?.sessionId || record.sessionId || null,
+      actor: req.user,
+      leave: record,
+    });
+
     return sendCreated(res, 'Leave application submitted successfully.', {
       leave: record,
     });
@@ -442,6 +455,7 @@ export const reviewLeave = async (req, res) => {
     const isAdminReviewer = ['super-admin', 'superadmin', 'school-admin', 'admin', 'principal', 'director'].includes(reviewerRole);
 
     let leave = null;
+    let syncResult = null;
 
     if (checkFallback()) {
       leave = FallbackDb.findById('leaveRequests', id);
@@ -472,7 +486,7 @@ export const reviewLeave = async (req, res) => {
       };
 
       if (status === 'approved') {
-        const syncResult = await syncLeaveWithAttendance(leave, req.user);
+        syncResult = await syncLeaveWithAttendance(leave, req.user);
         leave.attendanceSync = {
           isSynced: syncResult.success,
           syncedDates: syncResult.syncedDates,
@@ -506,7 +520,7 @@ export const reviewLeave = async (req, res) => {
       };
 
       if (status === 'approved') {
-        const syncResult = await syncLeaveWithAttendance(leave, req.user);
+        syncResult = await syncLeaveWithAttendance(leave, req.user);
         leave.attendanceSync = {
           isSynced: syncResult.success,
           syncedDates: syncResult.syncedDates,
@@ -526,6 +540,14 @@ export const reviewLeave = async (req, res) => {
       details: `Leave ${leave.leaveCode} marked as ${status} by ${req.user?.name || 'Admin'}`,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+    });
+
+    await notifyLeaveReviewed({
+      schoolId: getSchool(req),
+      sessionId: getAcademicScope()?.sessionId || leave.sessionId || null,
+      actor: req.user,
+      leave,
+      syncResult,
     });
 
     return sendSuccess(
@@ -549,6 +571,7 @@ export const cancelLeave = async (req, res) => {
   try {
     const { id } = req.params;
     let leave = null;
+    let hadAttendanceSync = false;
 
     if (checkFallback()) {
       leave = FallbackDb.findById('leaveRequests', id);
@@ -560,6 +583,7 @@ export const cancelLeave = async (req, res) => {
       }
 
       if (leave.status === 'approved') {
+        hadAttendanceSync = Boolean(leave.attendanceSync?.syncedAttendanceIds?.length);
         await reverseAttendanceSync(leave);
       }
 
@@ -575,6 +599,7 @@ export const cancelLeave = async (req, res) => {
       }
 
       if (leave.status === 'approved') {
+        hadAttendanceSync = Boolean(leave.attendanceSync?.syncedAttendanceIds?.length);
         await reverseAttendanceSync(leave);
       }
 
@@ -590,6 +615,14 @@ export const cancelLeave = async (req, res) => {
       details: `Leave application ${leave.leaveCode} cancelled.`,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+    });
+
+    await notifyLeaveCancelled({
+      schoolId: getSchool(req),
+      sessionId: getAcademicScope()?.sessionId || leave.sessionId || null,
+      actor: req.user,
+      leave,
+      hadAttendanceSync,
     });
 
     return sendSuccess(res, 'Leave application cancelled successfully.', { leave });

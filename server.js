@@ -37,6 +37,7 @@ import financeRoutes from "./routes/financeRoutes.js";
 import homeworkRoutes from "./routes/homeworkRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import onlineClassRoutes from "./routes/onlineClassRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
 import periodRoutes from "./routes/periodRoutes.js";
@@ -199,6 +200,7 @@ app.use(["/api/v1/role-access", "/api/role-access"], roleAccessRoutes);
 
 app.use("/api/v1/classes", classRoutes); // ClassRoom module
 app.use(["/api/v1/leaves", "/api/leaves"], leaveRoutes); // Universal Leave Management module
+app.use(["/api/v1/notifications", "/api/notifications"], notificationRoutes); // Modular Notification Hub
 
 // Forward notices endpoints to ERP notice board routes
 app.use(["/api/v1/notices", "/api/notices"], (req, res, next) => {

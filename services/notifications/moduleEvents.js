@@ -1,0 +1,122 @@
+/**
+ * @file moduleEvents.js
+ * @description Central registry of ERP notification modules and event definitions.
+ * New modules (fees, exams, homework, payroll, library, etc.) can register events here
+ * and invoke dispatchNotification() without duplicating delivery logic.
+ */
+
+export const NOTIFICATION_MODULES = [
+  {
+    key: 'attendance',
+    label: 'Attendance',
+    type: 'attendance',
+    description: 'Student and staff absence, late arrival, and daily sheet alerts.',
+    active: true,
+    defaultRoute: '/attendance',
+    events: {
+      STUDENT_ABSENT: 'attendance.student.absent',
+      STUDENT_LATE: 'attendance.student.late',
+      STAFF_ABSENT: 'attendance.staff.absent',
+      STAFF_LATE: 'attendance.staff.late',
+      STAFF_SUMMARY: 'attendance.staff.summary',
+    },
+  },
+  {
+    key: 'leave',
+    label: 'Leave Management',
+    type: 'leave',
+    description: 'Leave submission, approval/rejection, cancellation, and attendance sync alerts.',
+    active: true,
+    defaultRoute: '/leave',
+    events: {
+      APPLIED: 'leave.applied',
+      APPROVED: 'leave.approved',
+      REJECTED: 'leave.rejected',
+      CANCELLED: 'leave.cancelled',
+      ATTENDANCE_SYNCED: 'leave.attendance_synced',
+    },
+  },
+  // Planned modules ready for plug-and-play connection
+  {
+    key: 'fees',
+    label: 'Fees & Finance',
+    type: 'finance',
+    description: 'Fee due reminders, payment receipts, and overdue alerts.',
+    active: false,
+    defaultRoute: '/fees',
+    events: {
+      RECEIPT_ISSUED: 'fees.receipt_issued',
+      DUE_REMINDER: 'fees.due_reminder',
+    },
+  },
+  {
+    key: 'exams',
+    label: 'Exams & Results',
+    type: 'academic',
+    description: 'Exam timetable announcements and published result notifications.',
+    active: false,
+    defaultRoute: '/exams',
+    events: {
+      SCHEDULED: 'exams.scheduled',
+      RESULTS_PUBLISHED: 'exams.results_published',
+    },
+  },
+  {
+    key: 'homework',
+    label: 'Homework & Assignments',
+    type: 'academic',
+    description: 'New assignments, submission reminders, and grading updates.',
+    active: false,
+    defaultRoute: '/homework',
+    events: {
+      ASSIGNED: 'homework.assigned',
+      GRADED: 'homework.graded',
+    },
+  },
+  {
+    key: 'notices',
+    label: 'Notice Board',
+    type: 'general',
+    description: 'Campus-wide circulars and urgent announcements.',
+    active: false,
+    defaultRoute: '/notifications',
+    events: {
+      PUBLISHED: 'notices.published',
+    },
+  },
+  {
+    key: 'payroll',
+    label: 'Payroll',
+    type: 'hr',
+    description: 'Salary disbursement and payslip notifications.',
+    active: false,
+    defaultRoute: '/payroll',
+    events: {
+      DISBURSED: 'payroll.disbursed',
+    },
+  },
+  {
+    key: 'inventory',
+    label: 'Inventory & Library',
+    type: 'inventory',
+    description: 'Low-stock alerts and library book due reminders.',
+    active: false,
+    defaultRoute: '/inventory',
+    events: {
+      LOW_STOCK: 'inventory.low_stock',
+      BOOK_DUE: 'library.book_due',
+    },
+  },
+];
+
+const MODULE_MAP = new Map(NOTIFICATION_MODULES.map((m) => [m.key, m]));
+
+export const getRegisteredModules = () => NOTIFICATION_MODULES;
+
+export const getModuleMeta = (moduleKey) =>
+  MODULE_MAP.get(String(moduleKey || '').trim().toLowerCase()) || {
+    key: String(moduleKey || 'general').toLowerCase(),
+    label: 'General',
+    type: 'general',
+    defaultRoute: '/notifications',
+  };

@@ -20,6 +20,7 @@ import ClassRoom from '../models/ClassRoom.js';
 import { FallbackDb } from '../services/dbFallback.js';
 import { parsePagination, paginateResult } from '../utils/paginateQuery.js';
 import { logActivity } from '../utils/activityLogger.js';
+import { notifyAttendanceRecorded } from '../services/notifications/attendanceNotifications.js';
 import { escapeRegex, isValidObjectId } from '../utils/commonUtil.js';
 import { MONTH_NAMES } from '../constants/index.js';
 import {
@@ -1276,6 +1277,13 @@ export const createAttendance = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    await notifyAttendanceRecorded({
+      schoolId: getSchool(req),
+      sessionId: getAcademicScope()?.sessionId || null,
+      actor: req.user,
+      record,
+    });
+
     return sendCreated(res, 'Attendance recorded successfully', { record });
   } catch (error) {
     console.error('createAttendance error:', error);
@@ -1331,6 +1339,16 @@ export const updateAttendance = async (req, res) => {
     const { dayKey, takenAt, formattedStudents, attendancePayload } =
       await prepareAttendanceRequest(req, mergedBody, { excludeId: idStr(existingRecord) });
 
+    const previousStudentsSnapshot = (
+      existingRecord.students ||
+      existingRecord.records ||
+      existingRecord.attendance ||
+      []
+    ).map((item) => ({
+      studentId: item.studentId || item.memberId || item.id || item._id,
+      status: item.status,
+    }));
+
     let record;
     if (checkFallback()) {
       record = FallbackDb.update('attendance', idStr(existingRecord), attendancePayload);
@@ -1347,6 +1365,14 @@ export const updateAttendance = async (req, res) => {
       details: `Updated ${attendancePayload.type} attendance for ${attendancePayload.classSection || attendancePayload.className} (${formattedStudents.length} members, Date: ${dayKey}, Updated On: ${takenAt.toISOString()})`,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
+    });
+
+    await notifyAttendanceRecorded({
+      schoolId: getSchool(req),
+      sessionId: getAcademicScope()?.sessionId || null,
+      actor: req.user,
+      record,
+      previousRecord: { students: previousStudentsSnapshot },
     });
 
     return sendSuccess(res, 'Attendance updated successfully', { record });

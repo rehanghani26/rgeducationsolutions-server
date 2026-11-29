@@ -323,6 +323,10 @@ const SettingSchema = new mongoose.Schema(
     },
 
     // Notifications
+    enableInAppNotifications: {
+      type: Boolean,
+      default: true,
+    },
     enableSmsAlerts: {
       type: Boolean,
       default: false,
@@ -333,7 +337,64 @@ const SettingSchema = new mongoose.Schema(
     },
     enablePushNotifications: {
       type: Boolean,
-      default: false,
+      default: true,
+    },
+    enableBrowserPush: {
+      type: Boolean,
+      default: true,
+    },
+    notifyParentOnAbsence: {
+      type: Boolean,
+      default: true,
+    },
+    notifyParentOnLeaveReview: {
+      type: Boolean,
+      default: true,
+    },
+    snsPlatformApplicationArn: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    snsPlatformApplicationArnIos: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    snsSmsSenderId: {
+      type: String,
+      default: "RGES",
+      trim: true,
+    },
+    snsSmsType: {
+      type: String,
+      enum: ["Transactional", "Promotional"],
+      default: "Transactional",
+    },
+    notificationModuleSettings: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {
+        attendance: {
+          enabled: true,
+          inApp: true,
+          email: true,
+          sms: true,
+          push: true,
+          studentAbsentOrLate: true,
+          staffAbsentOrLate: true,
+        },
+        leave: {
+          enabled: true,
+          inApp: true,
+          email: true,
+          sms: true,
+          push: true,
+          onApply: true,
+          onReview: true,
+          onCancel: true,
+          onAttendanceSync: true,
+        },
+      },
     },
 
     // Security Settings

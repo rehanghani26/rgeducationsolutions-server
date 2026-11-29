@@ -12,7 +12,6 @@ import ClassRoom from '../models/ClassRoom.js';
 import Leave from '../models/Leave.js';
 import Library from '../models/Library.js';
 import Notice from '../models/Notice.js';
-import Notification from '../models/Notification.js';
 import Parent from '../models/Parent.js';
 import Section from '../models/Section.js';
 import Setting from '../models/Setting.js';
@@ -25,6 +24,7 @@ import School from '../models/School.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { listUserNotifications } from '../services/notificationService.js';
 
 // 7. Utilities
 import {
@@ -325,19 +325,8 @@ export const getTransport = async (req, res) => {
  */
 export const getNotifications = async (req, res) => {
   try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('notifications');
-    } else {
-      list = await Notification.find().sort({ date: -1 });
-    }
-    const role = req.user?.role;
-    const admin = ['super-admin', 'school-admin', 'admin', 'principal'].includes(role);
-    list = list.filter((item) =>
-      admin || ((!item.roleVisibility?.length || item.roleVisibility.includes(role)) &&
-        (!item.classId || String(req.user?.classId || '') === String(item.classId)))
-    );
-    return res.json({ success: true, notifications: list });
+    const result = await listUserNotifications(req, req.query);
+    return res.json({ success: true, ...result });
   } catch (err) {
     return sendError(res, 'Server error', 500, err);
   }
@@ -469,7 +458,20 @@ export const getSettings = async (req, res) => {
         finance: ['currencySymbol', 'enableInstallmentPayment', 'lateFeesPercentage', 'enableAutoReminder', 'reminderDaysBefore'],
         inventory: ['enableInventoryTracking', 'lowStockAlert', 'lowStockThreshold', 'enableBarcode'],
         security: ['enableDataEncryption', 'enableAuditLog', 'enableTwoFactor', 'sessionTimeout', 'passwordExpiry'],
-        notifications: ['enableEmailAlerts', 'enableSmsAlerts', 'enablePushNotifications'],
+        notifications: [
+          'enableInAppNotifications',
+          'enableEmailAlerts',
+          'enableSmsAlerts',
+          'enablePushNotifications',
+          'enableBrowserPush',
+          'notifyParentOnAbsence',
+          'notifyParentOnLeaveReview',
+          'snsPlatformApplicationArn',
+          'snsPlatformApplicationArnIos',
+          'snsSmsSenderId',
+          'snsSmsType',
+          'notificationModuleSettings'
+        ],
         hr: ['enableTimesheet', 'timesheetFrequency', 'overtimeMultiplier', 'attendanceRequirement', 'enableLeavePolicy', 'annualLeaveDays', 'sickLeaveDays', 'enablePerformanceReview', 'reviewFrequency'],
         backup: ['autoBackupEnabled', 'backupFrequency']
       };
