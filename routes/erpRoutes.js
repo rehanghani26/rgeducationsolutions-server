@@ -10,6 +10,7 @@ import {
   createTransportAssignment, createTransportRoute, getAcademicReports, getTransportAssignments,
 } from "../controllers/sessionOperationsController.js";
 import * as hostel from "../controllers/hostelController.js";
+import * as transport from "../controllers/transportController.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
@@ -98,6 +99,20 @@ const operationsAdmin = authorize("super-admin", "school-admin", "admin", "princ
 router.post("/transport", protect, operationsAdmin, createTransportRoute);
 router.get("/transport/assignments", protect, getTransportAssignments);
 router.post("/transport/assignments", protect, operationsAdmin, createTransportAssignment);
+router.get("/transport/workspace", protect, operationsAdmin, transport.workspace);
+router.post("/transport/vehicles", protect, operationsAdmin, transport.saveVehicle);
+router.put("/transport/vehicles/:id", protect, operationsAdmin, transport.saveVehicle);
+router.post("/transport/vehicles/:id/routes", protect, operationsAdmin, transport.reuseRoute);
+router.post("/transport/routes", protect, operationsAdmin, transport.saveRoute);
+router.put("/transport/routes/:id", protect, operationsAdmin, transport.saveRoute);
+router.post("/transport/runs", protect, operationsAdmin, transport.saveRun);
+router.put("/transport/runs/:id", protect, operationsAdmin, transport.saveRun);
+router.patch("/transport/:kind/:id/status", protect, operationsAdmin, transport.setStatus);
+router.get("/transport/students", protect, operationsAdmin, transport.students);
+router.get("/transport/students/:studentId", protect, transport.studentTransport);
+router.post("/transport/allocations", protect, operationsAdmin, transport.assign);
+router.delete("/transport/allocations/:id", protect, operationsAdmin, transport.removeAssignment);
+router.post("/transport/directions", protect, operationsAdmin, transport.directions);
 router.get("/hostel/access", protect, hostel.access);
 router.get("/hostel/workspace", protect, hostel.workspace);
 router.post("/hostel/hostels", protect, hostel.hostelSave);

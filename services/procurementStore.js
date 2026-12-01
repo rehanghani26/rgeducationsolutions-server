@@ -26,6 +26,9 @@ import InventoryIssuance from '../models/InventoryIssuance.js';
 import InventoryPurchase from '../models/InventoryPurchase.js';
 import InventoryTransaction from '../models/InventoryTransaction.js';
 import Vendor from '../models/Vendor.js';
+import Transport from '../models/Transport.js';
+import TransportAssignment from '../models/TransportAssignment.js';
+import { TransportAllocation, TransportEvent, TransportRoute, TransportRun, TransportVehicle } from '../models/TransportFleet.js';
 import { buildSearchFilter, paginateResult, parsePagination } from '../utils/paginateQuery.js';
 import { procurementError, recordId, recordIds } from '../utils/procurementValues.js';
 import { FallbackDb } from './dbFallback.js';
@@ -56,6 +59,13 @@ const models = {
   syllabus: ClassSyllabus,
   teachers: Teacher,
   users: User,
+  transport: Transport,
+  transportAssignments: TransportAssignment,
+  transportAllocations: TransportAllocation,
+  transportEvents: TransportEvent,
+  transportRoutes: TransportRoute,
+  transportRuns: TransportRun,
+  transportVehicles: TransportVehicle,
 };
 
 const LEGACY_SCHOOL = 'IQRA_P01001';
@@ -201,6 +211,14 @@ function operations(req, fallback, session = null) {
         await AcademicSession.updateOne(scoped(idFilter(sessionId)), {
           $inc: { budgetVersion: 1 },
         }, { session, timestamps: false });
+      }
+    },
+    async lockTransport() {
+      if (!fallback) {
+        await Setting.updateOne({ schoolId: school }, {
+          $inc: { transportVersion: 1 },
+          $setOnInsert: { schoolId: school },
+        }, { session, upsert: true, timestamps: false });
       }
     },
   };

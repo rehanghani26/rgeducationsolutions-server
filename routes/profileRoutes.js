@@ -198,6 +198,24 @@ const getProfileHandler = async (req, res) => {
 router.get("/me", getProfileHandler);
 router.get("/:id", getProfileHandler);
 
+router.patch("/address", async (req, res) => {
+  const address = req.body?.address;
+  if (typeof address !== "string" || address.trim().length > 500) {
+    return sendBadRequest(res, "Enter an address of up to 500 characters.");
+  }
+  try {
+    const userId = req.user._id || req.user.id;
+    const changes = { address: address.trim() };
+    const user = checkFallback()
+      ? FallbackDb.update("users", userId, changes)
+      : await User.findByIdAndUpdate(userId, { $set: changes }, { runValidators: true });
+    if (!user) return sendNotFound(res, "Profile not found");
+    return sendSuccess(res, "Address updated", null, 200, changes);
+  } catch {
+    return sendError(res, "Could not update the residential address", 500);
+  }
+});
+
 /**
  * @desc    Upload profile photo file (multipart form data)
  * @route   POST /api/v1/profile/upload-avatar

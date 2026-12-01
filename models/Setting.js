@@ -43,6 +43,7 @@ const SettingSchema = new mongoose.Schema(
       default: "",
     },
     academicVersion: { type: Number, default: 0, select: false },
+    transportVersion: { type: Number, default: 0, select: false },
     academicRollover: {
       timeZone: { type: String, default: "Asia/Kolkata" },
       prepareTime: { type: String, default: "00:00" },

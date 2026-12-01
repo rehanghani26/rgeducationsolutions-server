@@ -9,6 +9,7 @@ const adminRoles = new Set(['super-admin', 'superadmin', 'school-admin', 'admin'
 export async function resolveAcademicScope(req) {
   const path = (req.originalUrl || req.url || '').split('?')[0].replace(/^\/api(?:\/v1)?(?=\/)/, '');
   if (/^\/erp\/hostel\/(?:access|hostels)(?:\/|$)/.test(path)) return null;
+  if (path === '/erp/transport/directions') return null;
   const teacherRead = ['GET', 'HEAD'].includes(req.method) && teacherReads.test(path);
   if (!modulePaths.test(path) && !teacherRead) return null;
   const explicit = /^\/classes\/session\/([^/]+)$/.exec(path)?.[1] || req.query?.sessionId;

@@ -1,6 +1,8 @@
 import { createEnrolledStudent, scopedStudentRoster, updateEnrolledStudent } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
 import { studentHostel } from '../../services/hostelService.js';
+import { managesTransport, studentTransport } from '../../services/transportService.js';
+import { normalizeRole } from '../../middleware/rbac.js';
 import tenantContext from '../../utils/tenantContext.js';
 /**
  * @file student.tools.js
@@ -1721,28 +1723,18 @@ export const studentToolExecutors = {
    * Student Transport & Bus Allocation
    */
   async getStudentTransport(args, context) {
-    const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
-    if (!student) return { success: false, error: 'Student not found.' };
-
-    return {
-      success: true,
-      student: formatStudentDetail(student),
-      transport: {
-        isEnrolled: true,
-        routeNumber: 'Route 05',
-        routeName: 'Metro Junction to School Main Campus',
-        vehicleNumber: 'DL-01-EXP-5521',
-        pickupStop: 'Green Park Metro Station (Gate 3)',
-        dropStop: 'Green Park Metro Station (Gate 3)',
-        morningPickupTime: '07:20 AM',
-        afternoonDropTime: '03:40 PM',
-        driverName: 'Suresh Chandra',
-        driverPhone: '9876501234',
-        attendantName: 'Kishore Kumar',
-        attendantPhone: '9876505678',
-        monthlyFee: '₹2,200',
-      },
-    };
+    const self = normalizeRole(context.user?.role) === 'student';
+    if (!self && !managesTransport(context)) return { success: false, error: 'You do not have access to student transport details.' };
+    const profileId = String(context.user?.profileId || context.user?._id || context.user?.id || '');
+    const identifier = args.studentId || args.studentName;
+    const lookup = !self || Boolean(identifier && identifier !== profileId);
+    if (lookup && !getAcademicScope()) return { success: false, error: 'Select an academic session to look up student transport.' };
+    const student = lookup ? await findStudentByAnyIdentifier(identifier) : null;
+    if (lookup && !student) return { success: false, error: 'Student not found.' };
+    const studentId = student ? String(student._id || student.id || '') : profileId;
+    if (!studentId || (self && studentId !== profileId)) return { success: false, error: 'Student not found.' };
+    const transport = await studentTransport(context, studentId);
+    return { success: true, student: { name: student?.name || context.user?.name }, transport };
   },
 
   /**
