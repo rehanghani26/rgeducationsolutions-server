@@ -1,3 +1,5 @@
+import { normalizePortalAddress } from '../utils/address.js';
+import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { getSchool, writeProcurement } from '../services/procurementStore.js';
 import { orderedGrades } from '../services/academicSessionService.js';
@@ -376,6 +378,7 @@ export const getSettings = async (req, res) => {
           seedData.contactEmail = currentSchool.contactEmail || '';
           seedData.schoolPhone = currentSchool.schoolPhone || '';
           seedData.alternatePhone = currentSchool.alternatePhone || '';
+          seedData.addressDetails = currentSchool.address?.label ? currentSchool.address : null;
           seedData.addressLine1 = currentSchool.address?.addressLine1 || '';
           seedData.addressLine2 = currentSchool.address?.addressLine2 || '';
           seedData.city = currentSchool.address?.city || '';
@@ -430,14 +433,7 @@ export const getSettings = async (req, res) => {
       collectionName: currentSchool?.collectionName || currentSchool?.schoolId || schoolId || settings.schoolCode || '',
       contactEmail: settings.contactEmail || '',
       schoolPhone: settings.schoolPhone || '',
-      address: {
-        addressLine1: settings.addressLine1 || '',
-        addressLine2: settings.addressLine2 || '',
-        city: settings.city || '',
-        state: settings.state || '',
-        country: settings.country || 'India',
-        postalCode: settings.postalCode || '',
-      },
+      address: schoolAddress(settings),
       board: settings.board || 'CBSE',
       affiliationNumber: settings.affiliationNumber || '',
       schoolLogo: settings.schoolLogo || '',
@@ -449,7 +445,7 @@ export const getSettings = async (req, res) => {
         profile: [
           'schoolName', 'schoolCode', 'registrationNumber', 'affiliationNumber', 'schoolType',
           'establishedYear', 'academicYear', 'contactEmail', 'schoolPhone', 'alternatePhone',
-          'websiteUrl', 'addressLine1', 'addressLine2', 'city', 'state', 'country', 'postalCode',
+          'websiteUrl', 'addressLine1', 'addressLine2', 'city', 'state', 'country', 'postalCode', 'addressDetails',
           'companyLogo', 'schoolLogo', 'schoolBanner', 'schoolMotto', 'principalName', 'currencySymbol'
         ],
         academic: ['defaultPassingPercentage', 'gradePointScale', 'enableGradeDistribution', 'academicYear'],
@@ -512,12 +508,12 @@ export const updateSettings = async (req, res) => {
 
     delete data._id;
     delete data.__v;
+    delete data.schoolId;
     delete data.createdAt;
     delete data.updatedAt;
 
-    if (!data.portalSettings) {
-      delete data.portalSettings;
-    }
+    if (data.portalSettings) data.portalSettings = normalizePortalAddress(data.portalSettings);
+    else delete data.portalSettings;
     if (!data.defaultDocumentTemplates) {
       delete data.defaultDocumentTemplates;
     }
@@ -530,42 +526,7 @@ export const updateSettings = async (req, res) => {
 
     const schoolId = req.user?.schoolId || req.schoolId;
 
-    let config = null;
-    if (checkFallback()) {
-      config = FallbackDb.updateSettings(data);
-    } else {
-      config = await Setting.findOneAndUpdate(
-        { schoolId },
-        { $set: data },
-        { new: true, upsert: true }
-      ).select('-portalSettings -defaultDocumentTemplates');
-
-      // Sync changes back to School master record if present
-      if (schoolId) {
-        const syncUpdates = {};
-        if (data.schoolName) syncUpdates.schoolName = data.schoolName;
-        if (data.schoolCode) syncUpdates.schoolCode = data.schoolCode;
-        if (data.contactEmail) syncUpdates.contactEmail = data.contactEmail;
-        if (data.schoolPhone) syncUpdates.schoolPhone = data.schoolPhone;
-        if (data.schoolLogo) syncUpdates.schoolLogo = data.schoolLogo;
-        if (data.schoolMotto) syncUpdates.schoolMotto = data.schoolMotto;
-        if (data.board) syncUpdates.board = data.board;
-        if (data.affiliationNumber) syncUpdates.affiliationNumber = data.affiliationNumber;
-        if (data.addressLine1 || data.city || data.state || data.country || data.postalCode) {
-          syncUpdates['address.addressLine1'] = data.addressLine1 || '';
-          syncUpdates['address.city'] = data.city || '';
-          syncUpdates['address.state'] = data.state || '';
-          syncUpdates['address.country'] = data.country || 'India';
-          syncUpdates['address.postalCode'] = data.postalCode || '';
-        }
-        if (Object.keys(syncUpdates).length > 0) {
-          await School.findOneAndUpdate(
-            { $or: [{ _id: schoolId }, { schoolId }] },
-            { $set: syncUpdates }
-          );
-        }
-      }
-    }
+    const config = await saveSchoolSettings(req, data);
 
     const settings = config?.toObject ? config.toObject() : { ...(config || {}) };
     delete settings.portalSettings;
@@ -582,11 +543,12 @@ export const updateSettings = async (req, res) => {
         collectionName: settings.schoolCode || schoolId || '',
         contactEmail: settings.contactEmail || '',
         schoolPhone: settings.schoolPhone || '',
+        address: schoolAddress(settings),
         schoolLogo: settings.schoolLogo || '',
       },
     });
   } catch (err) {
-    return sendError(res, 'Server error', 500, err);
+    return sendError(res, err.statusCode ? err.message : 'Server error', err.statusCode || 500, err);
   }
 };
 

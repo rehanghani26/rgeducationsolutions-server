@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -53,6 +54,9 @@ const VendorSchema = new mongoose.Schema(
     billingEmail: { type: String, trim: true, lowercase: true, default: '' },
     website: { type: String, trim: true, default: '' },
     leadTimeDays: { type: Number, min: 0, max: 365 },
+    addressDetails: addressDetailsSchema,
+    addressLine2: { type: String, trim: true, default: '' },
+    country: { type: String, trim: true, default: '' },
     address: {
       type: String,
       trim: true,

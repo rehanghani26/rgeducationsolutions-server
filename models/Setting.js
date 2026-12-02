@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from "mongoose";
 import tenantPlugin from "../utils/tenantPlugin.js";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -70,6 +71,7 @@ const SettingSchema = new mongoose.Schema(
     },
 
     // Address Information
+    addressDetails: addressDetailsSchema,
     addressLine1: {
       type: String,
       default: "",
@@ -788,6 +790,7 @@ const SettingSchema = new mongoose.Schema(
         ],
       },
       contact: {
+        addressDetails: addressDetailsSchema,
         address: {
           type: String,
           default: "124 Academic Enclave, Knowledge Park, City Center",

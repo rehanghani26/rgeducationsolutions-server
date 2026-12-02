@@ -1,3 +1,4 @@
+import { postedAddress } from '../utils/address.js';
 // 2. External packages
 import mongoose from 'mongoose';
 
@@ -366,7 +367,6 @@ export const createUser = async (req, res) => {
     alternatePhone,
     gender,
     dob,
-    address,
     qualification,
     designation,
     department,
@@ -424,6 +424,7 @@ export const createUser = async (req, res) => {
   try {
     const normalizedUserEmail = normalizeEmail(email);
 
+    const addressFields = postedAddress(req.body);
     if (checkFallback()) {
       const existingUser = FallbackDb.findOne('users', { username: username.toLowerCase().trim() }) ||
                            FallbackDb.findOne('users', { email: normalizedUserEmail });
@@ -442,7 +443,7 @@ export const createUser = async (req, res) => {
         alternatePhone: alternatePhone ? alternatePhone.trim() : undefined,
         gender: gender || '',
         dob: dob || undefined,
-        address: address ? address.trim() : undefined,
+        ...addressFields,
         qualification: qualification ? qualification.trim() : undefined,
         designation: designation ? designation.trim() : undefined,
         department: department ? department.trim() : undefined,
@@ -499,7 +500,7 @@ export const createUser = async (req, res) => {
       alternatePhone: alternatePhone ? alternatePhone.trim() : undefined,
       gender: gender || '',
       dob: dob || undefined,
-      address: address ? address.trim() : undefined,
+      ...addressFields,
       qualification: qualification ? qualification.trim() : undefined,
       designation: designation ? designation.trim() : undefined,
       department: department ? department.trim() : undefined,
@@ -537,7 +538,7 @@ export const createUser = async (req, res) => {
           phone: phone || '000-000-0000',
           alternatePhone: alternatePhone || '',
           email: normalizedUserEmail,
-          address: address || '',
+          ...addressFields,
           joiningDate: joiningDate || new Date(),
           qualification: qualification || 'B.Ed',
           designation: designation || 'Teacher',
@@ -571,7 +572,7 @@ export const createUser = async (req, res) => {
       user: userObj
     });
   } catch (error) {
-    return sendError(res, error.message || 'Failed to create user', 500, error);
+    return sendError(res, error.message || 'Failed to create user', error.statusCode || 500, error);
   }
 };
 
@@ -593,7 +594,6 @@ export const updateUser = async (req, res) => {
     alternatePhone,
     gender,
     dob,
-    address,
     qualification,
     designation,
     department,
@@ -626,7 +626,7 @@ export const updateUser = async (req, res) => {
     if (alternatePhone !== undefined) updateData.alternatePhone = alternatePhone ? alternatePhone.trim() : '';
     if (gender !== undefined) updateData.gender = gender;
     if (dob !== undefined) updateData.dob = dob;
-    if (address !== undefined) updateData.address = address ? address.trim() : '';
+    Object.assign(updateData, postedAddress(req.body));
     if (qualification !== undefined) updateData.qualification = qualification ? qualification.trim() : '';
     if (designation !== undefined) updateData.designation = designation ? designation.trim() : '';
     if (department !== undefined) updateData.department = department ? department.trim() : '';
@@ -752,6 +752,7 @@ export const updateUser = async (req, res) => {
       await Teacher.findOneAndUpdate(
         { $or: [{ user: user._id }, ...(user.employeeId ? [{ employeeId: user.employeeId }] : [])] },
         {
+          ...postedAddress(updateData),
           name: user.name,
           email: user.email,
           phone: user.phone || '000-000-0000',
@@ -786,7 +787,7 @@ export const updateUser = async (req, res) => {
       user: userObj
     });
   } catch (error) {
-    return sendError(res, error.message || 'Failed to update user', 500, error);
+    return sendError(res, error.message || 'Failed to update user', error.statusCode || 500, error);
   }
 };
 

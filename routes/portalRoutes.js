@@ -1,3 +1,5 @@
+import { normalizePortalAddress } from '../utils/address.js';
+import { schoolAddress } from '../services/schoolSettingsService.js';
 // 2. External packages
 import express from 'express';
 
@@ -89,8 +91,9 @@ const getPortalSettings = async () => {
         ],
         contact: {
           address:
-            raw?.addressLine1 ||
-            'Near Hanuman Gadhi Masjid, Nakshey Tola, Eidgah Road, Motihari, East Champaran, Bihar - 845401',
+            raw?.portalSettings?.contact?.address || schoolAddress(raw).label,
+          addressDetails: raw?.portalSettings?.contact?.address
+            ? raw.portalSettings.contact.addressDetails : schoolAddress(raw),
           phone: raw?.schoolPhone || '+91 94314 26252',
           alternatePhone: '+91 99342 66252',
           email: raw?.contactEmail || 'info@iqrapublicschool.com',
@@ -494,8 +497,8 @@ const getPortalSettings = async () => {
     contact: {
       address:
         ps.contact?.address ||
-        settings.addressLine1 ||
-        '',
+        schoolAddress(settings).label,
+      addressDetails: ps.contact?.address ? ps.contact.addressDetails : schoolAddress(settings),
       phone: ps.contact?.phone || settings.schoolPhone || '',
       alternatePhone: ps.contact?.alternatePhone || settings.alternatePhone || '',
       email: ps.contact?.email || settings.contactEmail || '',
@@ -525,7 +528,7 @@ router.put(
   authorize('super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
-      const portalData = req.body;
+      const portalData = normalizePortalAddress(req.body);
       if (checkFallback()) {
         const prev = FallbackDb.getSettings();
         const updated = {
@@ -557,7 +560,7 @@ router.put(
       });
     } catch (err) {
       console.error('Portal settings update error:', err);
-      return sendError(res, 'Failed to update portal settings', 500);
+      return sendError(res, err.statusCode ? err.message : 'Failed to update portal settings', err.statusCode || 500);
     }
   }
 );

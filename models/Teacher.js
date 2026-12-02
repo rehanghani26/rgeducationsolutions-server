@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from "mongoose";
 import tenantPlugin from "../utils/tenantPlugin.js";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -64,6 +65,7 @@ const TeacherSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    addressDetails: addressDetailsSchema,
     address: {
       type: String,
       trim: true,

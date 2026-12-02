@@ -16,12 +16,34 @@ import {
   createCommonCategory,
 } from "../controllers/adminController.js";
 import { requirePlatformAdmin } from "../middleware/platformAdmin.js";
+import { resolveAddress, reverseAddress, suggestAddresses } from "../services/addressLookup.js";
+import { sendError, sendSuccess } from "../utils/responseUtil.js";
 
 const router = express.Router();
 
 // Admin Authentication
 router.post("/login", adminLogin);
 router.use(requirePlatformAdmin);
+
+router.get("/addresses", async (req, res) => {
+  try {
+    const data = req.query.id === undefined
+      ? { suggestions: await suggestAddresses(req.query.q) }
+      : { address: await resolveAddress(req.query.id) };
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : "Address search is unavailable.", error.statusCode || 502);
+  }
+});
+
+router.post("/addresses/reverse", async (req, res) => {
+  try {
+    const address = await reverseAddress(req.body);
+    return sendSuccess(res, undefined, { address });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : "Address lookup is unavailable.", error.statusCode || 502);
+  }
+});
 
 // School Onboarding & Management
 router.post("/schools", onboardSchool);

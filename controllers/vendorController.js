@@ -4,6 +4,7 @@ import { applyVendorPayment } from '../services/purchaseService.js';
 import { logActivity } from '../utils/activityLogger.js';
 import { escapeRegex } from '../utils/commonUtil.js';
 import { sendCreated, sendSuccess } from '../utils/responseUtil.js';
+import { normalizeAddress, projectPostalAddress } from '../utils/address.js';
 import {
   cleanText,
   generatedCode,
@@ -17,7 +18,7 @@ import {
 } from '../utils/procurementValues.js';
 
 const profileFields = [
-  'name', 'contactPerson', 'phone', 'altPhone', 'address', 'city', 'state', 'pincode',
+  'name', 'contactPerson', 'phone', 'altPhone',
   'gstin', 'pan', 'notes', 'email', 'billingEmail', 'website',
 ];
 const bankFields = ['accountHolderName', 'bankName', 'accountNumber', 'ifscCode', 'branchName', 'upiId'];
@@ -28,6 +29,27 @@ function vendorProfile(input, existing = {}) {
   for (const field of profileFields) {
     if (Object.hasOwn(input, field)) values[field] = cleanText(input[field]);
   }
+  const addressKeys = { address: 'addressLine1', addressLine2: 'addressLine2', city: 'city', state: 'state', pincode: 'postalCode', country: 'country' };
+  const currentAddress = { addressDetails: existing.addressDetails };
+  const addressChanges = {};
+  const structuredAddress = input.address != null && typeof input.address === 'object';
+  const structured = structuredAddress ? input.address : input.addressDetails;
+  const selected = structured == null ? null : normalizeAddress(structured);
+  if (selected && !selected.addressLine1) selected.addressLine1 = selected.label;
+  for (const [key, postalKey] of Object.entries(addressKeys)) {
+    currentAddress[postalKey] = existing[key] || '';
+    if (input[key] !== undefined && !(key === 'address' && structuredAddress)) {
+      addressChanges[postalKey] = input[key];
+    } else if (selected) {
+      addressChanges[postalKey] = selected[postalKey];
+    }
+  }
+  if (structured !== undefined) addressChanges.addressDetails = selected;
+  const postal = projectPostalAddress(addressChanges, currentAddress);
+  for (const [key, postalKey] of Object.entries(addressKeys)) {
+    if (Object.hasOwn(postal, postalKey)) values[key] = postal[postalKey];
+  }
+  if (Object.hasOwn(postal, 'addressDetails')) values.addressDetails = postal.addressDetails;
   if (!(values.name ?? existing.name)) {
     throw procurementError('Enter the vendor name.');
   }

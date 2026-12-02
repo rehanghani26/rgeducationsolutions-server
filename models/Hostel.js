@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from 'mongoose';
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -7,6 +8,7 @@ const schema = new mongoose.Schema({
   nameKey: { type: String, required: true },
   contactPhone: String,
   address: String,
+  addressDetails: addressDetailsSchema,
   category: { type: String, enum: ['boys', 'girls', 'coed'] },
   capacity: { type: Number, min: 1, validate: Number.isSafeInteger },
   description: String,

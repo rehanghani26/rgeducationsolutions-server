@@ -1,3 +1,4 @@
+import { postedAddress } from '../utils/address.js';
 import Teacher from '../models/Teacher.js';
 import { checkFallback } from '../config/db.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
@@ -15,11 +16,11 @@ const loginRestrictionAliases = new Map([
 ]);
 const requiredFields = ['firstName', 'lastName', 'email', 'phone', 'designation'];
 const textFields = [
-  ...requiredFields, 'employeeId', 'alternatePhone', 'address', 'gender', 'bloodGroup',
+  ...requiredFields, 'employeeId', 'alternatePhone', 'gender', 'bloodGroup',
   'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'aadhaarNumber',
   'qualification', 'specialization', 'department', 'experience', 'employmentType', 'role', 'status', 'loginRestriction',
 ];
-const privateFields = ['aadhaarNumber', 'aadhaarFileName', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation'];
+const privateFields = ['aadhaarNumber', 'aadhaarFileName', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation', 'addressDetails'];
 const idOf = (value) => String(value?.toHexString?.() || value?._id || value?.id || value || '');
 
 export function canViewPrivateTeacherDetails(req, teacher) {
@@ -65,7 +66,7 @@ function profileFields(raw, creating) {
   }
   if (!Object.hasOwn(input, 'phone') && Object.hasOwn(input, 'contactNumber')) input.phone = input.contactNumber;
   if (!Object.hasOwn(input, 'experience') && Object.hasOwn(input, 'experienceYears')) input.experience = input.experienceYears;
-  const fields = {};
+  const fields = postedAddress(input);
   for (const key of textFields) {
     if (!Object.hasOwn(input, key)) continue;
     fields[key] = String(input[key] ?? '').trim();
@@ -189,7 +190,7 @@ export async function registerTeacher(req, raw, { files, allowGeneratedPassword 
     const fields = { ...profile, employeeId, email: profile.email || employeeId.toLowerCase() + '@school.local' };
     await ensureTeacherIdentity(store, fields);
     const teacher = await store.create('teachers', fields);
-    const user = await store.create('users', { ...accountFields(teacher), password, tempPassword: password });
+    const user = await store.create('users', { ...accountFields(teacher), ...postedAddress(profile), password, tempPassword: password });
     const updated = await store.update('teachers', recordId(teacher), { user: recordId(user) });
     return { teacher: updated, password };
   });
@@ -207,7 +208,7 @@ export async function saveTeacherProfile(req, id, raw, files) {
     }
     if (['email', 'employeeId'].some((key) => key in changes)) await ensureTeacherIdentity(store, merged, teacher);
     const updated = await store.update('teachers', recordId(teacher), changes);
-    if (updated.user) await store.update('users', updated.user, accountFields(updated));
+    if (updated.user) await store.update('users', updated.user, { ...accountFields(updated), ...postedAddress(changes) });
     return updated;
   });
 }

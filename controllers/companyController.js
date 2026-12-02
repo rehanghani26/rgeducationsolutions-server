@@ -1,3 +1,4 @@
+import { schoolAddress } from '../services/schoolSettingsService.js';
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 import {
@@ -70,11 +71,8 @@ const getCompanySettings = async (req) => {
   }
 
   const schoolId = req.user?.schoolId || req.schoolId;
-  let settings = await Setting.findOne();
-  if (!settings && schoolId) {
-    settings = await Setting.create({ schoolId });
-  }
-  return settings;
+  if (!schoolId) return null;
+  return Setting.findOne({ schoolId });
 };
 
 // ─── Controllers ──────────────────────────────────────────────────────────────
@@ -88,6 +86,7 @@ const getCompanySettings = async (req) => {
 export const getCompanyProfile = async (req, res) => {
   try {
     const settings = await getCompanySettings(req);
+    const address = schoolAddress(settings);
     const rawLogo = settings?.companyLogo || settings?.schoolLogo || req.tenant?.schoolLogo || "";
     const name = settings?.schoolName || req.tenant?.schoolName || "RG EduCore";
     const motto = settings?.schoolMotto || req.tenant?.schoolMotto || "School ERP";
@@ -101,6 +100,7 @@ export const getCompanyProfile = async (req, res) => {
         companyName: name,
         schoolName: name,
         schoolMotto: motto,
+        address: address.label ? address : req.tenant?.address || address,
       },
     });
   } catch (err) {

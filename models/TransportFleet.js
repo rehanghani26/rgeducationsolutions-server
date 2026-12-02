@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
@@ -8,7 +9,7 @@ const point = new Schema({
   id: { type: String, required: true },
   label: { type: String, required: true },
   placeId: { type: String, required: true },
-  address: String, streetAddress: String, plannedTime: String,
+  address: String, streetAddress: String, addressDetails: addressDetailsSchema, plannedTime: String,
   expectedPickupTime: String, expectedDropoffTime: String,
   travelMinutes: Number,
   waitMinutes: Number,

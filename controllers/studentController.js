@@ -1,3 +1,4 @@
+import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from 'fs';
 import path from 'path';
@@ -283,7 +284,7 @@ const buildStudentPayload = async (data, req) => {
     sectionName: matchedSection ? matchedSection.name : data.sectionName || null,
     contactNumber: data.contactNumber || data.phone || data.parentContact || '',
     alternatePhone: data.alternatePhone || '',
-    address: data.address || '',
+    ...postedAddress(data),
     parentName: data.parentName || `Guardian of ${name}`,
     parentContact: data.parentContact || data.contactNumber || '',
     parentEmail: data.parentEmail || '',
@@ -332,7 +333,7 @@ const buildStudentPayload = async (data, req) => {
     motherContact: data.motherContact?.trim() || '',
     motherOccupation: data.motherOccupation?.trim() || '',
     guardianRelation: data.guardianRelation?.trim() || '',
-    guardianAddress: data.guardianAddress?.trim() || '',
+    ...postedAddress(data, 'guardianAddress', { name: 'Guardian address' }),
 
     status: data.status || 'active',
     role: 'student',
@@ -711,7 +712,8 @@ export const getStudents = async (req, res) => {
         .populate('parentId', 'name phone email')
         .sort(sortObj)
         .skip(skip)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Student.countDocuments(filter),
     ]);
 
@@ -767,7 +769,8 @@ export const getStudentById = async (req, res) => {
           'user',
           'username email role permissions isActive lastLogin loginHistory forcePasswordChange'
         )
-        .populate('parentId');
+        .populate('parentId')
+        .lean();
       if (student) student = enrichStudent(student);
       if (student && !student.userDetails) {
         student.userDetails = {
@@ -1150,7 +1153,7 @@ export const updateStudent = async (req, res) => {
     if (req.body.isLegacyStudent !== undefined && !isStudentLegacyValue(req.body.isLegacyStudent)) {
       return sendBadRequest(res, 'Legacy student must be true or false');
     }
-    const updateData = { ...req.body };
+    const updateData = { ...req.body, ...postedAddress(req.body), ...postedAddress(req.body, 'guardianAddress', { name: 'Guardian address' }) };
     if (updateData.isLegacyStudent !== undefined) {
       updateData.isLegacyStudent = isLegacyStudent(updateData.isLegacyStudent);
     }

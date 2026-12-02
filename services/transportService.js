@@ -1,3 +1,5 @@
+import { schoolAddress } from './schoolSettingsService.js';
+import { FallbackDb } from './dbFallback.js';
 import { normalizeRole } from '../middleware/rbac.js';
 import { checkFallback } from '../config/db.js';
 import Setting from '../models/Setting.js';
@@ -111,7 +113,7 @@ export async function workspace(req) {
     sessionId ? store.find(allocations, { sessionId }) : [],
     store.find('transport'), scope ? store.find('transportAssignments', { sessionId: sessionId || null }) : [],
     store.find(events),
-    checkFallback() ? null : Setting.findOne({ schoolId: getSchool(req) }).select('addressLine1 city state postalCode country').lean(),
+    checkFallback() ? FallbackDb.getSettings() : Setting.findOne({ schoolId: getSchool(req) }).select('addressLine1 addressLine2 city state postalCode country addressDetails').lean(),
   ]);
   const fleetDetails = fleet.map(vehicleDetails).sort(named);
   const routeUsage = scheduled.map((run) => ({ routeId: run.routeId, vehicleId: run.vehicleId, usedAt: run.updatedAt || run.createdAt }));
@@ -129,7 +131,7 @@ export async function workspace(req) {
     legacyAssignments: oldAssignments.filter((old) => !history.some((item) => item.legacyAssignmentId === idOf(old))),
     history: history.filter((item) => !item.sessionId || item.sessionId === sessionId)
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 25),
-    searchArea: [settings?.addressLine1, settings?.city, settings?.state, settings?.postalCode, settings?.country].filter(Boolean).join(', '),
+    searchArea: schoolAddress(settings).label,
   };
 }
 
@@ -260,7 +262,7 @@ export function saveRoute(req, id, body) {
   fields.sameEndpoint = body.sameEndpoint === true;
   if (fields.sameEndpoint) {
     const start = fields.points[0];
-    Object.assign(fields.points.at(-1), { label: start.label, placeId: start.placeId, address: start.address, streetAddress: start.streetAddress });
+    Object.assign(fields.points.at(-1), { label: start.label, placeId: start.placeId, address: start.address, streetAddress: start.streetAddress, addressDetails: start.addressDetails });
   }
   return change(req, async (store) => {
     const existing = id ? await requireRecord(store, routes, id, 'Route') : null;

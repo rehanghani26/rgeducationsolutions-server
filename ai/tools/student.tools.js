@@ -1,3 +1,5 @@
+import { schoolAddress } from '../../services/schoolSettingsService.js';
+import { postedAddress } from '../../utils/address.js';
 import { createEnrolledStudent, scopedStudentRoster, updateEnrolledStudent } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
 import { studentHostel } from '../../services/hostelService.js';
@@ -812,7 +814,7 @@ export const studentToolExecutors = {
       parentContact: args.parentContact || '',
       parentEmail: args.parentEmail || '',
       email: args.email || '',
-      address: args.address || '',
+      ...postedAddress(args),
       bloodGroup: args.bloodGroup ? args.bloodGroup.toUpperCase() : '',
       photo: args.photo || '',
       admissionNumber,
@@ -850,11 +852,11 @@ export const studentToolExecutors = {
     }
 
     const targetId = student._id || student.id;
-    const updates = {};
+    const updates = postedAddress(args);
     const allowed = [
       'name', 'firstName', 'lastName', 'class', 'className', 'section', 'sectionName',
       'rollNumber', 'admissionNumber', 'dob', 'gender', 'bloodGroup', 'contactNumber',
-      'alternatePhone', 'parentName', 'parentContact', 'parentEmail', 'email', 'address',
+      'alternatePhone', 'parentName', 'parentContact', 'parentEmail', 'email',
       'status', 'photo'
     ];
 
@@ -963,7 +965,7 @@ export const studentToolExecutors = {
       contactNumber: student.contactNumber || student.parentContact || '—',
       parentName: student.parentName || 'Parent / Guardian',
       parentContact: student.parentContact || student.contactNumber || '—',
-      address: student.address || 'Knowledge City Campus',
+      address: student.address || '',
       photo: student.photo || '',
       academicYear: student.academicYear || schoolInfo.academicYear || '2026-27',
       schoolName: schoolInfo.schoolName,
@@ -1003,10 +1005,10 @@ export const studentToolExecutors = {
     }
 
     const targetId = student._id || student.id;
-    const updates = {};
+    const updates = postedAddress(args);
     const fields = [
       'name', 'rollNumber', 'class', 'section', 'bloodGroup', 'contactNumber',
-      'parentName', 'parentContact', 'dob', 'address', 'photo'
+      'parentName', 'parentContact', 'dob', 'photo'
     ];
 
     fields.forEach((f) => {
@@ -1702,7 +1704,7 @@ export const studentToolExecutors = {
           phone: student.parentContact || '9876543210',
           email: student.parentEmail || 'guardian@example.com',
           occupation: 'Professional / Business',
-          address: student.address || 'Knowledge City Campus',
+          address: student.address || '',
         },
         siblings: [
           {
@@ -2122,7 +2124,7 @@ async function getSchoolBrandingInfo() {
         return {
           schoolName: raw.schoolName || defaults.schoolName,
           schoolLogo: raw.logo || defaults.schoolLogo,
-          schoolAddress: raw.address || defaults.schoolAddress,
+          schoolAddress: schoolAddress(raw).label || defaults.schoolAddress,
           schoolPhone: raw.phone || defaults.schoolPhone,
           schoolEmail: raw.email || defaults.schoolEmail,
           schoolWebsite: raw.website || defaults.schoolWebsite,
@@ -2136,7 +2138,7 @@ async function getSchoolBrandingInfo() {
         return {
           schoolName: setting.schoolName || defaults.schoolName,
           schoolLogo: setting.schoolLogo || setting.logo || defaults.schoolLogo,
-          schoolAddress: setting.schoolAddress || setting.address || defaults.schoolAddress,
+          schoolAddress: schoolAddress(setting).label || defaults.schoolAddress,
           schoolPhone: setting.schoolPhone || setting.phone || defaults.schoolPhone,
           schoolEmail: setting.schoolEmail || setting.email || defaults.schoolEmail,
           schoolWebsite: setting.schoolWebsite || setting.website || defaults.schoolWebsite,
@@ -2189,6 +2191,7 @@ function formatStudentDetail(s) {
     parentContact: s.parentContact || '—',
     parentEmail: s.parentEmail || '—',
     address: s.address || '—',
+    addressDetails: s.addressDetails,
     bloodGroup: s.bloodGroup || '—',
     status: s.status || 'active',
     academicYear: s.academicYear || '2026-27',

@@ -1,3 +1,4 @@
+import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from "fs";
 import path from "path";
@@ -81,10 +82,10 @@ const getProfileHandler = async (req, res) => {
       targetId = currentUserId;
     }
 
-    let user = null;
+    let user = String(targetId) === String(currentUserId) && req.user?.role === 'student' ? req.user : null;
 
     if (checkFallback()) {
-      user = FallbackDb.findById("users", targetId);
+      user ||= FallbackDb.findById("users", targetId);
       if (!user && req.user && String(currentUserId) === String(targetId)) {
         user = req.user;
       }
@@ -99,7 +100,7 @@ const getProfileHandler = async (req, res) => {
     }
 
     // MongoDB lookup
-    if (isValidObjectId(targetId)) {
+    if (!user && isValidObjectId(targetId)) {
       user = await User.findById(targetId).select(
         "-password -refreshToken -tempPassword"
       );
@@ -199,20 +200,19 @@ router.get("/me", getProfileHandler);
 router.get("/:id", getProfileHandler);
 
 router.patch("/address", async (req, res) => {
-  const address = req.body?.address;
-  if (typeof address !== "string" || address.trim().length > 500) {
-    return sendBadRequest(res, "Enter an address of up to 500 characters.");
-  }
   try {
+    const changes = postedAddress(req.body || {});
+    if (!Object.hasOwn(changes, 'address')) return sendBadRequest(res, 'Enter a residential address.');
     const userId = req.user._id || req.user.id;
-    const changes = { address: address.trim() };
+    const student = req.user.role === 'student';
+    const model = student ? Student : User;
     const user = checkFallback()
-      ? FallbackDb.update("users", userId, changes)
-      : await User.findByIdAndUpdate(userId, { $set: changes }, { runValidators: true });
+      ? FallbackDb.update(student ? "students" : "users", userId, changes)
+      : await model.findOneAndUpdate({ _id: userId, schoolId: req.user.schoolId }, { $set: changes }, { runValidators: true });
     if (!user) return sendNotFound(res, "Profile not found");
     return sendSuccess(res, "Address updated", null, 200, changes);
-  } catch {
-    return sendError(res, "Could not update the residential address", 500);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : "Could not update the residential address", error.statusCode || 500);
   }
 });
 

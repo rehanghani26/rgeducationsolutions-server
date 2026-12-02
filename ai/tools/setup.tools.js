@@ -1,3 +1,4 @@
+import { saveSchoolSettings } from '../../services/schoolSettingsService.js';
 import { saveSessionConfiguration } from '../../services/academicSessionService.js';
 import { saveMasterPeriod } from '../../services/masterPeriodService.js';
 import Setting from "../../models/Setting.js";
@@ -477,15 +478,11 @@ export const setupToolExecutors = {
 
     try {
       if (checkFallback()) {
-        const s = FallbackDb.getSettings() || {};
-        Object.assign(s, updateData);
-        FallbackDb.updateSettings(s);
-      } else {
-        await Setting.findOneAndUpdate({}, updateData, {
-          upsert: true,
-          new: true,
-        });
+        const settings = FallbackDb.getSettings() || {};
+        delete updateData['setupWizard.schoolProfile'];
+        updateData.setupWizard = { ...settings.setupWizard, schoolProfile: true };
       }
+      await saveSchoolSettings(context, updateData);
 
       await logActivity({
         userId: context.user?._id || context.user?.id,

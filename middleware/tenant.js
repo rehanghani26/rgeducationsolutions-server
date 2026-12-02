@@ -127,6 +127,7 @@ export const tenantMiddleware = async (req, res, next) => {
       _id: resolvedSchoolId,
       schoolName: school.schoolName,
       schoolCode: school.schoolCode,
+      address: school.address,
       status: school.status,
     };
     req.schoolId = resolvedSchoolId;

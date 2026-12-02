@@ -1,3 +1,4 @@
+import { saveSchoolSettings, schoolAddress } from '../../services/schoolSettingsService.js';
 /**
  * @file settings.tools.js
  * @description AI Tool definitions and executors for School Settings & Class Syllabus (Books, Subjects, Curriculum).
@@ -62,7 +63,7 @@ export const settingsToolExecutors = {
           schoolName: config.schoolName || 'RGES School & College ERP',
           contactEmail: config.contactEmail || 'admin@school.com',
           schoolPhone: config.schoolPhone || '+91 94314 26252',
-          address: config.addressLine1 || 'Main Campus',
+          address: schoolAddress(config).label,
           academicYear: config.academicYear || '2026-2027',
           schoolType: config.schoolType || 'secondary',
           websiteUrl: config.websiteUrl || '',
@@ -81,7 +82,7 @@ export const settingsToolExecutors = {
         schoolName: config.schoolName || 'RGES School & College ERP',
         contactEmail: config.contactEmail || 'admin@school.com',
         schoolPhone: config.schoolPhone || '',
-        address: config.addressLine1 || '',
+        address: schoolAddress(config).label,
         academicYear: config.academicYear || '2026-2027',
         schoolType: config.schoolType || 'secondary',
         websiteUrl: config.websiteUrl || '',
@@ -102,12 +103,7 @@ export const settingsToolExecutors = {
       return { success: false, error: 'No update parameters provided.' };
     }
 
-    let updated = null;
-    if (checkFallback()) {
-      updated = FallbackDb.updateSettings(updateData);
-    } else {
-      updated = await Setting.findOneAndUpdate({}, updateData, { new: true, upsert: true });
-    }
+    await saveSchoolSettings(context, updateData);
 
     await logActivity({
       userId: context.user?._id || context.user?.id,

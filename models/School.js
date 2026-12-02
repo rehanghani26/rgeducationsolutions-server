@@ -1,3 +1,4 @@
+import { addressLocationSchema } from './addressSchema.js';
 import mongoose from "mongoose";
 
 const SchoolSchema = new mongoose.Schema(
@@ -51,6 +52,8 @@ const SchoolSchema = new mongoose.Schema(
       default: "",
     },
     address: {
+      label: { type: String, trim: true },
+      location: { type: addressLocationSchema, default: null },
       addressLine1: { type: String, default: "" },
       addressLine2: { type: String, default: "" },
       city: { type: String, default: "" },

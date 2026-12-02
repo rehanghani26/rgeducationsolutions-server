@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import tenantPlugin from '../utils/tenantPlugin.js';
@@ -96,6 +97,7 @@ const UserSchema = new mongoose.Schema({
   dob: {
     type: Date
   },
+  addressDetails: addressDetailsSchema,
   address: {
     type: String,
     trim: true

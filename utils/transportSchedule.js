@@ -1,3 +1,4 @@
+import { normalizeAddress } from './address.js';
 import { randomUUID } from 'node:crypto';
 import { academicError } from './academicScope.js';
 
@@ -45,6 +46,7 @@ export function routePoints(raw) {
     placeId: field(point.placeId, 'address for stop ' + (index + 1), 512),
     address: field(point.address, 'address', 600, false),
     streetAddress: field(point.streetAddress, 'street address', 500, false),
+    ...(point.addressDetails != null && { addressDetails: normalizeAddress(point.addressDetails, { name: 'Stop address', max: 600 }) }),
     plannedTime: readTime(point.plannedTime),
     expectedPickupTime: readTime(point.expectedPickupTime),
     expectedDropoffTime: readTime(point.expectedDropoffTime),

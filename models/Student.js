@@ -1,3 +1,4 @@
+import { addressDetailsSchema } from './addressSchema.js';
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { currentAcademicYear } from "../utils/studentUtil.js";
@@ -106,6 +107,7 @@ const StudentSchema = new mongoose.Schema(
     bloodGroup: {
       type: String,
     },
+    addressDetails: addressDetailsSchema,
     address: {
       type: String,
     },
@@ -253,6 +255,7 @@ const StudentSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    guardianAddressDetails: addressDetailsSchema,
     guardianAddress: {
       type: String,
       trim: true,

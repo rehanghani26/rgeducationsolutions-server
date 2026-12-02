@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import School from '../models/School.js';
 import CommonProduct from '../models/CommonProduct.js';
 import CommonCategory from '../models/CommonCategory.js';
@@ -21,6 +22,8 @@ import {
 } from '../services/academicSessionService.js';
 import { readProcurement, writeProcurement } from '../services/procurementStore.js';
 import { checkFallback } from '../config/db.js';
+import { schoolAddress } from '../services/schoolSettingsService.js';
+import { normalizeAddress, postalAddressData, projectPostalAddress } from '../utils/address.js';
 import { escapeRegex } from '../utils/commonUtil.js';
 import { procurementError } from '../utils/procurementValues.js';
 import { sendCreated, sendError, sendSuccess, sendUnauthorized } from '../utils/responseUtil.js';
@@ -104,7 +107,7 @@ export const onboardSchool = handle('Failed to onboard school.', async (req, res
   const adminName = trim(body.adminName) || schoolName + ' Admin';
   const password = body.adminPassword;
   const academicSession = body.academicSession;
-  const address = body.address || {};
+  const address = normalizeAddress(typeof body.address === 'string' ? { addressLine1: body.address } : body.address) || postalAddressData();
 
   if (!schoolName || !contactEmail) throw procurementError('Enter the school name and official email.');
   if (!validSlug(collectionName)) throw procurementError('Use 3–30 lowercase letters, digits, or underscores for the school slug.');
@@ -162,11 +165,8 @@ export const onboardSchool = handle('Failed to onboard school.', async (req, res
       contactEmail,
       schoolPhone: body.schoolPhone,
       affiliationNumber: body.affiliationNumber,
-      addressLine1: address.addressLine1,
-      city: address.city,
-      state: address.state,
-      country: address.country,
-      postalCode: address.postalCode,
+      ...postalAddressData(address),
+      addressDetails: address.label ? address : null,
     });
     await settings.save({ session: transaction });
     const classRange = await initializeSchoolCurriculum(store, body.classRange ?? academicSession);
@@ -261,7 +261,28 @@ export const updateSchool = handle('Failed to update school profile.', async (re
   ];
   const changes = Object.fromEntries(fields.filter((field) => Object.hasOwn(req.body, field))
     .map((field) => [field, req.body[field]]));
-  const school = await School.findByIdAndUpdate(req.params.id, { $set: changes }, { new: true, runValidators: true });
+  const save = async (session) => {
+    const options = { new: true, runValidators: true, session };
+    if (!Object.hasOwn(changes, 'address')) return School.findByIdAndUpdate(req.params.id, { $set: changes }, options);
+
+    const current = await School.findById(req.params.id).session(session).lean();
+    if (!current) return null;
+    const raw = changes.address;
+    const input = typeof raw === 'string' ? { addressLine1: raw } : raw ?? postalAddressData();
+    const selected = normalizeAddress(input);
+    const existing = { ...current.address, addressDetails: current.address?.label ? current.address : null };
+    const patch = projectPostalAddress({
+      ...input,
+      ...(input.label || Object.hasOwn(input, 'location') ? { addressDetails: selected } : {}),
+    }, existing);
+    const address = schoolAddress({ ...existing, ...patch });
+    const school = await School.findByIdAndUpdate(req.params.id, { $set: { ...changes, address } }, options);
+    await Setting.updateOne({ schoolId: current.schoolId }, {
+      $set: { ...postalAddressData(address), addressDetails: address.label ? address : null },
+    }, { session });
+    return school;
+  };
+  const school = Object.hasOwn(changes, 'address') ? await mongoose.connection.transaction(save) : await save(null);
   if (!school) throw procurementError('School not found.', 404);
   invalidateSchoolsCache();
   return sendSuccess(res, 'School profile updated.', null, 200, { school });

@@ -1,3 +1,4 @@
+import { postedAddress } from '../utils/address.js';
 import mongoose from 'mongoose';
 import { checkFallback } from '../config/db.js';
 import AcademicSession from '../models/AcademicSession.js';
@@ -207,7 +208,8 @@ export function saveHostel(req) {
     const { schoolId, session } = access;
     const { id } = req.params;
     const name = clean(req.body.name, 'hostel name', true);
-    const address = clean(req.body.address, 'address', true, 500);
+    const address = postedAddress(req.body, 'address', { required: true });
+    if (!address.address) throw procurementError('Address is required.');
     const description = clean(req.body.description, 'description', false, 1000);
     const category = req.body.category;
     if (!hostelCategories.has(category)) throw academicError('Choose Boys, Girls, or Co-ed.');
@@ -221,7 +223,7 @@ export function saveHostel(req) {
     const ids = [...new Set(wardens.map(idOf))];
     const staffCount = await User.countDocuments({ schoolId, _id: { $in: ids }, isActive: { $ne: false } }).session(session);
     if (staffCount !== ids.length) throw academicError('Choose active staff accounts from this school.');
-    const data = { name, nameKey: keyOf(name), address, category, capacity, description, contactPhone, wardens: ids };
+    const data = { name, nameKey: keyOf(name), ...address, category, capacity, description, contactPhone, wardens: ids };
     if (!id) {
       const [hostel] = await Hostel.create([{ schoolId, ...data }], { session });
       await recordHostelEvent(access, hostel, 'hostelCreated');
