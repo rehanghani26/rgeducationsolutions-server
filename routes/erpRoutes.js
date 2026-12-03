@@ -4,7 +4,7 @@ import multer from "multer";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 import { getClassMaster, getSchoolClassRange, setSchoolClassRange, updateClassOrder } from "../controllers/sessionController.js";
 import {
   createTransportAssignment, createTransportRoute, getAcademicReports, getTransportAssignments,
@@ -45,6 +45,8 @@ import {
 } from "../controllers/leaveController.js";
 
 const router = express.Router();
+requireRoleAccess("leave", "APPROVE_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
+requireRoleAccess("leave", "REJECT_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -58,104 +60,116 @@ const upload = multer({
 });
 
 // Academic Routes
-router.get("/classes", protect, getClasses);
-router.get("/class-master", protect, getClassMaster);
-router.patch("/class-master/:id/order", protect, authorize("super-admin", "school-admin", "principal", "admin", "director"), updateClassOrder);
-router.get("/school-class-range", protect, getSchoolClassRange);
-router.put("/school-class-range", protect, authorize("super-admin", "school-admin", "principal", "admin"), setSchoolClassRange);
+const requireAcademicsRead = requireRoleAccess('academics');
+
+router.get('/classes', protect, requireAcademicsRead, getClasses);
+router.get('/class-master', protect, requireAcademicsRead, getClassMaster);
+router.patch('/class-master/:id/order', protect, requireRoleAccess('academics', 'REORDER_CLASS_MASTER', 'super-admin', 'school-admin', 'principal', 'admin', 'director'), updateClassOrder);
+router.get('/school-class-range', protect, getSchoolClassRange);
+router.put('/school-class-range', protect, requireRoleAccess('academics', 'SET_SCHOOL_CLASS_RANGE', 'super-admin', 'school-admin', 'principal', 'admin'), setSchoolClassRange);
 router.post(
-  "/classes",
+  '/classes',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin", "director"),
+  requireRoleAccess('academics', 'CREATE_CLASS', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   createClass
 );
-router.get("/sections", protect, getSections);
-router.get("/subjects", protect, getSubjects);
+router.get('/sections', protect, requireAcademicsRead, getSections);
+router.get('/subjects', protect, requireAcademicsRead, getSubjects);
 router.post(
-  "/subjects",
+  '/subjects',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin", "director"),
+  requireRoleAccess('academics', 'CREATE_SUBJECT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   createSubject
 );
 // Library Routes
-router.get("/library/books", protect, getBooks);
+const requireLibraryRead = requireRoleAccess('library');
+
+router.get('/library/books', protect, requireLibraryRead, getBooks);
 router.post(
-  "/library/books",
+  '/library/books',
   protect,
-  authorize("super-admin", "school-admin", "librarian"),
+  requireRoleAccess('library', 'ADD_BOOK', 'super-admin', 'school-admin', 'librarian'),
   createBook
 );
-router.get("/library/issues", protect, getLibraryIssues);
+router.get('/library/issues', protect, requireLibraryRead, getLibraryIssues);
 router.post(
-  "/library/issue",
+  '/library/issue',
   protect,
-  authorize("super-admin", "school-admin", "librarian"),
+  requireRoleAccess('library', 'ISSUE_BOOK', 'super-admin', 'school-admin', 'librarian'),
   issueBook
 );
 
 // Transport Routes
-router.get("/transport", protect, getTransport);
-const operationsAdmin = authorize("super-admin", "school-admin", "admin", "principal");
-router.post("/transport", protect, operationsAdmin, createTransportRoute);
-router.get("/transport/assignments", protect, getTransportAssignments);
-router.post("/transport/assignments", protect, operationsAdmin, createTransportAssignment);
-router.get("/transport/workspace", protect, operationsAdmin, transport.workspace);
-router.post("/transport/vehicles", protect, operationsAdmin, transport.saveVehicle);
-router.put("/transport/vehicles/:id", protect, operationsAdmin, transport.saveVehicle);
-router.post("/transport/vehicles/:id/routes", protect, operationsAdmin, transport.reuseRoute);
-router.post("/transport/routes", protect, operationsAdmin, transport.saveRoute);
-router.put("/transport/routes/:id", protect, operationsAdmin, transport.saveRoute);
-router.post("/transport/runs", protect, operationsAdmin, transport.saveRun);
-router.put("/transport/runs/:id", protect, operationsAdmin, transport.saveRun);
-router.patch("/transport/:kind/:id/status", protect, operationsAdmin, transport.setStatus);
-router.get("/transport/students", protect, operationsAdmin, transport.students);
-router.get("/transport/students/:studentId", protect, transport.studentTransport);
-router.post("/transport/allocations", protect, operationsAdmin, transport.assign);
-router.delete("/transport/allocations/:id", protect, operationsAdmin, transport.removeAssignment);
-router.post("/transport/directions", protect, operationsAdmin, transport.directions);
-router.get("/hostel/access", protect, hostel.access);
-router.get("/hostel/workspace", protect, hostel.workspace);
-router.post("/hostel/hostels", protect, hostel.hostelSave);
-router.put("/hostel/hostels/:id", protect, hostel.hostelSave);
-router.get("/hostel/hostels/history", protect, hostel.history);
-router.get("/hostel/hostels/:id/history", protect, hostel.history);
-router.post("/hostel/rooms", protect, hostel.roomSave);
-router.put("/hostel/rooms/:id", protect, hostel.roomSave);
-router.post("/hostel/rooms/:id/assignments", protect, hostel.assignRoom);
-router.get("/hostel/students", protect, hostel.students);
-router.get("/hostel/students/:studentId/available-beds", protect, hostel.availableBeds);
-router.get("/hostel/students/:studentId", protect, hostel.studentAllocation);
-router.get("/hostel/occupancies", protect, hostel.occupancies);
-router.post("/hostel/occupancies", protect, hostel.assign);
+const requireTransportRead = requireRoleAccess('transport');
+
+router.get('/transport', protect, requireTransportRead, getTransport);
+
+router.post('/transport', protect, requireRoleAccess('transport', 'ADD_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), createTransportRoute);
+router.get('/transport/assignments', protect, requireTransportRead, getTransportAssignments);
+router.post('/transport/assignments', protect, requireRoleAccess('transport', 'ASSIGN_TRANSPORT_STUDENT', 'super-admin', 'school-admin', 'admin', 'principal'), createTransportAssignment);
+router.get('/transport/workspace', protect, requireRoleAccess('transport', 'VIEW_TRANSPORT_WORKSPACE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.workspace);
+router.post('/transport/vehicles', protect, requireRoleAccess('transport', 'ADD_VEHICLE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveVehicle);
+router.put('/transport/vehicles/:id', protect, requireRoleAccess('transport', 'EDIT_VEHICLE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveVehicle);
+router.post('/transport/vehicles/:id/routes', protect, requireRoleAccess('transport', 'REUSE_TRANSPORT_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.reuseRoute);
+router.post('/transport/routes', protect, requireRoleAccess('transport', 'ADD_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveRoute);
+router.put('/transport/routes/:id', protect, requireRoleAccess('transport', 'EDIT_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveRoute);
+router.post('/transport/runs', protect, requireRoleAccess('transport', 'ADD_TRANSPORT_RUN', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveRun);
+router.put('/transport/runs/:id', protect, requireRoleAccess('transport', 'EDIT_TRANSPORT_RUN', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveRun);
+router.patch('/transport/:kind/:id/status', protect, requireRoleAccess('transport', 'CHANGE_TRANSPORT_STATUS', 'super-admin', 'school-admin', 'admin', 'principal'), transport.setStatus);
+router.get('/transport/students', protect, requireRoleAccess('transport', 'VIEW_TRANSPORT_ROSTER', 'super-admin', 'school-admin', 'admin', 'principal'), transport.students);
+router.get('/transport/students/:studentId', protect, requireTransportRead, transport.studentTransport);
+router.post('/transport/allocations', protect, requireRoleAccess('transport', 'ASSIGN_TRANSPORT_STUDENT', 'super-admin', 'school-admin', 'admin', 'principal'), transport.assign);
+router.delete('/transport/allocations/:id', protect, requireRoleAccess('transport', 'REMOVE_TRANSPORT_ASSIGNMENT', 'super-admin', 'school-admin', 'admin', 'principal'), transport.removeAssignment);
+router.post('/transport/directions', protect, requireRoleAccess('transport', 'PREVIEW_TRANSPORT_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.directions);
+// The access endpoint also serves assigned wardens and students.
+const schoolwideHostelAccess = requireRoleAccess("hostel", "MANAGE_HOSTEL_SCHOOLWIDE", "super-admin", "school-admin", "principal");
+const requireHostelRead = requireRoleAccess('hostel');
+
+router.get('/hostel/access', protect, requireHostelRead, hostel.access);
+router.get('/hostel/workspace', protect, requireHostelRead, hostel.workspace);
+router.post('/hostel/hostels', protect, requireRoleAccess('hostel', 'ADD_HOSTEL', 'super-admin', 'school-admin', 'principal'), schoolwideHostelAccess, hostel.hostelSave);
+router.put('/hostel/hostels/:id', protect, requireRoleAccess('hostel', 'EDIT_HOSTEL', 'super-admin', 'school-admin', 'principal'), schoolwideHostelAccess, hostel.hostelSave);
+router.get('/hostel/hostels/history', protect, requireHostelRead, hostel.history);
+router.get('/hostel/hostels/:id/history', protect, requireHostelRead, hostel.history);
+router.post('/hostel/rooms', protect, requireRoleAccess('hostel', 'ADD_HOSTEL_ROOM', 'super-admin', 'school-admin', 'principal'), hostel.roomSave);
+router.put('/hostel/rooms/:id', protect, requireRoleAccess('hostel', 'EDIT_HOSTEL_ROOM', 'super-admin', 'school-admin', 'principal'), hostel.roomSave);
+router.post('/hostel/rooms/:id/assignments', protect, requireRoleAccess('hostel', 'ALLOCATE_HOSTEL_BED', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator', 'accountant', 'librarian', 'peon'), hostel.assignRoom);
+router.get('/hostel/students', protect, requireHostelRead, hostel.students);
+router.get('/hostel/students/:studentId/available-beds', protect, requireHostelRead, hostel.availableBeds);
+router.get('/hostel/students/:studentId', protect, requireHostelRead, hostel.studentAllocation);
+router.get('/hostel/occupancies', protect, requireHostelRead, hostel.occupancies);
+router.post('/hostel/occupancies', protect, requireRoleAccess('hostel', 'ALLOCATE_HOSTEL_BED', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator', 'accountant', 'librarian', 'peon'), hostel.assign);
 // The "check-in" and "release" transitions are temporarily disabled.
 for (const action of ["leave", "transfer", "continue"]) {
-  router.patch(`/hostel/occupancies/:id/${action}`, protect, hostel.transition(action));
+  router.patch(`/hostel/occupancies/:id/${action}`, protect, requireRoleAccess("hostel", "CHANGE_HOSTEL_OCCUPANCY", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator", "accountant", "librarian", "peon"), hostel.transition(action));
 }
-router.patch("/hostel/legacy/:id", protect, hostel.reviewLegacy);
-router.get("/reports/academic", protect, authorize("super-admin", "school-admin", "admin", "principal", "accountant"), getAcademicReports);
+router.patch('/hostel/legacy/:id', protect, requireRoleAccess('hostel', 'REVIEW_HOSTEL_LEGACY', 'super-admin', 'school-admin', 'principal'), hostel.reviewLegacy);
+router.get('/reports/academic', protect, requireRoleAccess('reports', 'VIEW_ACADEMIC_REPORTS', 'super-admin', 'school-admin', 'admin', 'principal', 'accountant'), getAcademicReports);
 
 // Notification Routes
-router.get("/notifications", protect, getNotifications);
+const requireNotificationsRead = requireRoleAccess('notifications');
+
+router.get('/notifications', protect, requireNotificationsRead, getNotifications);
 
 // System settings Routes
-router.get("/settings", protect, getSettings);
-router.get("/school", protect, getSchoolProfile);
+router.get('/settings', protect, requireRoleAccess('settings'), getSettings);
+router.get('/school', protect, getSchoolProfile);
 router.put(
-  "/settings",
+  '/settings',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin'),
   updateSettings
 );
 router.put(
-  "/school",
+  '/school',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin'),
   updateSettings
 );
 router.post(
-  "/uploads/profile-image",
+  '/uploads/profile-image',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'UPLOAD_PROFILE_IMAGE', 'super-admin', 'school-admin'),
   (req, res, next) => {
     upload.single("image")(req, res, (err) => {
       if (!err) return next();
@@ -172,75 +186,51 @@ router.post(
 );
 
 // Notice Board Routes
-router.get("/notices", protect, getNotices);
+router.get('/notices', protect, requireNotificationsRead, getNotices);
 router.post(
-  "/notices",
+  '/notices',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('notifications', 'CREATE_NOTIFICATION', 'super-admin', 'school-admin', 'principal'),
   createNotice
 );
 router.delete(
-  "/notices/:id",
+  '/notices/:id',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('notifications', 'DELETE_NOTICE', 'super-admin', 'school-admin', 'principal'),
   deleteNotice
 );
 
 // Leave Management Routes
-router.get("/leaves/my", protect, getMyLeaves);
+const requireLeaveRead = requireRoleAccess('leave');
+
+router.get('/leaves/my', protect, requireLeaveRead, getMyLeaves);
 router.get(
-  "/leaves/all",
+  '/leaves/all',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "hod"
-  ),
+  requireRoleAccess('leave', 'VIEW_ALL_LEAVES', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   getAllLeaves
 );
-router.post("/leaves/request", protect, requestLeave);
+router.post('/leaves/request', protect, requireRoleAccess('leave', 'APPLY_LEAVE'), requestLeave);
 router.patch(
-  "/leaves/:id/review",
+  '/leaves/:id/review',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher"
-  ),
+  requireLeaveRead,
   reviewLeave
 );
-router.get("/leaves/applicant/:id", protect, getApplicantLeaves);
-router.get("/my", protect, getMyLeaves);
+router.get('/leaves/applicant/:id', protect, requireLeaveRead, getApplicantLeaves);
+router.get('/my', protect, requireLeaveRead, getMyLeaves);
 router.get(
-  "/all",
+  '/all',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "hod"
-  ),
+  requireRoleAccess('leave', 'VIEW_ALL_LEAVES', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   getAllLeaves
 );
-router.get("/applicant/:id", protect, getApplicantLeaves);
-router.post("/request", protect, requestLeave);
+router.get('/applicant/:id', protect, requireLeaveRead, getApplicantLeaves);
+router.post('/request', protect, requireRoleAccess('leave', 'APPLY_LEAVE'), requestLeave);
 router.patch(
-  "/:id/review",
+  '/:id/review',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher"
-  ),
+  requireLeaveRead,
   reviewLeave
 );
 

@@ -4,7 +4,7 @@ import multer from "multer";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
@@ -49,18 +49,18 @@ const handleLogoUpload = (req, res, next) => {
   });
 };
 
-router.get("/profile", getCompanyProfile);
+router.get('/profile', getCompanyProfile);
 router.post(
-  "/upload-logo",
+  '/upload-logo',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'UPLOAD_COMPANY_LOGO', 'super-admin', 'school-admin'),
   handleLogoUpload,
   uploadCompanyLogo
 );
 router.delete(
-  "/logo",
+  '/logo',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'DELETE_COMPANY_LOGO', 'super-admin', 'school-admin'),
   deleteCompanyLogo
 );
 

@@ -1,6 +1,7 @@
 import { addressDetailsSchema } from './addressSchema.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
+import { getDefaultRolePermissions } from '../config/defaultRolePermissions.js';
 import tenantPlugin from '../utils/tenantPlugin.js';
 
 const UserSchema = new mongoose.Schema({
@@ -43,25 +44,8 @@ const UserSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: [
-      'super-admin',
-      'school-admin',
-      'director',
-      'principal',
-      'teacher',
-      'head-teacher',
-      'hod',
-      'coordinator',
-      'accountant',
-      'librarian',
-      'peon'
-    ],
+    validate: (role) => Boolean(getDefaultRolePermissions(role)) || /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(role),
     default: 'teacher'
-  },
-  // Deprecated: Permissions are now governed 100% role-wise via RolePermission model
-  permissions: {
-    type: [String],
-    default: [],
   },
   name: {
     type: String,

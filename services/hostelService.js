@@ -12,12 +12,11 @@ import StudentSessionHistory from '../models/StudentSessionHistory.js';
 import User from '../models/User.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { hostelEventDate, onOrAfterHostelDay } from '../utils/hostelDates.js';
-import { normalizeRole } from '../middleware/rbac.js';
+import { allowsRoleAccess, normalizeRole } from './roleAccessService.js';
 import { buildSearchFilter, paginateResult, parsePagination } from '../utils/paginateQuery.js';
 import { writeProcurement } from './procurementStore.js';
 import { findScopedEnrollment } from './studentEnrollmentService.js';
 
-const adminRoles = new Set(['super-admin', 'school-admin', 'admin', 'principal']);
 const idOf = (value) => String(value?._id || value?.id || value || '');
 const keyOf = (value) => String(value || '').trim().toLowerCase();
 const isId = (value) => mongoose.isObjectIdOrHexString(value);
@@ -63,7 +62,7 @@ export async function getHostelAccess(req, session = null) {
   const actor = idOf((student && user?.profileId) || user?._id || user?.id);
   if (!schoolId || !isId(actor)) throw academicError('School account required.', 403);
   const staff = student ? null : await User.findOne({ schoolId, _id: actor, isActive: { $ne: false } }).select('role name').session(session).lean();
-  const canConfigure = adminRoles.has(normalizeRole(staff?.role));
+  const canConfigure = Boolean(staff && allowsRoleAccess(req.roleAccess, 'hostel', 'MANAGE_HOSTEL_SCHOOLWIDE'));
   let hostelIds = [];
   if (staff && !canConfigure) {
     hostelIds = await Hostel.distinct('_id', { schoolId, wardens: actor }).session(session);

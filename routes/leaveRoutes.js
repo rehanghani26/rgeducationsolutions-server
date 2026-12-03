@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -17,44 +17,32 @@ import {
 } from "../controllers/leaveController.js";
 
 const router = express.Router();
+requireRoleAccess("leave", "APPROVE_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
+requireRoleAccess("leave", "REJECT_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
 
 // ─── Public within Authenticated Session ───
-router.get("/my", protect, getMyLeaves);
-router.post("/request", protect, requestLeave);
-router.get("/applicant/:id", protect, getApplicantLeaveProfile);
-router.delete("/:id", protect, cancelLeave);
+const requireLeaveRead = requireRoleAccess('leave');
+
+router.get('/my', protect, requireLeaveRead, getMyLeaves);
+router.post('/request', protect, requireRoleAccess('leave', 'APPLY_LEAVE'), requestLeave);
+router.get('/applicant/:id', protect, requireLeaveRead, getApplicantLeaveProfile);
+router.delete('/:id', protect, requireRoleAccess('leave', 'CANCEL_LEAVE'), cancelLeave);
 
 // ─── Roster Active Leaves for Attendance Taking ───
-router.get("/active-on-date", protect, getActiveLeavesOnDate);
+router.get('/active-on-date', protect, requireRoleAccess('attendance', 'VIEW_ATTENDANCE_REGISTER', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator', 'accountant'), getActiveLeavesOnDate);
 
 // ─── Administrative & Review Endpoints ───
 router.get(
-  "/all",
+  '/all',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "director",
-    "teacher",
-    "head-teacher",
-    "hod",
-    "coordinator"
-  ),
+  requireRoleAccess('leave', 'VIEW_ALL_LEAVES', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   getAllLeaves
 );
 
 router.patch(
-  "/:id/review",
+  '/:id/review',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "director",
-    "teacher",
-    "head-teacher"
-  ),
+  requireLeaveRead,
   reviewLeave
 );
 

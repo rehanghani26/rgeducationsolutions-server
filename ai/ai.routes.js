@@ -1,3 +1,4 @@
+import { requireRoleAccess } from "../middleware/rbac.js";
 // 2. External packages
 import express from "express";
 
@@ -18,12 +19,12 @@ const router = express.Router();
  * GET /api/v1/ai/health
  * @desc AI health check & active provider status.
  */
-router.get("/health", protect, healthController);
+router.get("/health", protect, requireRoleAccess("ai-mode"), healthController);
 
 /**
  * POST /api/v1/ai/chat
  * @desc Main AI chat endpoint with function calling.
  */
-router.post("/chat", protect, chatController);
+router.post("/chat", protect, requireRoleAccess("ai-mode"), chatController);
 
 export default router;

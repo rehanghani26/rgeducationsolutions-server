@@ -22,10 +22,10 @@ import { sendError, sendSuccess } from "../utils/responseUtil.js";
 const router = express.Router();
 
 // Admin Authentication
-router.post("/login", adminLogin);
+router.post('/login', adminLogin);
 router.use(requirePlatformAdmin);
 
-router.get("/addresses", async (req, res) => {
+router.get('/addresses', async (req, res) => {
   try {
     const data = req.query.id === undefined
       ? { suggestions: await suggestAddresses(req.query.q) }
@@ -36,7 +36,7 @@ router.get("/addresses", async (req, res) => {
   }
 });
 
-router.post("/addresses/reverse", async (req, res) => {
+router.post('/addresses/reverse', async (req, res) => {
   try {
     const address = await reverseAddress(req.body);
     return sendSuccess(res, undefined, { address });
@@ -46,20 +46,20 @@ router.post("/addresses/reverse", async (req, res) => {
 });
 
 // School Onboarding & Management
-router.post("/schools", onboardSchool);
-router.get("/schools", getSchools);
-router.get("/schools/check-slug", checkSlugAvailability);
-router.get("/schools/class-master", getOnboardingClasses);
-router.get("/schools/:id", getSchoolById);
-router.put("/schools/:id/class-range", setSchoolClasses);
-router.put("/schools/:id/session", updateSchoolSession);
-router.put("/schools/:id", updateSchool);
-router.patch("/schools/:id/status", toggleSchoolStatus);
+router.post('/schools', onboardSchool);
+router.get('/schools', getSchools);
+router.get('/schools/check-slug', checkSlugAvailability);
+router.get('/schools/class-master', getOnboardingClasses);
+router.get('/schools/:id', getSchoolById);
+router.put('/schools/:id/class-range', setSchoolClasses);
+router.put('/schools/:id/session', updateSchoolSession);
+router.put('/schools/:id', updateSchool);
+router.patch('/schools/:id/status', toggleSchoolStatus);
 
 // Common Catalog
-router.get("/products", getCommonProducts);
-router.post("/products", createCommonProduct);
-router.get("/categories", getCommonCategories);
-router.post("/categories", createCommonCategory);
+router.get('/products', getCommonProducts);
+router.post('/products', createCommonProduct);
+router.get('/categories', getCommonCategories);
+router.post('/categories', createCommonCategory);
 
 export default router;

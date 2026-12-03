@@ -1,3 +1,4 @@
+import { allowsRoleAccess } from './roleAccessService.js';
 ﻿import { randomUUID } from 'node:crypto';
 import { academicError, academicGrade } from '../utils/academicScope.js';
 import { classKey, gradeByValue } from '../utils/academicClass.js';
@@ -5,7 +6,7 @@ import { cleanText } from '../utils/procurementValues.js';
 import tenantContext from '../utils/tenantContext.js';
 import { readProcurement } from './procurementStore.js';
 import {
-  academicsScope, canManageAcademics, checkRevision, idOf, isFaculty,
+  academicsScope, checkRevision, idOf,
   linkedStudents, requireAcademicAccess, roleOf, writeAcademics,
 } from './academicsAccess.js';
 
@@ -49,7 +50,7 @@ function draftSubjects(record, catalog) {
 }
 
 export async function readSyllabusDraft(req, classId) {
-  requireAcademicAccess(canManageAcademics(req));
+  requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "VIEW_SYLLABUS_DRAFT"));
   const scope = academicsScope();
   const grade = academicGrade(scope, classId);
   const store = readProcurement(req);
@@ -66,7 +67,7 @@ export async function readSyllabusDraft(req, classId) {
 export async function readPublishedSyllabuses(req, classId) {
   const role = roleOf(req);
   const personal = ['student', 'parent'].includes(role);
-  requireAcademicAccess(personal || canManageAcademics(req) || isFaculty(req) || role === 'librarian');
+  requireAcademicAccess(allowsRoleAccess(req.roleAccess, 'syllabus'));
   const scope = academicsScope();
   const store = readProcurement(req);
   let gradeIds = new Set(scope.grades.map(({ id }) => id));
@@ -135,7 +136,7 @@ function normalizeSubjects(input, catalog, books) {
 }
 
 export async function saveSyllabusDraft(req, classId) {
-  requireAcademicAccess(canManageAcademics(req));
+  requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "EDIT_CURRICULUM"));
   const scope = academicsScope();
   const grade = academicGrade(scope, classId);
   const { revision, description, subjects } = req.body;
@@ -155,7 +156,7 @@ export async function saveSyllabusDraft(req, classId) {
 }
 
 export async function changeSyllabusStatus(req, classId) {
-  requireAcademicAccess(canManageAcademics(req));
+  requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "PUBLISH_SYLLABUS"));
   const scope = academicsScope();
   const grade = academicGrade(scope, classId);
   const { action, revision, note } = req.body;
@@ -186,7 +187,7 @@ export async function changeSyllabusStatus(req, classId) {
 }
 
 export async function copyPublishedSyllabus(req, classId) {
-  requireAcademicAccess(canManageAcademics(req));
+  requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "EDIT_CURRICULUM"));
   const scope = academicsScope();
   const grade = academicGrade(scope, classId);
   const sourceId = cleanText(req.query.sourceSessionId);

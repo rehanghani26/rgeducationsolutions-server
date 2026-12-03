@@ -31,6 +31,10 @@ export const ALL_SYSTEM_MODULES = [
   { id: 'audit-logs', name: 'Audit Security Logs', category: 'Security' },
   { id: 'profile', name: 'My Profile & Account', category: 'Core' },
   { id: 'settings', name: 'School Settings & Setup', category: 'Management' },
+  { id: 'sessions', name: 'Academic Sessions', category: 'Management' },
+  { id: 'portal', name: 'Website & Admissions Inquiries', category: 'Communication' },
+  { id: 'ai-mode', name: 'AI Mode', category: 'Core' },
+  { id: 'role-access', name: 'Role & Permission Governance', category: 'Security' },
 ];
 
 export const ALL_ACTION_BUTTONS = [
@@ -38,7 +42,7 @@ export const ALL_ACTION_BUTTONS = [
   { id: 'CREATE_EXAM', label: 'Create Exam', module: 'exams' },
   { id: 'EDIT_EXAM', label: 'Edit Exam', module: 'exams' },
   { id: 'DELETE_EXAM', label: 'Delete Exam', module: 'exams' },
-  { id: 'ENTER_MARKS', label: 'Enter / Edit Marks', module: 'exams' },
+  { id: 'ENTER_MARKS', label: 'Enter / Edit Marks', module: 'results' },
   { id: 'EXPORT_EXAMS', label: 'Export Exams Data', module: 'exams' },
 
   // Academics
@@ -47,9 +51,9 @@ export const ALL_ACTION_BUTTONS = [
   { id: 'CREATE_SUBJECT', label: 'Create Subject', module: 'academics' },
   { id: 'EDIT_CLASS', label: 'Edit Class', module: 'academics' },
   { id: 'DELETE_CLASS', label: 'Delete Class', module: 'academics' },
-  { id: 'ASSIGN_CURRICULUM', label: 'Assign Curriculum', module: 'academics' },
-  { id: 'EDIT_CURRICULUM', label: 'Edit Curriculum', module: 'academics' },
-  { id: 'DELETE_CURRICULUM', label: 'Delete Curriculum', module: 'academics' },
+  { id: 'ASSIGN_CURRICULUM', label: 'Assign Curriculum', module: 'syllabus' },
+  { id: 'EDIT_CURRICULUM', label: 'Edit Curriculum', module: 'syllabus' },
+  { id: 'DELETE_CURRICULUM', label: 'Delete Curriculum', module: 'syllabus' },
 
   // Students
   { id: 'ADD_STUDENT', label: 'Add New Student', module: 'students' },
@@ -562,10 +566,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
  * Return default role configuration object for a given role identifier.
  */
 export const getDefaultRolePermissions = (role) => {
-  const norm = String(role || '').trim().toLowerCase().replace(/_/g, '-');
-  return (
-    DEFAULT_ROLE_PERMISSIONS[norm] ||
-    DEFAULT_ROLE_PERMISSIONS['teacher'] ||
-    DEFAULT_ROLE_PERMISSIONS['student']
-  );
+  const key = String(role || '').trim().toLowerCase().replace(/_/g, '-');
+  const norm = ({ admin: 'school-admin', superadmin: 'super-admin' })[key] || key;
+  return Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, norm) ? DEFAULT_ROLE_PERMISSIONS[norm] : null;
 };

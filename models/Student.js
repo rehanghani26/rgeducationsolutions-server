@@ -299,13 +299,6 @@ const StudentSchema = new mongoose.Schema(
       enum: ["student"],
       default: "student",
     },
-    // Deprecated: Permissions are now governed 100% role-wise via RolePermission & roleAccessController
-    permissions: [
-      {
-        type: String,
-        trim: true,
-      },
-    ],
     promotionHistory: [
       {
         fromClass: String,

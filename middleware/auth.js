@@ -83,6 +83,7 @@ export const protect = async (req, res, next) => {
 
   try {
     const decoded = verifyAccessToken(token);
+    const requestedSchool = req.tenant?.schoolId;
     const userId = decoded.userId || decoded.id;
 
     if (decoded.role === 'parent') {
@@ -138,23 +139,19 @@ export const protect = async (req, res, next) => {
       );
     }
 
-    const schoolId = user?.schoolId || decoded.schoolId;
-
-    req.user = user || {
-      id: userId,
-      _id: userId,
-      userId,
-      schoolId,
-      role: decoded.role,
-      name: decoded.name || "User",
-    };
-
-    req.schoolId = schoolId;
-    if (req.user) {
-      req.user.schoolId = schoolId;
-      req.user.userId = userId;
+    if (!user) return sendUnauthorized(res, 'This account is no longer available');
+    const schoolId = user.schoolId || decoded.schoolId;
+    if (!schoolId || (decoded.schoolId && String(decoded.schoolId) !== String(schoolId)) ||
+        (requestedSchool && String(requestedSchool) !== String(schoolId))) {
+      return sendForbidden(res, 'The account does not belong to this school');
     }
 
+    req.user = user.toObject ? user.toObject() : { ...user };
+    delete req.user.permissions;
+    req.schoolId = schoolId;
+    req.user.schoolId = schoolId;
+    req.user.userId = userId;
+    req.user.id ||= userId;
     // Attach schoolId header for downstream compatibility
     if (schoolId) {
       req.headers["x-school-id"] = schoolId;

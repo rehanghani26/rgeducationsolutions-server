@@ -1,14 +1,13 @@
-﻿import { academicError, getAcademicScope } from '../utils/academicScope.js';
+import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { cleanText, recordId } from '../utils/procurementValues.js';
+import { allowsRoleAccess } from './roleAccessService.js';
 import { writeProcurement } from './procurementStore.js';
 
 const managers = new Set(['super-admin', 'superadmin', 'school-admin', 'admin', 'principal', 'director']);
-const faculty = new Set(['teacher', 'head-teacher', 'hod', 'coordinator']);
 
 export const idOf = (value) => String(value?.toHexString?.() || recordId(value) || value || '');
 export const roleOf = (req) => cleanText(req.user?.role).toLowerCase().replaceAll('_', '-');
-export const canManageAcademics = (req) => managers.has(roleOf(req));
-export const isFaculty = (req) => faculty.has(roleOf(req));
+export const canManageAcademics = (req) => allowsRoleAccess(req.roleAccess, 'syllabus', 'VIEW_SCHOOL_ACADEMICS');
 
 export function academicsScope({ allowLegacy = false } = {}) {
   const scope = getAcademicScope();

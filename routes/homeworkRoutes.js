@@ -3,7 +3,7 @@ import express from 'express';
 
 // 5. Middleware
 import { protect } from '../middleware/auth.js';
-import { authorize } from '../middleware/rbac.js';
+import { requireRoleAccess } from '../middleware/rbac.js';
 
 // 8. Controllers
 import {
@@ -20,62 +20,40 @@ import {
 const router = express.Router();
 
 // ─── Read (all authenticated users) ─────────────────────────────────────────
-router.get('/', protect, getHomework);
-router.get('/:id/activity', protect, getHomeworkActivity);
-router.get('/:id', protect, getHomeworkById);
+const requireHomeworkRead = requireRoleAccess('homework');
+
+router.get('/', protect, requireHomeworkRead, getHomework);
+router.get('/:id/activity', protect, requireHomeworkRead, getHomeworkActivity);
+router.get('/:id', protect, requireHomeworkRead, getHomeworkById);
 
 // ─── Write (admin + teaching roles) ─────────────────────────────────────────
 router.post(
   '/',
   protect,
-  authorize(
-    'super-admin',
-    'school-admin',
-    'principal',
-    'teacher',
-    'head-teacher',
-    'hod',
-    'coordinator'
-  ),
+  requireRoleAccess('homework', 'ASSIGN_HOMEWORK', 'super-admin', 'school-admin', 'principal', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   createHomework
 );
 router.put(
   '/:id',
   protect,
-  authorize(
-    'super-admin',
-    'school-admin',
-    'principal',
-    'teacher',
-    'head-teacher',
-    'hod',
-    'coordinator'
-  ),
+  requireRoleAccess('homework', 'EDIT_HOMEWORK', 'super-admin', 'school-admin', 'principal', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   updateHomework
 );
 router.delete(
   '/:id',
   protect,
-  authorize('super-admin', 'school-admin', 'principal'),
+  requireRoleAccess('homework', 'DELETE_HOMEWORK', 'super-admin', 'school-admin', 'principal'),
   deleteHomework
 );
 
 // ─── Student submit ──────────────────────────────────────────────────────────
-router.post('/:id/submit', protect, authorize('student'), submitHomework);
+router.post('/:id/submit', protect, requireRoleAccess('homework', 'SUBMIT_HOMEWORK', 'student'), submitHomework);
 
 // ─── Teacher/admin grade submission ─────────────────────────────────────────
 router.put(
   '/:id/grade/:submId',
   protect,
-  authorize(
-    'super-admin',
-    'school-admin',
-    'principal',
-    'teacher',
-    'head-teacher',
-    'hod',
-    'coordinator'
-  ),
+  requireRoleAccess('homework', 'EVALUATE_HOMEWORK', 'super-admin', 'school-admin', 'principal', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   gradeSubmission
 );
 

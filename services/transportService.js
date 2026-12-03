@@ -1,6 +1,6 @@
 import { schoolAddress } from './schoolSettingsService.js';
 import { FallbackDb } from './dbFallback.js';
-import { normalizeRole } from '../middleware/rbac.js';
+import { allowsRoleAccess, normalizeRole } from './roleAccessService.js';
 import { checkFallback } from '../config/db.js';
 import Setting from '../models/Setting.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';

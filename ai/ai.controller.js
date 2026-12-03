@@ -88,6 +88,7 @@ export async function chatController(req, res) {
       userMessage: message.trim(),
       conversationHistory: history,
       user: req.user,
+      roleAccess: req.roleAccess,
       schoolId: req.schoolId,
       academicSessionId: req.academicSessionId,
       ip: req.ip,

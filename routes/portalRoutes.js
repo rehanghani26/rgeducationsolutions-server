@@ -12,7 +12,7 @@ import Setting from '../models/Setting.js';
 
 // 5. Middleware
 import { protect } from '../middleware/auth.js';
-import { authorize } from '../middleware/rbac.js';
+import { requireRoleAccess } from '../middleware/rbac.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
@@ -525,7 +525,7 @@ router.get('/public', async (req, res) => {
 router.put(
   '/settings',
   protect,
-  authorize('super-admin', 'school-admin', 'principal'),
+  requireRoleAccess('portal', 'UPDATE_PORTAL', 'super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
       const portalData = normalizePortalAddress(req.body);
@@ -622,7 +622,7 @@ router.post('/inquiry', async (req, res) => {
 router.get(
   '/inquiries',
   protect,
-  authorize('super-admin', 'school-admin', 'principal'),
+  requireRoleAccess('portal', 'VIEW_PORTAL_INQUIRIES', 'super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
       if (checkFallback()) {
@@ -644,7 +644,7 @@ router.get(
 router.patch(
   '/inquiries/:id',
   protect,
-  authorize('super-admin', 'school-admin', 'principal'),
+  requireRoleAccess('portal', 'EDIT_PORTAL_INQUIRY', 'super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
       const { id } = req.params;
@@ -680,7 +680,7 @@ router.patch(
 router.delete(
   '/inquiries/:id',
   protect,
-  authorize('super-admin', 'school-admin', 'principal'),
+  requireRoleAccess('portal', 'DELETE_PORTAL_INQUIRY', 'super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
       const { id } = req.params;

@@ -1,3 +1,4 @@
+import { normalizeRole } from '../services/roleAccessService.js';
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from 'fs';
@@ -417,7 +418,7 @@ const createOrLinkParent = async (payload, studentId, studentPassword) => {
  */
 const enrichStudent = (stud) => {
   if (!stud) return null;
-  const s = stud.toObject ? stud.toObject() : stud;
+  const { permissions: _legacyPermissions, ...s } = stud.toObject ? stud.toObject() : stud;
 
   const matchedClass = resolveClass(s.class || s.classId || s.className);
   const matchedSection = resolveSection(s.section || s.sectionId || s.sectionName);
@@ -452,7 +453,6 @@ const enrichStudent = (stud) => {
       username: (s.admissionNumber || '').toLowerCase(),
       email: s.email,
       role: 'student',
-      permissions: [],
       isActive: s.status !== 'inactive',
     },
     parentDetails: s.parentId
@@ -708,7 +708,7 @@ export const getStudents = async (req, res) => {
       Student.find(filter)
         .populate('classId', 'name code')
         .populate('sectionId', 'name')
-        .populate('user', 'username email role permissions isActive lastLogin')
+        .populate('user', 'username email role isActive lastLogin')
         .populate('parentId', 'name phone email')
         .sort(sortObj)
         .skip(skip)
@@ -759,7 +759,11 @@ export const getStudentById = async (req, res) => {
         };
       }
       if (student?.user) {
-        student.userDetails = FallbackDb.findById('users', student.user);
+        const account = FallbackDb.findById('users', student.user);
+        if (account?.schoolId === req.schoolId) {
+          const { id, _id, username, email, role, isActive, lastLogin, loginHistory } = account;
+          student.userDetails = { id, _id, username, email, role, isActive, lastLogin, loginHistory };
+        }
       }
     } else {
       student = await Student.findById(id)
@@ -767,7 +771,7 @@ export const getStudentById = async (req, res) => {
         .populate('sectionId')
         .populate(
           'user',
-          'username email role permissions isActive lastLogin loginHistory forcePasswordChange'
+          'username email role isActive lastLogin loginHistory forcePasswordChange'
         )
         .populate('parentId')
         .lean();
@@ -786,6 +790,12 @@ export const getStudentById = async (req, res) => {
     }
 
     if (!student) {
+      return sendNotFound(res, 'Student not found');
+    }
+
+    if (student.schoolId && student.schoolId !== req.schoolId) return sendNotFound(res, 'Student not found');
+    if (normalizeRole(req.user?.role) === 'student' &&
+        String(student._id || student.id) !== String(req.user.profileId || req.user.userId)) {
       return sendNotFound(res, 'Student not found');
     }
 
@@ -2364,35 +2374,19 @@ export const getStudentFileById = async (req, res) => {
       }
     } else {
       const studentWithPhoto = await Student.findOne({
-        $or: [{ 'imagesRef.id': fileId }, { photo: new RegExp(fileId, 'i') }],
+        $or: [{ 'imagesRef.id': fileId }, { photo: fileId }],
       });
       if (studentWithPhoto) {
         fileUrl = studentWithPhoto.imagesRef?.img || studentWithPhoto.photo;
         fileType = 'image';
       } else {
         const studentWithDoc = await Student.findOne({
-          $or: [{ 'AdharRef.id': fileId }, { aadhaarDocument: new RegExp(fileId, 'i') }],
+          $or: [{ 'AdharRef.id': fileId }, { aadhaarDocument: fileId }],
         });
         if (studentWithDoc) {
           fileUrl = studentWithDoc.AdharRef?.pdf || studentWithDoc.aadhaarDocument;
           fileType = 'pdf';
         }
-      }
-    }
-
-    if (!fileUrl && fileId.includes('/')) {
-      try {
-        if (isS3Key(fileId)) {
-          fileUrl = await getPresignedUrl(fileId, 3600);
-          fileType =
-            fileId.toLowerCase().includes('aadhaar') ||
-            fileId.toLowerCase().includes('adhar') ||
-            fileId.toLowerCase().endsWith('.pdf')
-              ? 'pdf'
-              : 'image';
-        }
-      } catch (err) {
-        // Presigned generation skipped
       }
     }
 

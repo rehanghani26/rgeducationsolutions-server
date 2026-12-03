@@ -74,7 +74,7 @@ export const adminLogin = handle('Unable to sign in to RGES Admin.', async (req,
   const bootstrapPassword = process.env.RGES_ADMIN_PASSWORD;
   if (!admin && bootstrapEmail && bootstrapPassword && email === bootstrapEmail && password === bootstrapPassword) {
     try {
-      admin = await RGESAdmin.create({ email, password, name: 'RGES Super Admin', permissions: ['all'] });
+      admin = await RGESAdmin.create({ email, password, name: 'RGES Super Admin' });
     } catch (error) {
       if (error.code !== 11000) throw error;
       admin = await RGESAdmin.findOne({ email });
@@ -154,7 +154,6 @@ export const onboardSchool = handle('Failed to onboard school.', async (req, res
       username: adminEmail,
       password,
       role: 'super-admin',
-      permissions: ['all'],
       isActive: true,
       isEmailVerified: true,
     });

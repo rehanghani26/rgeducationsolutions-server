@@ -82,6 +82,8 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(cookieParser());
 app.use(morgan("dev"));
 
+app.use('/uploads/fallback_db.json', (_req, res) => res.sendStatus(404));
+
 // Serve uploads folder as static with inline display support for PDFs and images
 app.use(
   "/uploads",

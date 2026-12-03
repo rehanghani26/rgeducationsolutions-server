@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -20,31 +20,33 @@ import {
 const router = express.Router();
 
 router.get(
-  "/fees/export/csv",
+  '/fees/export/csv',
   protect,
-  authorize("super-admin", "school-admin", "accountant", "principal"),
+  requireRoleAccess('fees', 'EXPORT_FINANCE', 'super-admin', 'school-admin', 'accountant', 'principal'),
   exportFees
 );
-router.get("/fees", protect, getFees);
-router.get("/fees/:id/activity", protect, getFeeActivity);
-router.get("/fees/:id", protect, getFeeById);
+const requireFeesRead = requireRoleAccess('fees');
+
+router.get('/fees', protect, requireFeesRead, getFees);
+router.get('/fees/:id/activity', protect, requireFeesRead, getFeeActivity);
+router.get('/fees/:id', protect, requireFeesRead, getFeeById);
 router.put(
-  "/fees/:id",
+  '/fees/:id',
   protect,
-  authorize("super-admin", "school-admin", "accountant"),
+  requireRoleAccess('fees', 'EDIT_FEE_RECORD', 'super-admin', 'school-admin', 'accountant'),
   updateFee
 );
 router.post(
-  "/fees/collect",
+  '/fees/collect',
   protect,
-  authorize("super-admin", "school-admin", "accountant", "student"),
+  requireRoleAccess('fees', 'COLLECT_FEE', 'super-admin', 'school-admin', 'accountant'),
   collectFee
 );
-router.get("/expenses", protect, getExpenses);
+router.get('/expenses', protect, requireFeesRead, getExpenses);
 router.post(
-  "/expenses",
+  '/expenses',
   protect,
-  authorize("super-admin", "school-admin", "accountant"),
+  requireRoleAccess('fees', 'ADD_EXPENSE', 'super-admin', 'school-admin', 'accountant'),
   createExpense
 );
 

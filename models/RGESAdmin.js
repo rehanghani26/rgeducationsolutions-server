@@ -24,12 +24,6 @@ const RGESAdminSchema = new mongoose.Schema(
       enum: ["super-admin", "admin-operator", "support"],
       default: "super-admin",
     },
-    permissions: [
-      {
-        type: String,
-        trim: true,
-      },
-    ],
     isActive: {
       type: Boolean,
       default: true,

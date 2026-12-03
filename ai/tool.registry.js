@@ -31,7 +31,8 @@ import { onlineClassToolDefinitions, onlineClassToolExecutors } from './tools/on
 import { sessionToolDefinitions, sessionToolExecutors } from './tools/session.tools.js';
 import { setupToolDefinitions, setupToolExecutors } from './tools/setup.tools.js';
 import { validationToolDefinitions, validationToolExecutors } from './tools/validate.tool.js';
-import { workspaceDefinitions, workspaceExecutors, permitsTool } from './tools/workspace.tools.js';
+import { workspaceDefinitions, workspaceExecutors } from './tools/workspace.tools.js';
+import { permitsTool } from './tools/roleToolAccess.js';
 
 // ─── Combined Definitions (schema for the AI model) ──────────────────────────
 
@@ -159,6 +160,6 @@ export function getRegisteredToolNames() {
  * Get all tool definitions for the AI provider.
  * @returns {Array}
  */
-export function getAllToolDefinitions(user) {
-  return ALL_TOOL_DEFINITIONS.filter(({ name }) => permitsTool(name, user));
+export function getAllToolDefinitions(user, policy) {
+  return ALL_TOOL_DEFINITIONS.filter(({ name }) => permitsTool(name, user, policy));
 }

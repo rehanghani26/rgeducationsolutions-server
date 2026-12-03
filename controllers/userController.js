@@ -1,3 +1,5 @@
+import { getActiveRoleConfig, isCustomRole, listRoleRecords, normalizeRole } from '../services/roleAccessService.js';
+import { getDefaultRolePermissions } from '../config/defaultRolePermissions.js';
 import { postedAddress } from '../utils/address.js';
 // 2. External packages
 import mongoose from 'mongoose';
@@ -111,6 +113,9 @@ export const SYSTEM_ROLES = [
 
 // Explicitly exclude student and parent accounts from company user management
 const EXCLUDED_ROLES = ['student', 'parent'];
+const schoolUsers = (req) => FallbackDb.find('users').filter((user) => user.schoolId === req.schoolId);
+const schoolUser = (req, id) => schoolUsers(req).find((user) => String(user.id || user._id) === String(id));
+
 
 /**
  * Retrieves all company roles with active user counts.
@@ -125,7 +130,7 @@ export const getRoles = async (req, res) => {
 
     try {
       if (checkFallback()) {
-        const users = FallbackDb.find('users') || [];
+        const users = schoolUsers(req);
         users.forEach((u) => {
           const role = (u.role || '').toLowerCase();
           if (!EXCLUDED_ROLES.includes(role)) {
@@ -147,7 +152,9 @@ export const getRoles = async (req, res) => {
       console.warn('Role count resolution warning in getRoles:', _cntErr);
     }
 
-    const rolesWithCounts = SYSTEM_ROLES.map((role) => ({
+    const customRoles = (await listRoleRecords(req.schoolId)).filter(({ role }) => isCustomRole(role))
+      .map(({ role, name }) => ({ id: role, name, category: 'Custom roles', canCreate: true, maxCount: 'multiple' }));
+    const rolesWithCounts = [...SYSTEM_ROLES, ...customRoles].map((role) => ({
       ...role,
       userCount: userCounts[role.id] || 0
     }));
@@ -170,7 +177,7 @@ export const getUsers = async (req, res) => {
     const { search, role, status, page = 1, limit = 100 } = req.query;
 
     if (checkFallback()) {
-      let users = FallbackDb.find('users') || [];
+      let users = schoolUsers(req);
 
       // Exclude student and parent accounts entirely
       users = users.filter((u) => !EXCLUDED_ROLES.includes((u.role || '').toLowerCase()));
@@ -204,7 +211,7 @@ export const getUsers = async (req, res) => {
       const total = users.length;
       const startIndex = (parseInt(page, 10) - 1) * parseInt(limit, 10);
       const paginatedUsers = users.slice(startIndex, startIndex + parseInt(limit, 10)).map((u) => {
-        const { password, ...userWithoutPassword } = u;
+        const { password, permissions, ...userWithoutPassword } = u;
         return userWithoutPassword;
       });
 
@@ -253,7 +260,7 @@ export const getUsers = async (req, res) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const [users, total, roleCounts] = await Promise.all([
       User.find(query)
-        .select('-password')
+        .select('-password -permissions')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit, 10)),
@@ -295,14 +302,14 @@ export const getUserById = async (req, res) => {
     let user = null;
 
     if (checkFallback()) {
-      user = FallbackDb.findById('users', id);
+      user = schoolUser(req, id);
       if (!user) {
         return sendNotFound(res, 'User not found');
       }
 
       // Check if linked to teacher
       const teacher = FallbackDb.find('teachers')?.find(t => t.user === id || t.id === user.profileId);
-      const { password, ...userWithoutPassword } = user;
+      const { password, permissions, ...userWithoutPassword } = user;
 
       return sendSuccess(res, undefined, {
         user: {
@@ -313,10 +320,10 @@ export const getUserById = async (req, res) => {
     }
 
     if (isValidObjectId(id)) {
-      user = await User.findById(id).select('-password');
+      user = await User.findById(id).select('-password -permissions');
     }
     if (!user) {
-      user = await User.findOne({ $or: [{ username: id }, { employeeId: id }] }).select('-password');
+      user = await User.findOne({ $or: [{ username: id }, { employeeId: id }] }).select('-password -permissions');
     }
 
     if (!user) {
@@ -378,7 +385,6 @@ export const createUser = async (req, res) => {
     sectionsAssigned = [],
     subjectsAssigned = [],
     isActive = true,
-    permissions = [],
     twoFactorEnabled = false,
     forcePasswordChange = false
   } = req.body;
@@ -387,7 +393,7 @@ export const createUser = async (req, res) => {
     return sendBadRequest(res, 'Name, username, email, password, and role are required');
   }
 
-  const cleanRole = role.toLowerCase().trim();
+  const cleanRole = normalizeRole(role);
 
   // RULE: Cannot create Super Admin from User Management
   if (cleanRole === 'super-admin' || cleanRole === 'superadmin' || cleanRole === 'director') {
@@ -399,16 +405,15 @@ export const createUser = async (req, res) => {
     return sendBadRequest(res, 'Student and Parent accounts cannot be created in User Management. Please use Student Admissions.');
   }
 
-  const allowedRoles = SYSTEM_ROLES.filter(r => r.canCreate).map(r => r.id);
-  if (!allowedRoles.includes(cleanRole)) {
-    return sendBadRequest(res, `Invalid role '${role}'. Allowed roles are: ${allowedRoles.join(', ')}`);
+  if (!(getDefaultRolePermissions(cleanRole) || await getActiveRoleConfig(req.schoolId, cleanRole))) {
+    return sendBadRequest(res, 'Choose a valid role for this school');
   }
 
   // RULE: Strictly 1 Principal allowed in the institution
   if (cleanRole === 'principal') {
     let existingPrincipal = null;
     if (checkFallback()) {
-      const allUsers = FallbackDb.find('users') || [];
+      const allUsers = schoolUsers(req);
       existingPrincipal = allUsers.find(u => (u.role || '').toLowerCase() === 'principal' && u.isActive !== false);
     } else {
       existingPrincipal = await User.findOne({ role: 'principal', isActive: true });
@@ -455,7 +460,6 @@ export const createUser = async (req, res) => {
         sectionsAssigned: Array.isArray(sectionsAssigned) ? sectionsAssigned : [],
         subjectsAssigned: Array.isArray(subjectsAssigned) ? subjectsAssigned : [],
         isActive: Boolean(isActive),
-        permissions: [],
         twoFactorEnabled: Boolean(twoFactorEnabled),
         forcePasswordChange: Boolean(forcePasswordChange),
         lastLogin: null,
@@ -471,7 +475,7 @@ export const createUser = async (req, res) => {
         userAgent: req.headers['user-agent']
       });
 
-      const { password: _, ...userWithoutPassword } = newUser;
+      const { password, permissions, ...userWithoutPassword } = newUser;
       return sendCreated(res, `User created successfully as ${cleanRole}`, {
         user: userWithoutPassword
       });
@@ -512,7 +516,6 @@ export const createUser = async (req, res) => {
       sectionsAssigned: Array.isArray(sectionsAssigned) ? sectionsAssigned : [],
       subjectsAssigned: Array.isArray(subjectsAssigned) ? subjectsAssigned : [],
       isActive: Boolean(isActive),
-      permissions: [],
       twoFactorEnabled: Boolean(twoFactorEnabled),
       forcePasswordChange: Boolean(forcePasswordChange)
     };
@@ -567,6 +570,7 @@ export const createUser = async (req, res) => {
 
     const userObj = created.toObject();
     delete userObj.password;
+    delete userObj.permissions;
 
     return sendCreated(res, `User created successfully as ${cleanRole}`, {
       user: userObj
@@ -605,7 +609,6 @@ export const updateUser = async (req, res) => {
     sectionsAssigned,
     subjectsAssigned,
     isActive,
-    permissions,
     forcePasswordChange,
     twoFactorEnabled
   } = req.body;
@@ -644,7 +647,7 @@ export const updateUser = async (req, res) => {
     // Fetch existing target user to check current role
     let existingTargetUser = null;
     if (checkFallback()) {
-      existingTargetUser = FallbackDb.findById('users', id);
+      existingTargetUser = schoolUser(req, id);
     } else {
       existingTargetUser = await User.findById(id);
     }
@@ -653,7 +656,10 @@ export const updateUser = async (req, res) => {
       return sendNotFound(res, 'User not found');
     }
 
-    const currentRole = (existingTargetUser.role || '').toLowerCase();
+    const currentRole = normalizeRole(existingTargetUser.role);
+    if (currentRole === 'super-admin' && normalizeRole(req.user.role) !== 'super-admin') {
+      return sendForbidden(res, 'Only the Super Admin may edit this account');
+    }
 
     // RULE: Super Admin (Director) role is permanent and cannot be changed or demoted
     if (currentRole === 'super-admin') {
@@ -667,7 +673,7 @@ export const updateUser = async (req, res) => {
 
     // Validate role change
     if (role !== undefined) {
-      const cleanRole = role.toLowerCase().trim();
+      const cleanRole = normalizeRole(role);
 
       // Disallow promoting any user to Super Admin (Director)
       if (cleanRole === 'super-admin' || cleanRole === 'superadmin' || cleanRole === 'director') {
@@ -680,11 +686,15 @@ export const updateUser = async (req, res) => {
         return sendBadRequest(res, 'Cannot assign student or parent role in staff user management');
       }
 
+      if (!(getDefaultRolePermissions(cleanRole) || await getActiveRoleConfig(req.schoolId, cleanRole))) {
+        return sendBadRequest(res, 'Choose a valid role for this school');
+      }
+
       // RULE: Strictly 1 Principal allowed in the institution
       if (cleanRole === 'principal' && currentRole !== 'principal') {
         let existingPrincipal = null;
         if (checkFallback()) {
-          const allUsers = FallbackDb.find('users') || [];
+          const allUsers = schoolUsers(req);
           existingPrincipal = allUsers.find(
             (u) =>
               (u.role || '').toLowerCase() === 'principal' &&
@@ -729,7 +739,7 @@ export const updateUser = async (req, res) => {
         userAgent: req.headers['user-agent']
       });
 
-      const { password, ...userWithoutPassword } = updated;
+      const { password, permissions, ...userWithoutPassword } = updated;
       return sendSuccess(res, 'User updated successfully', {
         user: userWithoutPassword
       });
@@ -782,6 +792,7 @@ export const updateUser = async (req, res) => {
 
     const userObj = user.toObject();
     delete userObj.password;
+    delete userObj.permissions;
 
     return sendSuccess(res, 'User updated successfully', {
       user: userObj
@@ -809,7 +820,7 @@ export const toggleUserStatus = async (req, res) => {
 
   try {
     if (checkFallback()) {
-      const user = FallbackDb.findById('users', id);
+      const user = schoolUser(req, id);
       if (!user) {
         return sendNotFound(res, 'User not found');
       }
@@ -881,9 +892,12 @@ export const resetUserPassword = async (req, res) => {
 
   try {
     if (checkFallback()) {
-      const user = FallbackDb.findById('users', id);
+      const user = schoolUser(req, id);
       if (!user) {
         return sendNotFound(res, 'User not found');
+      }
+      if (normalizeRole(user.role) === 'super-admin' && normalizeRole(req.user.role) !== 'super-admin') {
+        return sendForbidden(res, 'Only the Super Admin may reset this account');
       }
 
       FallbackDb.update('users', id, {
@@ -907,6 +921,9 @@ export const resetUserPassword = async (req, res) => {
     const user = await User.findById(id);
     if (!user) {
       return sendNotFound(res, 'User not found');
+    }
+    if (normalizeRole(user.role) === 'super-admin' && normalizeRole(req.user.role) !== 'super-admin') {
+      return sendForbidden(res, 'Only the Super Admin may reset this account');
     }
 
     user.password = newPassword;
@@ -947,7 +964,7 @@ export const deleteUser = async (req, res) => {
 
   try {
     if (checkFallback()) {
-      const user = FallbackDb.findById('users', id);
+      const user = schoolUser(req, id);
       if (!user) {
         return sendNotFound(res, 'User not found');
       }

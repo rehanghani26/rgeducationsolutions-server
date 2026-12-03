@@ -31,6 +31,7 @@ export async function processAiChat({
   userMessage,
   conversationHistory = [],
   user,
+  roleAccess,
   schoolId,
   academicSessionId,
   ip,
@@ -66,8 +67,8 @@ export async function processAiChat({
 
   const currentDate = getCurrentDate();
   const systemPrompt = buildSystemPrompt(user, currentDate, activeSession);
-  const toolDefinitions = getAllToolDefinitions(user);
-  const context = { user, schoolId: schoolId || user?.schoolId, academicSessionId, ip };
+  const toolDefinitions = getAllToolDefinitions(user, roleAccess);
+  const context = { user, roleAccess, schoolId: schoolId || user?.schoolId, academicSessionId, ip };
 
   // Build messages array for the model
   // Limit history to last N messages to control cost

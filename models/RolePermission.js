@@ -23,6 +23,7 @@ const RolePermissionSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
     },
+    name: { type: String, trim: true, maxlength: 64 },
     // Tier 1: Modules visible in sidebar and accessible via navigation
     modules: [{ type: String, trim: true }],
 

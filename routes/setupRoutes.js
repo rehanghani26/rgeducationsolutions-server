@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { authorize, requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -28,45 +28,50 @@ const router = express.Router();
 
 // ─── Setup Wizard Endpoints ───
 // GET /api/v1/setup/status — View setup progress
-router.get("/status", protect, getSetupStatus);
+router.get('/status', protect, requireRoleAccess('settings'), getSetupStatus);
 
 // POST /api/v1/setup/complete-step — Mark step complete
 router.post(
-  "/complete-step",
+  '/complete-step',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'COMPLETE_STEP', 'super-admin', 'school-admin'),
   completeStep
 );
 
 // POST /api/v1/setup/dismiss — Dismiss wizard banner
 router.post(
-  "/dismiss",
+  '/dismiss',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('settings', 'DISMISS_WIZARD', 'super-admin', 'school-admin'),
   dismissWizard
 );
 
 // POST /api/v1/setup/reset — Super admin only: reset wizard flags
-router.post("/reset", protect, authorize("super-admin"), resetWizard);
+router.post('/reset', protect, requireRoleAccess('settings', 'RESET_SETUP', 'super-admin'), resetWizard);
 
 // ─── Role & Access Governance Endpoints ───
-router.get("/roles-access/my", protect, getMyRolePermissions);
+router.get('/roles-access/my', protect, getMyRolePermissions);
+const requireRoleAccessRead = requireRoleAccess('role-access');
+
 router.get(
-  "/roles-access",
+  '/roles-access',
   protect,
-  authorize("super-admin", "school-admin", "admin", "principal"),
+  authorize("super-admin", "school-admin"),
+  requireRoleAccessRead,
   getRolePermissions
 );
 router.put(
-  "/roles-access/:role",
+  '/roles-access/:role',
   protect,
-  authorize("super-admin", "school-admin", "admin"),
+  authorize("super-admin", "school-admin"),
+  requireRoleAccessRead,
   updateRolePermissions
 );
 router.post(
   ["/roles-access/reset", "/roles-access/reset/:role"],
   protect,
-  authorize("super-admin", "school-admin", "admin"),
+  authorize("super-admin", "school-admin"),
+  requireRoleAccessRead,
   resetRolePermissions
 );
 

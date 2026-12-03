@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -19,47 +19,33 @@ import {
 const router = express.Router();
 
 // ─── Read (all authenticated users) ─────────────────────────────────────────
-router.get("/", protect, getOnlineClasses);
-router.get("/:id/activity", protect, getOnlineClassActivity);
-router.get("/:id", protect, getOnlineClassById);
+const requireOnlineClassesRead = requireRoleAccess('online-classes');
+
+router.get('/', protect, requireOnlineClassesRead, getOnlineClasses);
+router.get('/:id/activity', protect, requireOnlineClassesRead, getOnlineClassActivity);
+router.get('/:id', protect, requireOnlineClassesRead, getOnlineClassById);
 
 // ─── Write (admin + teaching roles) ─────────────────────────────────────────
 router.post(
-  "/",
+  '/',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "hod",
-    "coordinator"
-  ),
+  requireRoleAccess('online-classes', 'SCHEDULE_ONLINE_CLASS', 'super-admin', 'school-admin', 'principal', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   createOnlineClass
 );
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "hod",
-    "coordinator"
-  ),
+  requireRoleAccess('online-classes', 'EDIT_ONLINE_CLASS', 'super-admin', 'school-admin', 'principal', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   updateOnlineClass
 );
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('online-classes', 'DELETE_ONLINE_CLASS', 'super-admin', 'school-admin', 'principal'),
   deleteOnlineClass
 );
 
 // ─── Student join action ─────────────────────────────────────────────────────
-router.post("/:id/join", protect, authorize("student"), joinOnlineClass);
+router.post('/:id/join', protect, requireRoleAccess('online-classes', 'JOIN_ONLINE_CLASS', 'student'), joinOnlineClass);
 
 export default router;

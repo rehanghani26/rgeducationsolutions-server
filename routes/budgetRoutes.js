@@ -3,7 +3,7 @@ import express from 'express';
 
 // 5. Middleware
 import { protect } from '../middleware/auth.js';
-import { authorize } from '../middleware/rbac.js';
+import { requireRoleAccess } from '../middleware/rbac.js';
 
 // 8. Controllers
 import {
@@ -18,31 +18,33 @@ const router = express.Router();
 router.use(protect);
 
 // GET endpoints (Accessible to Admins, Principal, Accountant)
+const requireBudgetRead = requireRoleAccess('budget');
+
 router.get(
   '/',
-  authorize('super-admin', 'school-admin', 'admin', 'principal', 'accountant'),
+  requireBudgetRead,
   getBudgets
 );
 router.get(
   '/session/:sessionId',
-  authorize('super-admin', 'school-admin', 'admin', 'principal', 'accountant'),
+  requireBudgetRead,
   getBudgetBySession
 );
 
 // WRITE & REVISION endpoints (Accessible to Super Admin, School Admin, Principal)
 router.post(
   '/',
-  authorize('super-admin', 'school-admin', 'admin', 'principal'),
+  requireRoleAccess('budget', 'SAVE_BUDGET', 'super-admin', 'school-admin', 'admin', 'principal'),
   saveBudget
 );
 router.post(
   '/session/:sessionId/revise',
-  authorize('super-admin', 'school-admin', 'admin', 'principal'),
+  requireRoleAccess('budget', 'REVISE_BUDGET', 'super-admin', 'school-admin', 'admin', 'principal'),
   reviseBudget
 );
 router.post(
   '/:sessionId/revise',
-  authorize('super-admin', 'school-admin', 'admin', 'principal'),
+  requireRoleAccess('budget', 'REVISE_BUDGET', 'super-admin', 'school-admin', 'admin', 'principal'),
   reviseBudget
 );
 

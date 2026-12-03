@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -17,45 +17,27 @@ import {
 
 const router = express.Router();
 
-router.get("/", protect, getExams);
-router.get("/:id/activity", protect, getExamActivity);
-router.get("/:id", protect, getExamById);
+const requireExamsRead = requireRoleAccess('exams');
+
+router.get('/', protect, requireExamsRead, getExams);
+router.get('/:id/activity', protect, requireExamsRead, getExamActivity);
+router.get('/:id', protect, requireExamsRead, getExamById);
 router.post(
-  "/",
+  '/',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "director",
-    "hod",
-    "coordinator"
-  ),
+  requireRoleAccess('exams', 'CREATE_EXAM', 'super-admin', 'school-admin', 'admin', 'principal', 'teacher', 'head-teacher', 'director', 'hod', 'coordinator'),
   createExam
 );
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "admin",
-    "principal",
-    "teacher",
-    "head-teacher",
-    "director",
-    "hod",
-    "coordinator"
-  ),
+  requireRoleAccess('exams', 'EDIT_EXAM', 'super-admin', 'school-admin', 'admin', 'principal', 'teacher', 'head-teacher', 'director', 'hod', 'coordinator'),
   updateExam
 );
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "admin", "principal"),
+  requireRoleAccess('exams', 'DELETE_EXAM', 'super-admin', 'school-admin', 'admin', 'principal'),
   deleteExam
 );
 

@@ -1,3 +1,4 @@
+import { normalizeRole, requireRoleAccess } from "../middleware/rbac.js";
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from "fs";
@@ -82,6 +83,11 @@ const getProfileHandler = async (req, res) => {
       targetId = currentUserId;
     }
 
+    const canReadStaff = req.roleAccess?.buttons.some((id) => id === '*' || id === 'VIEW_STAFF_ACCOUNTS');
+    if (String(targetId) !== String(currentUserId) && !canReadStaff) {
+      return sendForbidden(res, 'Your role cannot view another account profile');
+    }
+
     let user = String(targetId) === String(currentUserId) && req.user?.role === 'student' ? req.user : null;
 
     if (checkFallback()) {
@@ -95,7 +101,7 @@ const getProfileHandler = async (req, res) => {
       if (!user) {
         return sendNotFound(res, "Profile not found");
       }
-      const { password, refreshToken, tempPassword, ...safeUser } = user;
+      const { password, refreshToken, tempPassword, permissions, ...safeUser } = user;
       return sendSuccess(res, undefined, null, 200, { profile: safeUser });
     }
 
@@ -125,7 +131,7 @@ const getProfileHandler = async (req, res) => {
     }
 
     const userData = user.toObject ? user.toObject() : user;
-    const { password, refreshToken, tempPassword, ...safeUser } = userData;
+    const { password, refreshToken, tempPassword, permissions, ...safeUser } = userData;
     safeUser.avatar =
       safeUser.avatar || safeUser.photo || safeUser.imagesRef?.img || "";
     safeUser.photo =
@@ -196,10 +202,12 @@ const getProfileHandler = async (req, res) => {
   }
 };
 
-router.get("/me", getProfileHandler);
-router.get("/:id", getProfileHandler);
+const requireProfileRead = requireRoleAccess('profile');
 
-router.patch("/address", async (req, res) => {
+router.get('/me', requireProfileRead, getProfileHandler);
+router.get('/:id', requireProfileRead, getProfileHandler);
+
+router.patch('/address', requireRoleAccess('profile', 'EDIT_PROFILE_ADDRESS'), async (req, res) => {
   try {
     const changes = postedAddress(req.body || {});
     if (!Object.hasOwn(changes, 'address')) return sendBadRequest(res, 'Enter a residential address.');
@@ -222,7 +230,7 @@ router.patch("/address", async (req, res) => {
  * @access  Private (any authenticated user)
  */
 router.post(
-  "/upload-avatar",
+  '/upload-avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'),
   (req, res, next) => {
     avatarUpload.single("file")(req, res, (err) => {
       if (err) {
@@ -342,7 +350,7 @@ router.post(
  * @route   PATCH /api/v1/profile/avatar
  * @access  Private (any authenticated user)
  */
-router.patch("/avatar", async (req, res) => {
+router.patch('/avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
     const { avatarUrl, imagesRef } = req.body;
@@ -415,7 +423,7 @@ router.patch("/avatar", async (req, res) => {
   }
 });
 
-router.post("/upload", avatarUpload.single("file"), async (req, res) => {
+router.post('/upload', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), avatarUpload.single("file"), async (req, res) => {
   req.url = "/upload-avatar";
   router.handle(req, res);
 });
@@ -425,7 +433,7 @@ router.post("/upload", avatarUpload.single("file"), async (req, res) => {
  * @route   PATCH /api/v1/profile/change-password
  * @access  Private (any authenticated user)
  */
-router.patch("/change-password", async (req, res) => {
+router.patch('/change-password', requireRoleAccess('profile', 'CHANGE_OWN_PASSWORD'), async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
     const { currentPassword, newPassword } = req.body;
@@ -490,7 +498,7 @@ router.patch("/change-password", async (req, res) => {
  * @route   POST /api/v1/profile/reset-password-request
  * @access  Private (any authenticated user)
  */
-router.post("/reset-password-request", async (req, res) => {
+router.post('/reset-password-request', requireRoleAccess('profile', 'REQUEST_PASSWORD_RESET'), async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
     const userEmail = req.user.email;
@@ -519,7 +527,7 @@ router.post("/reset-password-request", async (req, res) => {
  * @route   POST /api/v1/profile/password-change-request
  * @access  Private
  */
-router.post("/password-change-request", async (req, res) => {
+router.post('/password-change-request', requireRoleAccess('profile', 'REQUEST_PASSWORD_RESET'), async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
     const { newPassword, notes } = req.body;
@@ -614,7 +622,7 @@ router.post("/password-change-request", async (req, res) => {
  * @route   GET /api/v1/profile/password-change-requests
  * @access  Private
  */
-router.get("/password-change-requests", async (req, res) => {
+router.get('/password-change-requests', requireProfileRead, async (req, res) => {
   try {
     const userId = String(req.user.id || req.user._id);
     const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
@@ -708,7 +716,7 @@ router.get("/password-change-requests", async (req, res) => {
  * @access  Private (Admin / Super-Admin only)
  */
 router.patch(
-  "/password-change-requests/:id/review",
+  '/password-change-requests/:id/review', requireRoleAccess('profile', 'REVIEW_PASSWORD_REQUESTS', 'super-admin', 'school-admin'),
   async (req, res) => {
     try {
       const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
@@ -906,7 +914,7 @@ router.patch(
  * @route   POST /api/v1/profile/direct-password-reset
  * @access  Private (Super Admin only)
  */
-router.post("/direct-password-reset", async (req, res) => {
+router.post('/direct-password-reset', requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin'), async (req, res) => {
   try {
     const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
     const isAdmin = [
@@ -940,8 +948,11 @@ router.post("/direct-password-reset", async (req, res) => {
       targetUser = await User.findById(targetUserId);
     }
 
-    if (!targetUser) {
+    if (!targetUser || targetUser.schoolId !== req.schoolId) {
       return sendNotFound(res, "Target user account not found");
+    }
+    if (normalizeRole(targetUser.role) === "super-admin" && normalizeRole(req.user.role) !== "super-admin") {
+      return sendForbidden(res, "Only the Super Admin may reset this account");
     }
 
     if (checkFallback()) {

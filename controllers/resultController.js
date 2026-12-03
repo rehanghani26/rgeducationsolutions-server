@@ -1,3 +1,4 @@
+import { sendForbidden as denyUnlinkedResult } from '../utils/responseUtil.js';
 import { academicError, academicGrade, getAcademicScope } from '../utils/academicScope.js';
 import { findScopedEnrollment, scopedStudentRoster } from '../services/studentEnrollmentService.js';
 // 3. Configuration
@@ -133,6 +134,10 @@ export const getResults = async (req, res) => {
 export const getStudentResults = async (req, res) => {
   try {
     const { studentId } = req.params;
+    if (req.user?.role === 'student' && String(studentId) !== String(req.user.profileId || req.user.userId)) {
+      return denyUnlinkedResult(res, 'This result belongs to a different student');
+    }
+
     const { status } = req.query;
 
     if (checkFallback()) {
@@ -163,6 +168,10 @@ export const getStudentResults = async (req, res) => {
 export const getStudentExamResult = async (req, res) => {
   try {
     const { examId, studentId } = req.params;
+    if (req.user?.role === 'student' && String(studentId) !== String(req.user.profileId || req.user.userId)) {
+      return denyUnlinkedResult(res, 'This result belongs to a different student');
+    }
+
 
     if (checkFallback()) {
       return sendSuccess(res, undefined, { result: null });

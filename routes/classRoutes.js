@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -29,83 +29,85 @@ import {
 const router = express.Router();
 
 // Specific routes before wildcard /:id routes
-router.get("/session/:sessionId", protect, getClassRoomsBySession);
-router.get("/student/:studentId/history", protect, getStudentFullHistory);
+const requireAcademicsRead = requireRoleAccess('academics');
+
+router.get('/session/:sessionId', protect, requireAcademicsRead, getClassRoomsBySession);
+router.get('/student/:studentId/history', protect, requireRoleAccess('students'), getStudentFullHistory);
 router.get(
-  "/teacher/:teacherId/class-history",
-  protect,
+  '/teacher/:teacherId/class-history',
+  protect, requireAcademicsRead,
   getTeacherClassHistory
 );
 
 // Classroom CRUD
-router.get("/", protect, getClassRooms);
-router.get("/:id", protect, getClassRoomById);
+router.get('/', protect, requireAcademicsRead, getClassRooms);
+router.get('/:id', protect, requireAcademicsRead, getClassRoomById);
 
 router.post(
-  "/",
+  '/',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin", "director"),
+  requireRoleAccess('academics', 'CREATE_CLASS', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   createClassRoom
 );
 
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'EDIT_CLASS', 'super-admin', 'school-admin', 'principal', 'admin'),
   updateClassRoom
 );
 
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "admin"),
+  requireRoleAccess('academics', 'DELETE_CLASS', 'super-admin', 'school-admin', 'admin'),
   deleteClassRoom
 );
 
 // Class Teacher
 router.patch(
-  "/:id/assign-teacher",
+  '/:id/assign-teacher',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'ASSIGN_CLASS_TEACHER', 'super-admin', 'school-admin', 'principal', 'admin'),
   assignClassTeacher
 );
 router.patch(
-  "/:id/remove-teacher",
+  '/:id/remove-teacher',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'REMOVE_CLASS_TEACHER', 'super-admin', 'school-admin', 'principal', 'admin'),
   removeClassTeacher
 );
-router.get("/:id/teacher-history", protect, getClassTeacherHistory);
+router.get('/:id/teacher-history', protect, requireAcademicsRead, getClassTeacherHistory);
 
 // Students
-router.get("/:id/students", protect, getClassStudents);
+router.get('/:id/students', protect, requireRoleAccess('academics', 'VIEW_CLASS_ROSTER', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'), getClassStudents);
 router.post(
-  "/:id/enroll",
+  '/:id/enroll',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'ENROLL_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin'),
   enrollStudents
 );
 router.delete(
-  "/:id/students/:studentId",
+  '/:id/students/:studentId',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'REMOVE_CLASS_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin'),
   removeStudent
 );
 
 // Timetable
-router.get("/:id/timetable", protect, getClassTimetable);
+router.get('/:id/timetable', protect, requireAcademicsRead, getClassTimetable);
 router.patch(
-  "/:id/assign-timetable",
+  '/:id/assign-timetable',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('academics', 'ASSIGN_TIMETABLE', 'super-admin', 'school-admin', 'principal', 'admin'),
   assignTimetable
 );
 
 // Promote
 router.post(
-  "/:id/promote",
+  '/:id/promote',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('academics', 'PROMOTE_CLASS_ROOM', 'super-admin', 'school-admin', 'principal'),
   promoteClassRoom
 );
 

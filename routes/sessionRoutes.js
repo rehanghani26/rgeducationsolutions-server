@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -22,38 +22,38 @@ import {
 } from "../controllers/sessionController.js";
 
 const router = express.Router();
-const sessionAdmin = authorize("super-admin", "school-admin", "principal", "admin");
 
-router.get("/", protect, getAcademicSessions);
-router.get("/active", protect, getActiveSession);
-router.get("/rollover-settings", protect, sessionAdmin, getSchedule);
-router.put("/rollover-settings", protect, sessionAdmin, saveSchedule);
-router.get("/:id/classes", protect, getSessionClasses);
-router.get("/:id/rollover/preview", protect, sessionAdmin, getRolloverPreview);
-router.post("/:id/rollover", protect, sessionAdmin, upgradeSchoolSession);
-router.post("/upcoming", protect, sessionAdmin, ensureUpcomingAcademicSession);
+
+router.get('/', protect, getAcademicSessions);
+router.get('/active', protect, getActiveSession);
+router.get('/rollover-settings', protect, requireRoleAccess('sessions', 'VIEW_ROLLOVER_SCHEDULE', 'super-admin', 'school-admin', 'principal', 'admin'), getSchedule);
+router.put('/rollover-settings', protect, requireRoleAccess('sessions', 'SAVE_SCHEDULE', 'super-admin', 'school-admin', 'principal', 'admin'), saveSchedule);
+router.get('/:id/classes', protect, requireRoleAccess('academics'), getSessionClasses);
+router.get('/:id/rollover/preview', protect, requireRoleAccess('sessions', 'PREVIEW_SESSION_ROLLOVER', 'super-admin', 'school-admin', 'principal', 'admin'), getRolloverPreview);
+router.post('/:id/rollover', protect, requireRoleAccess('sessions', 'UPGRADE_SCHOOL_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'), upgradeSchoolSession);
+router.post('/upcoming', protect, requireRoleAccess('sessions', 'ENSURE_UPCOMING_ACADEMIC_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'), ensureUpcomingAcademicSession);
 router.post(
-  "/",
+  '/',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('sessions', 'CREATE_ACADEMIC_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'),
   createAcademicSession
 );
 router.patch(
-  "/:id/activate",
+  '/:id/activate',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('sessions', 'ACTIVATE_ACADEMIC_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'),
   activateAcademicSession
 );
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('sessions', 'UPDATE_ACADEMIC_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'),
   updateAcademicSession
 );
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('sessions', 'DELETE_ACADEMIC_SESSION', 'super-admin', 'school-admin', 'principal', 'admin'),
   deleteAcademicSession
 );
 

@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -24,42 +24,44 @@ const ADMIN_ROLES = ["super-admin", "school-admin", "principal", "head-teacher"]
 const TEACHER_ROLES = [...ADMIN_ROLES, "teacher"];
 
 // ─── View Results ──────────────────────────────────────────────────────────────
-router.get("/", protect, authorize(...TEACHER_ROLES), getResults);
-router.get("/student/:studentId", protect, getStudentResults);
+router.get('/', protect, requireRoleAccess('results', 'VIEW_CLASS_RESULTS', ...TEACHER_ROLES), getResults);
+const requireResultsRead = requireRoleAccess('results');
+
+router.get('/student/:studentId', protect, requireResultsRead, getStudentResults);
 router.get(
-  "/exam/:examId/student/:studentId",
-  protect,
+  '/exam/:examId/student/:studentId',
+  protect, requireResultsRead,
   getStudentExamResult
 );
 router.get(
-  "/exam/:examId/class/:classId",
+  '/exam/:examId/class/:classId',
   protect,
-  authorize(...TEACHER_ROLES),
+  requireRoleAccess('results', 'VIEW_CLASS_RESULTS', ...TEACHER_ROLES),
   getClassResults
 );
 router.get(
-  "/stats/:examId",
+  '/stats/:examId',
   protect,
-  authorize(...TEACHER_ROLES),
+  requireRoleAccess('results', 'VIEW_CLASS_RESULTS', ...TEACHER_ROLES),
   getExamStats
 );
 
 // ─── Enter / Edit Results ──────────────────────────────────────────────────────
 router.post(
-  "/bulk",
+  '/bulk',
   protect,
-  authorize(...TEACHER_ROLES),
+  requireRoleAccess('results', 'ENTER_MARKS', ...TEACHER_ROLES),
   bulkUpsertResults
 );
-router.put("/:id", protect, authorize(...TEACHER_ROLES), updateResult);
+router.put('/:id', protect, requireRoleAccess('results', 'ENTER_MARKS', ...TEACHER_ROLES), updateResult);
 
 // ─── Publish / Delete ──────────────────────────────────────────────────────────
 router.put(
-  "/exam/:examId/class/:classId/publish",
+  '/exam/:examId/class/:classId/publish',
   protect,
-  authorize(...ADMIN_ROLES),
+  requireRoleAccess('results', 'PUBLISH_RESULTS', ...ADMIN_ROLES),
   publishResults
 );
-router.delete("/:id", protect, authorize(...ADMIN_ROLES), deleteResult);
+router.delete('/:id', protect, requireRoleAccess('results', 'DELETE_RESULT', ...ADMIN_ROLES), deleteResult);
 
 export default router;

@@ -1,8 +1,9 @@
+import { allowsRoleAccess } from './roleAccessService.js';
 ﻿import { randomUUID } from 'node:crypto';
 import { academicError } from '../utils/academicScope.js';
 import { cleanText } from '../utils/procurementValues.js';
 import {
-  academicsScope, canManageAcademics, checkRevision, idOf, isFaculty,
+  academicsScope, canManageAcademics, checkRevision, idOf,
   linkedStudents, requireAcademicAccess, roleOf, teacherForAccount, writeAcademics,
 } from './academicsAccess.js';
 import { publishedSyllabus, requireTitle } from './classSyllabusService.js';
@@ -18,7 +19,6 @@ const roomSummary = ({ _id, id, classId, className, sectionId, sectionName, clas
 
 export async function readAcademicWorkspace(req) {
   const manage = canManageAcademics(req);
-  requireAcademicAccess(manage || isFaculty(req));
   const scope = academicsScope({ allowLegacy: true });
   const store = readProcurement(req);
   if (scope.legacy) {
@@ -36,7 +36,8 @@ export async function readAcademicWorkspace(req) {
       })),
     };
   }
-  const teacher = isFaculty(req) ? await teacherForAccount(store, req) : null;
+  const teacher = manage ? null : await teacherForAccount(store, req);
+  requireAcademicAccess(manage || teacher);
   const teacherId = idOf(teacher);
   const match = { sessionId: scope.sessionId };
   const [rooms, courses, plans, subjects, teachers, classMaster] = await Promise.all([
@@ -117,12 +118,11 @@ function courseSummary(subject, course, teacher, { editable = false, privateDeta
 
 export async function readClassroomAcademics(req, roomId) {
   const manage = canManageAcademics(req);
-  requireAcademicAccess(manage || isFaculty(req));
   const scope = academicsScope();
   const store = readProcurement(req);
   const room = await readRoom(store, scope, roomId);
   const [teacher, courses, plan, teachers, timetable] = await Promise.all([
-    isFaculty(req) ? teacherForAccount(store, req) : null,
+    manage ? null : teacherForAccount(store, req),
     store.find('curriculums', { sessionId: scope.sessionId, classRoomId: roomId }),
     store.one('syllabus', { sessionId: scope.sessionId, classId: room.classId }),
     store.find('teachers'), classroomTimetable(store, scope, room),
@@ -138,13 +138,15 @@ export async function readClassroomAcademics(req, roomId) {
     const owns = Boolean(teacherId && idOf(course?.teacherId) === teacherId);
     if (!overview && !owns) return [];
     return [courseSummary(subject, course, teachersById.get(idOf(course?.teacherId)), {
-      editable: !scope.readOnly && room.status !== 'archived' && (manage || owns),
+      editable: !scope.readOnly && room.status !== 'archived' && (manage || owns) &&
+        allowsRoleAccess(req.roleAccess, 'syllabus', 'UPDATE_SUBJECT_DELIVERY'),
       privateDetails: manage || owns,
     })];
   });
   return {
     room: roomSummary(room), syllabusVersion: syllabus?.version || 0, subjects, timetable,
-    canAssign: manage && !scope.readOnly && room.status !== 'archived',
+    canAssign: manage && !scope.readOnly && room.status !== 'archived' &&
+      allowsRoleAccess(req.roleAccess, 'syllabus', 'ASSIGN_CURRICULUM'),
   };
 }
 
@@ -191,15 +193,19 @@ function normalizeDelivery(body, subject) {
 }
 
 export async function updateClassroomSubject(req, roomId, subjectId, action) {
-  const manage = canManageAcademics(req);
-  requireAcademicAccess(manage || (['delivery', 'request'].includes(action) && isFaculty(req)));
+  const capability = {
+    assignment: 'ASSIGN_CURRICULUM', delivery: 'UPDATE_SUBJECT_DELIVERY',
+    request: 'REQUEST_CURRICULUM_CHANGE', resolve: 'RESOLVE_CURRICULUM_REQUEST',
+  }[action];
+  requireAcademicAccess(Boolean(capability) && allowsRoleAccess(req.roleAccess, 'syllabus', capability));
+  const manage = canManageAcademics(req) || action === 'assignment' || action === 'resolve';
   const scope = academicsScope();
   const { revision } = req.body;
   return writeAcademics(req, scope, ['classRooms', 'syllabus', 'curriculums', 'teachers'], async (store) => {
     const room = await readRoom(store, scope, roomId);
     if (room.status === 'archived') throw academicError('This classroom is archived.', 409);
     const course = await store.one('curriculums', { sessionId: scope.sessionId, classRoomId: roomId, subjectId });
-    const teacher = isFaculty(req) ? await teacherForAccount(store, req) : null;
+    const teacher = manage ? null : await teacherForAccount(store, req);
     requireAcademicAccess(manage || (teacher && idOf(course?.teacherId) === idOf(teacher)));
     checkRevision(course, revision);
     const plan = await store.one('syllabus', { sessionId: scope.sessionId, classId: room.classId });

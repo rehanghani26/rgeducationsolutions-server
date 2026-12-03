@@ -3,7 +3,7 @@ import express from 'express';
 
 // 5. Middleware
 import { protect } from '../middleware/auth.js';
-import { authorize } from '../middleware/rbac.js';
+import { requireRoleAccess } from '../middleware/rbac.js';
 
 // 8. Controllers
 import {
@@ -26,19 +26,21 @@ const router = express.Router();
 const DOCUMENT_ADMIN_ROLES = ['super-admin', 'school-admin', 'principal', 'director'];
 
 // Certificate Routes
-router.post('/certificates/issue', protect, authorize(...DOCUMENT_ADMIN_ROLES), issueCertificate);
+router.post('/certificates/issue', protect, requireRoleAccess('certificates', 'CREATE_CERTIFICATE', ...DOCUMENT_ADMIN_ROLES), issueCertificate);
 router.post(
   '/certificates/bulk-issue',
   protect,
-  authorize(...DOCUMENT_ADMIN_ROLES),
+  requireRoleAccess('certificates', 'BULK_ISSUE_CERTIFICATES', ...DOCUMENT_ADMIN_ROLES),
   bulkIssueCertificates
 );
-router.get('/certificates', protect, getIssuedCertificates);
-router.get('/certificates/:id', protect, getIssuedCertificateById);
+const requireCertificatesRead = requireRoleAccess('certificates');
+
+router.get('/certificates', protect, requireCertificatesRead, getIssuedCertificates);
+router.get('/certificates/:id', protect, requireCertificatesRead, getIssuedCertificateById);
 router.patch(
   '/certificates/:id/revoke',
   protect,
-  authorize(...DOCUMENT_ADMIN_ROLES),
+  requireRoleAccess('certificates', 'REVOKE_CERTIFICATE', ...DOCUMENT_ADMIN_ROLES),
   revokeCertificate
 );
 
@@ -46,23 +48,23 @@ router.patch(
 router.get('/verify/:token', verifyCertificate);
 
 // Custom Template Routes
-router.get('/templates/custom', protect, getCustomTemplates);
-router.post('/templates/custom', protect, authorize(...DOCUMENT_ADMIN_ROLES), createCustomTemplate);
+router.get('/templates/custom', protect, requireCertificatesRead, getCustomTemplates);
+router.post('/templates/custom', protect, requireRoleAccess('certificates', 'CREATE_CUSTOM_TEMPLATE', ...DOCUMENT_ADMIN_ROLES), createCustomTemplate);
 router.put(
   '/templates/custom/:id',
   protect,
-  authorize(...DOCUMENT_ADMIN_ROLES),
+  requireRoleAccess('certificates', 'UPDATE_CUSTOM_TEMPLATE', ...DOCUMENT_ADMIN_ROLES),
   updateCustomTemplate
 );
 router.delete(
   '/templates/custom/:id',
   protect,
-  authorize(...DOCUMENT_ADMIN_ROLES),
+  requireRoleAccess('certificates', 'DELETE_CUSTOM_TEMPLATE', ...DOCUMENT_ADMIN_ROLES),
   deleteCustomTemplate
 );
 
 // Institution Default / Finalized Template Routes
-router.get('/templates/default/:category', protect, getDefaultTemplate);
-router.post('/templates/default', protect, authorize(...DOCUMENT_ADMIN_ROLES), setDefaultTemplate);
+router.get('/templates/default/:category', protect, requireCertificatesRead, getDefaultTemplate);
+router.post('/templates/default', protect, requireRoleAccess('certificates', 'SET_DEFAULT_DOCUMENT_TEMPLATE', ...DOCUMENT_ADMIN_ROLES), setDefaultTemplate);
 
 export default router;

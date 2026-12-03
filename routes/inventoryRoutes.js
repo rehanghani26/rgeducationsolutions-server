@@ -3,7 +3,7 @@ import express from 'express';
 import multer from 'multer';
 import path from 'path';
 import { protect } from '../middleware/auth.js';
-import { authorize } from '../middleware/rbac.js';
+import { requireRoleAccess } from '../middleware/rbac.js';
 import {
   adjustStock,
   createBulkInventoryItems,
@@ -23,7 +23,7 @@ import {
 import { createVendor, getVendors } from '../controllers/vendorController.js';
 
 const router = express.Router();
-const readInventory = authorize('super-admin', 'school-admin', 'accountant', 'principal', 'librarian', 'hod', 'director');
+
 
 const inventoryUpload = multer({
   storage: multer.memoryStorage(),
@@ -55,27 +55,29 @@ const inventoryUpload = multer({
 });
 
 // Summary, KPIs & Alerts
-router.get('/summary', protect, readInventory, getInventorySummary);
-router.get('/alerts', protect, readInventory, getAlerts);
-router.get('/transactions', protect, readInventory, getTransactions);
-router.get('/purchases', protect, readInventory, getPurchases);
-router.post('/purchases', protect, authorize('super-admin', 'school-admin', 'accountant'), createPurchase);
+const requireInventoryRead = requireRoleAccess('inventory');
+
+router.get('/summary', protect, requireInventoryRead, getInventorySummary);
+router.get('/alerts', protect, requireInventoryRead, getAlerts);
+router.get('/transactions', protect, requireInventoryRead, getTransactions);
+router.get('/purchases', protect, requireInventoryRead, getPurchases);
+router.post('/purchases', protect, requireRoleAccess('inventory', 'CREATE_PURCHASE_ORDER', 'super-admin', 'school-admin', 'accountant'), createPurchase);
 
 
 // Stock Adjustments
 router.post(
   '/stock-adjust',
   protect,
-  authorize('super-admin', 'school-admin', 'accountant'),
+  requireRoleAccess('inventory', 'ADJUST_STOCK', 'super-admin', 'school-admin', 'accountant'),
   adjustStock
 );
 
 // Vendors (backward compatibility)
-router.get('/vendors', protect, readInventory, getVendors);
+router.get('/vendors', protect, requireRoleAccess('vendors'), getVendors);
 router.post(
   '/vendors',
   protect,
-  authorize('super-admin', 'school-admin'),
+  requireRoleAccess('vendors', 'ADD_VENDOR', 'super-admin', 'school-admin'),
   createVendor
 );
 
@@ -83,7 +85,7 @@ router.post(
 router.post(
   '/upload-attachment',
   protect,
-  authorize('super-admin', 'school-admin', 'accountant'),
+  requireRoleAccess('inventory', 'UPLOAD_INVENTORY_ATTACHMENTS', 'super-admin', 'school-admin', 'accountant'),
   inventoryUpload.array('files', 10),
   uploadInventoryAttachments
 );
@@ -91,33 +93,33 @@ router.post(
 router.post(
   '/bulk',
   protect,
-  authorize('super-admin', 'school-admin', 'accountant'),
+  requireRoleAccess('inventory', 'ADD_INVENTORY_ITEM', 'super-admin', 'school-admin', 'accountant'),
   createBulkInventoryItems
 );
 
 // Inventory Items CRUD
-router.get('/', protect, readInventory, getInventory);
-router.get('/:id/activity', protect, readInventory, getInventoryActivity);
-router.get('/:id', protect, readInventory, getInventoryById);
+router.get('/', protect, requireInventoryRead, getInventory);
+router.get('/:id/activity', protect, requireInventoryRead, getInventoryActivity);
+router.get('/:id', protect, requireInventoryRead, getInventoryById);
 
 router.post(
   '/',
   protect,
-  authorize('super-admin', 'school-admin', 'accountant'),
+  requireRoleAccess('inventory', 'ADD_INVENTORY_ITEM', 'super-admin', 'school-admin', 'accountant'),
   createInventoryItem
 );
 
 router.put(
   '/:id',
   protect,
-  authorize('super-admin', 'school-admin', 'accountant'),
+  requireRoleAccess('inventory', 'EDIT_INVENTORY_ITEM', 'super-admin', 'school-admin', 'accountant'),
   updateInventoryItem
 );
 
 router.delete(
   '/:id',
   protect,
-  authorize('super-admin', 'school-admin'),
+  requireRoleAccess('inventory', 'DELETE_INVENTORY_ITEM', 'super-admin', 'school-admin'),
   deleteInventoryItem
 );
 

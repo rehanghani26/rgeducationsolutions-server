@@ -4,7 +4,7 @@ import multer from "multer";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
@@ -35,6 +35,10 @@ import {
 } from "../controllers/studentController.js";
 
 const router = express.Router();
+const readStudentDirectory = requireRoleAccess("students");
+const readOwnStudentProfile = requireRoleAccess("profile");
+const readStudentRecord = (req, res, next) =>
+  (req.user.role === "student" ? readOwnStudentProfile : readStudentDirectory)(req, res, next);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -74,138 +78,97 @@ const handleStudentFileUpload = (req, res, next) => {
   });
 };
 
+
 router.get(
-  "/export/csv",
+  '/export/csv',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  readStudentDirectory,
   exportStudents
 );
-router.get("/promotion-status", protect, getPromotionStatus);
-router.get("/", protect, getStudents);
-router.get("/file/:fileId(*)", getStudentFileById);
+router.get('/promotion-status', protect, requireRoleAccess('students', 'VIEW_PROMOTION_STATUS', 'super-admin', 'school-admin', 'principal', 'director'), getPromotionStatus);
+router.get('/', protect, readStudentDirectory, getStudents);
+router.get('/file/:fileId(*)', protect, requireRoleAccess('students', 'VIEW_STUDENT_FILES', 'super-admin', 'school-admin', 'principal', 'director'), getStudentFileById);
 router.get(
-  "/:id/credentials",
+  '/:id/credentials',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin", "director"),
+  requireRoleAccess('students', 'VIEW_STUDENT_CREDENTIALS', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   getStudentCredentials
 );
-router.get("/:id/activity", protect, getStudentActivity);
-router.get("/:id", protect, getStudentById);
+router.get('/:id/activity', protect, readStudentDirectory, getStudentActivity);
+router.get('/:id', protect, readStudentRecord, getStudentById);
 router.post(
-  "/promote",
+  '/promote',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('students', 'PROMOTE_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin'),
   promoteStudents
 );
 router.post(
-  "/rollback-promotion",
+  '/rollback-promotion',
   protect,
-  authorize("super-admin", "school-admin", "principal", "admin"),
+  requireRoleAccess('students', 'ROLLBACK_PROMOTION', 'super-admin', 'school-admin', 'principal', 'admin'),
   rollbackPromotion
 );
 router.post(
-  "/bulk-import",
+  '/bulk-import',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'BULK_IMPORT_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   bulkImportStudents
 );
 router.post(
-  "/bulk-delete",
+  '/bulk-delete',
   protect,
-  authorize("super-admin", "school-admin", "admin", "director"),
+  requireRoleAccess('students', 'BULK_DELETE_STUDENTS', 'super-admin', 'school-admin', 'admin', 'director'),
   bulkDeleteStudents
 );
 router.post(
-  "/clean-corrupted",
+  '/clean-corrupted',
   protect,
-  authorize("super-admin", "school-admin", "admin", "director"),
+  requireRoleAccess('students', 'CLEAN_CORRUPTED_STUDENTS', 'super-admin', 'school-admin', 'admin', 'director'),
   cleanCorruptedStudents
 );
 router.post(
-  "/bulk-promote",
+  '/bulk-promote',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'BULK_PROMOTE_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   bulkPromoteStudents
 );
 router.post(
-  "/upload-file",
+  '/upload-file',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'UPLOAD_STUDENT_FILE', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   handleStudentFileUpload,
   uploadStudentFile
 );
-router.post("/send-email-otp", protect, sendStudentEmailOtp);
-router.post("/verify-email-otp", protect, verifyStudentEmailOtp);
+router.post('/send-email-otp', protect, requireRoleAccess('students', 'VERIFY_STUDENT_EMAIL', 'super-admin', 'school-admin', 'principal', 'director'), sendStudentEmailOtp);
+router.post('/verify-email-otp', protect, requireRoleAccess('students', 'VERIFY_STUDENT_EMAIL', 'super-admin', 'school-admin', 'principal', 'director'), verifyStudentEmailOtp);
 router.post(
-  "/",
+  '/',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'ADD_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   createStudent
 );
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'EDIT_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   updateStudent
 );
 router.patch(
-  "/:id/deactivate",
+  '/:id/deactivate',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'DEACTIVATE_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   deactivateStudent
 );
 router.patch(
-  "/:id/reset-password",
+  '/:id/reset-password',
   protect,
-  authorize(
-    "super-admin",
-    "school-admin",
-    "principal",
-    "admin",
-    "director"
-  ),
+  requireRoleAccess('students', 'RESET_STUDENT_PASSWORD', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   resetStudentPassword
 );
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin", "admin", "director"),
+  requireRoleAccess('students', 'DELETE_STUDENT', 'super-admin', 'school-admin', 'admin', 'director'),
   deleteStudent
 );
 

@@ -1,4 +1,5 @@
 import { postedAddress } from '../utils/address.js';
+import { allowsRoleAccess } from './roleAccessService.js';
 import Teacher from '../models/Teacher.js';
 import { checkFallback } from '../config/db.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
@@ -6,7 +7,6 @@ import { generateSecurePassword, isValidObjectId, normalizeEmail } from '../util
 import { procurementError, recordId, recordIds } from '../utils/procurementValues.js';
 
 const facultyRoles = ['teacher', 'head-teacher', 'hod', 'coordinator'];
-const managerRoles = ['super-admin', 'superadmin', 'school-admin', 'admin', 'principal'];
 const loginRestrictions = ['none', 'school-network', 'office-hours'];
 const loginRestrictionAliases = new Map([
   ['no-restriction', 'none'],
@@ -26,7 +26,7 @@ const idOf = (value) => String(value?.toHexString?.() || value?._id || value?.id
 export function canViewPrivateTeacherDetails(req, teacher) {
   const user = req.user;
   const role = String(user?.role || '').trim().toLowerCase().replaceAll('_', '-');
-  return managerRoles.includes(role) || Boolean(
+  return allowsRoleAccess(req.roleAccess, "teachers", "VIEW_TEACHER_FILES") || Boolean(
     (user?.profileId && idOf(user.profileId) === idOf(teacher)) ||
     (teacher.user && idOf(teacher.user) === idOf(user))
   );

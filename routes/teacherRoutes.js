@@ -4,7 +4,7 @@ import multer from "multer";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 import { sendBadRequest } from "../utils/responseUtil.js";
 
 // 8. Controllers
@@ -31,7 +31,9 @@ import {
 } from "../controllers/teacherController.js";
 
 const router = express.Router();
-const manageTeachers = authorize("super-admin", "school-admin", "principal");
+requireRoleAccess("leave", "APPROVE_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
+requireRoleAccess("leave", "REJECT_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
+
 const uploadProfileFiles = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 1024 * 1024, files: 2, fields: 1, fieldSize: 64 * 1024 },
@@ -57,10 +59,12 @@ function readTeacherProfile(req, res, next) {
  * @desc    Export teachers list as CSV
  * @access  Private (Admin / Principal)
  */
+const requireTeachersRead = requireRoleAccess('teachers');
+
 router.get(
-  "/export/csv",
+  '/export/csv',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireTeachersRead,
   exportTeachers
 );
 
@@ -70,9 +74,9 @@ router.get(
  * @access  Private (Admin / Principal)
  */
 router.post(
-  "/bulk-import",
+  '/bulk-import',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('teachers', 'BULK_IMPORT_TEACHERS', 'super-admin', 'school-admin', 'principal'),
   bulkImportTeachers
 );
 
@@ -81,80 +85,82 @@ router.post(
  * @desc    Get paginated teachers with filters
  * @access  Private
  */
-router.get("/", protect, getTeachers);
+router.get('/', protect, requireTeachersRead, getTeachers);
 
 // Leaves management (Registered above /:id parameter matching route to prevent route clashing)
 router.get(
-  "/leaves/all",
+  '/leaves/all',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('leave', 'VIEW_ALL_LEAVES', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   getAllLeaves
 );
+const requireLeaveRead = requireRoleAccess('leave');
+
 router.get(
-  "/leaves/my",
+  '/leaves/my',
   protect,
-  authorize("teacher", "head-teacher", "hod", "coordinator"),
+  requireLeaveRead,
   getMyLeaves
 );
 router.post(
-  "/leaves/request",
+  '/leaves/request',
   protect,
-  authorize("teacher", "head-teacher", "hod", "coordinator"),
+  requireRoleAccess('leave', 'APPLY_LEAVE', 'teacher', 'head-teacher', 'hod', 'coordinator'),
   requestLeave
 );
 router.patch(
-  "/:teacherId/leaves/:leaveId",
+  '/:teacherId/leaves/:leaveId',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireLeaveRead,
   reviewLeave
 );
 
 router.get(
-  "/:id/credentials",
+  '/:id/credentials',
   protect,
-  authorize("super-admin"),
+  requireRoleAccess('teachers', 'VIEW_TEACHER_CREDENTIALS', 'super-admin'),
   getTeacherCredentials
 );
 
-router.get("/:id/activity", protect, getTeacherActivity);
-router.get("/:id/files/:kind", protect, getTeacherFile);
-router.get("/:id", protect, getTeacherById);
+router.get('/:id/activity', protect, requireTeachersRead, getTeacherActivity);
+router.get('/:id/files/:kind', protect, requireRoleAccess('teachers', 'VIEW_TEACHER_FILES', 'super-admin', 'school-admin', 'principal', 'director'), getTeacherFile);
+router.get('/:id', protect, requireTeachersRead, getTeacherById);
 router.post(
-  "/bulk-delete",
+  '/bulk-delete',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('teachers', 'BULK_DELETE_TEACHERS', 'super-admin', 'school-admin'),
   bulkDeleteTeachers
 );
 router.post(
-  "/",
+  '/',
   protect,
-  manageTeachers,
+  requireRoleAccess('teachers', 'ADD_TEACHER', 'super-admin', 'school-admin', 'principal'),
   readTeacherProfile,
   createTeacher
 );
 router.put(
-  "/:id",
+  '/:id',
   protect,
-  manageTeachers,
+  requireRoleAccess('teachers', 'EDIT_TEACHER', 'super-admin', 'school-admin', 'principal'),
   readTeacherProfile,
   updateTeacher
 );
 router.patch(
-  "/:id/deactivate",
+  '/:id/deactivate',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('teachers', 'DEACTIVATE_TEACHER', 'super-admin', 'school-admin', 'principal'),
   deactivateTeacher
 );
 router.patch(
-  "/:id/reset-password",
+  '/:id/reset-password',
   protect,
-  authorize("super-admin", "school-admin", "principal"),
+  requireRoleAccess('teachers', 'RESET_TEACHER_PASSWORD', 'super-admin', 'school-admin', 'principal'),
   resetTeacherPassword
 );
 router.delete(
-  "/:id",
+  '/:id',
   protect,
-  authorize("super-admin", "school-admin"),
+  requireRoleAccess('teachers', 'DELETE_TEACHER', 'super-admin', 'school-admin'),
   deleteTeacher
 );
 

@@ -1,3 +1,6 @@
+import { allowsRoleAccess } from '../services/roleAccessService.js';
+import { readProcurement } from '../services/procurementStore.js';
+import { idOf, teacherForAccount } from '../services/academicsAccess.js';
 import { findScopedEnrollment } from '../services/studentEnrollmentService.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 // 2. External packages
@@ -65,19 +68,10 @@ export const getApplicantLeaveProfile = async (req, res) => {
       };
     }
 
-    // Role-based Access Control Check
-    const userRole = String(req.user?.role || '').toLowerCase();
-    const isLeadership = ['super-admin', 'school-admin', 'principal', 'director'].includes(userRole);
-    const isFaculty = ['teacher', 'head-teacher', 'hod', 'coordinator'].includes(userRole);
-
-    if (!isLeadership) {
-      const isSelf =
-        String(applicant.user) === String(req.user?._id || req.user?.id) ||
-        String(applicant.applicantId) === String(req.user?.profileId || req.user?.id);
-
-      if (!isSelf && !isFaculty) {
-        return sendForbidden(res, 'You are not authorized to view this applicant’s leave records.');
-      }
+    if (!isOwnApplicant(req, applicant) &&
+        (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') ||
+         !await canReviewApplicant(req, applicant))) {
+      return sendForbidden(res, 'Your role cannot view this applicant?s leave records.');
     }
 
     let records = [];
@@ -225,8 +219,20 @@ export const getAllLeaves = async (req, res) => {
     const { page, limit, skip } = parsePagination(req.query);
     const { role, status, classRoomId, className, search, date } = req.query;
 
+    const scope = req.roleAccess?.workflowSettings?.leaveApprovalScope;
+    const store = readProcurement(req);
+    const teacher = scope === 'class_students' ? await teacherForAccount(store, req) : null;
+    const rooms = teacher ? await store.find('classRooms', { classTeacherId: idOf(teacher) }) : [];
+    const roomIds = rooms.map(idOf);
+    const studentFilter = scope === 'all_students' || scope === 'class_students';
+    const staffFilter = scope === 'staff_and_teachers';
+
     if (checkFallback()) {
-      let list = FallbackDb.find('leaveRequests') || [];
+      let list = FallbackDb.find('leaveRequests').filter((leave) =>
+        leave.schoolId === req.schoolId &&
+        (scope === 'all' || (studentFilter && leave.applicantModel === 'Student' &&
+          (scope === 'all_students' || roomIds.includes(idOf(leave.classRoomId)))) ||
+          (staffFilter && leave.applicantModel !== 'Student')));
 
       if (role && role !== 'all') {
         list = list.filter((l) => l.applicantRole === role);
@@ -276,9 +282,16 @@ export const getAllLeaves = async (req, res) => {
     }
 
     const filter = {};
+    if (studentFilter) filter.applicantModel = 'Student';
+    if (staffFilter) filter.applicantModel = { $ne: 'Student' };
+    if (scope === 'class_students') {
+      filter.classRoomId = { $in: classRoomId ? roomIds.filter((id) => id === classRoomId) : roomIds };
+    } else if (!scope || scope === 'none') {
+      filter._id = { $in: [] };
+    }
     if (role && role !== 'all') filter.applicantRole = role;
     if (status && status !== 'all') filter.status = status;
-    if (classRoomId && isValidObjectId(classRoomId)) filter.classRoomId = classRoomId;
+    if (scope !== 'class_students' && classRoomId && isValidObjectId(classRoomId)) filter.classRoomId = classRoomId;
     if (className) filter.className = className;
 
     if (date) {
@@ -347,6 +360,12 @@ export const requestLeave = async (req, res) => {
     if (!applicant) {
       return sendNotFound(res, 'Target applicant identity could not be resolved.');
     }
+
+    const workflow = req.roleAccess?.workflowSettings;
+    const allowed = isOwnApplicant(req, applicant)
+      ? workflow?.canApplyLeaveSelf !== false
+      : workflow?.canApplyLeaveOnBehalf && await canReviewApplicant(req, applicant);
+    if (!allowed) return sendForbidden(res, 'Your role cannot submit leave for this applicant.');
 
     const calc = calculateLeaveDays(startDate, endDate, Boolean(isHalfDay));
     if (!calc.valid) {
@@ -451,8 +470,11 @@ export const reviewLeave = async (req, res) => {
       return sendBadRequest(res, 'Invalid status. Must be approved or rejected.');
     }
 
-    const reviewerRole = String(req.user?.role || '').toLowerCase();
-    const isAdminReviewer = ['super-admin', 'superadmin', 'school-admin', 'admin', 'principal', 'director'].includes(reviewerRole);
+    const action = status === 'approved' ? 'APPROVE_LEAVE' : 'REJECT_LEAVE';
+    if (!allowsRoleAccess(req.roleAccess, 'leave', action) ||
+        !req.roleAccess.workflowSettings?.canApproveLeaves) {
+      return sendForbidden(res, 'Your role cannot review leave requests.');
+    }
 
     let leave = null;
     let syncResult = null;
@@ -466,14 +488,8 @@ export const reviewLeave = async (req, res) => {
         return sendBadRequest(res, `Cannot review. Leave is already marked as ${leave.status}.`);
       }
 
-      // Role Boundary: Non-admins (e.g. Teachers) can only approve student leaves
-      if (!isAdminReviewer && (leave.applicantRole || '').toLowerCase() !== 'student') {
-        return sendForbidden(res, 'Only the Principal or Administrator is authorized to review faculty and staff leave requests.');
-      }
-
-      // Role Boundary: Non-admins (e.g. Teachers) can only approve student leaves
-      if (!isAdminReviewer && (leave.applicantRole || '').toLowerCase() !== 'student') {
-        return sendForbidden(res, 'Only the Principal or Administrator is authorized to review faculty and staff leave requests.');
+      if (isOwnApplicant(req, leave) || !await canReviewApplicant(req, leave)) {
+        return sendForbidden(res, 'This leave request is outside your review scope.');
       }
 
       leave.status = status;
@@ -505,9 +521,8 @@ export const reviewLeave = async (req, res) => {
         return sendBadRequest(res, `Cannot review. Leave is already marked as ${leave.status}.`);
       }
 
-      // Role Boundary: Non-admins (e.g. Teachers) can only approve student leaves
-      if (!isAdminReviewer && (leave.applicantRole || '').toLowerCase() !== 'student') {
-        return sendForbidden(res, 'Only the Principal or Administrator is authorized to review faculty and staff leave requests.');
+      if (isOwnApplicant(req, leave) || !await canReviewApplicant(req, leave)) {
+        return sendForbidden(res, 'This leave request is outside your review scope.');
       }
 
       leave.status = status;
@@ -578,6 +593,10 @@ export const cancelLeave = async (req, res) => {
       if (!leave) {
         return sendNotFound(res, 'Leave request not found.');
       }
+      if (!isOwnApplicant(req, leave) &&
+          (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') || !await canReviewApplicant(req, leave))) {
+        return sendForbidden(res, 'Your role cannot cancel this leave request.');
+      }
       if (leave.status === 'cancelled') {
         return sendBadRequest(res, 'Leave is already cancelled.');
       }
@@ -593,6 +612,10 @@ export const cancelLeave = async (req, res) => {
       leave = await LeaveRequest.findById(id);
       if (!leave) {
         return sendNotFound(res, 'Leave request not found.');
+      }
+      if (!isOwnApplicant(req, leave) &&
+          (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') || !await canReviewApplicant(req, leave))) {
+        return sendForbidden(res, 'Your role cannot cancel this leave request.');
       }
       if (leave.status === 'cancelled') {
         return sendBadRequest(res, 'Leave is already cancelled.');
@@ -715,4 +738,24 @@ export const getActiveLeavesOnDate = async (req, res) => {
   } catch (error) {
     return sendError(res, 'Server error', 500, error);
   }
-};
+};function isOwnApplicant(req, applicant) {
+  const inputs = [idOf(req.user), idOf(req.user?.profileId)].filter(Boolean);
+  return inputs.some((id) => id === idOf(applicant.user) || id === idOf(applicant.applicantId));
+}
+
+async function canReviewApplicant(req, applicant) {
+  const scope = req.roleAccess?.workflowSettings?.leaveApprovalScope;
+  const student = applicant.applicantModel === 'Student' || applicant.applicantRole === 'student';
+  if (scope === 'all') return true;
+  if (scope === 'all_students') return student;
+  if (scope === 'staff_and_teachers') return !student;
+  if (scope !== 'class_students' || !student) return false;
+
+  const store = readProcurement(req);
+  const teacher = await teacherForAccount(store, req);
+  const enrollment = applicant.classRoomId ? null : await findScopedEnrollment(req, applicant.applicantId);
+  const classroomId = idOf(applicant.classRoomId || enrollment?.classRoomId);
+  if (!teacher || !classroomId) return false;
+  const room = await store.get('classRooms', classroomId);
+  return Boolean(room && idOf(room.classTeacherId) === idOf(teacher));
+}

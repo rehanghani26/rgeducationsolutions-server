@@ -141,12 +141,6 @@ const TeacherSchema = new mongoose.Schema(
       enum: ["teacher", "head-teacher", "hod", "coordinator"],
       default: "teacher",
     },
-    permissions: [
-      {
-        type: String,
-        trim: true,
-      },
-    ],
     status: {
       type: String,
       enum: ["active", "inactive"],

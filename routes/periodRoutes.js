@@ -3,7 +3,7 @@ import express from "express";
 
 // 5. Middleware
 import { protect } from "../middleware/auth.js";
-import { authorize } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
@@ -21,19 +21,21 @@ import {
 
 const router = express.Router();
 
-const adminOnly = authorize("super-admin", "school-admin", "principal");
+
 
 // Timetable endpoints (Must be before /:id)
-router.get("/timetable", protect, getClassTimetable);
-router.post("/timetable", protect, adminOnly, saveClassTimetable);
-router.post("/timetable/sections", protect, adminOnly, createSectionTimetables);
-router.delete("/timetable/:id", protect, adminOnly, deleteClassTimetable);
+const requireAcademicsRead = requireRoleAccess('academics');
 
-router.get("/", protect, getMasterPeriods);
-router.get("/:id", protect, getMasterPeriodById);
-router.post("/", protect, adminOnly, createMasterPeriod);
-router.patch("/:id/default", protect, adminOnly, setDefaultMasterSchedule);
-router.put("/:id", protect, adminOnly, updateMasterPeriod);
-router.delete("/:id", protect, adminOnly, deleteMasterPeriod);
+router.get('/timetable', protect, requireAcademicsRead, getClassTimetable);
+router.post('/timetable', protect, requireRoleAccess('academics', 'SAVE_TIMETABLE', 'super-admin', 'school-admin', 'principal'), saveClassTimetable);
+router.post('/timetable/sections', protect, requireRoleAccess('academics', 'CREATE_SECTION_TIMETABLES', 'super-admin', 'school-admin', 'principal'), createSectionTimetables);
+router.delete('/timetable/:id', protect, requireRoleAccess('academics', 'DELETE_CLASS_TIMETABLE', 'super-admin', 'school-admin', 'principal'), deleteClassTimetable);
+
+router.get('/', protect, requireAcademicsRead, getMasterPeriods);
+router.get('/:id', protect, requireAcademicsRead, getMasterPeriodById);
+router.post('/', protect, requireRoleAccess('academics', 'ADD_PERIOD_SLOT', 'super-admin', 'school-admin', 'principal'), createMasterPeriod);
+router.patch('/:id/default', protect, requireRoleAccess('academics', 'SET_DEFAULT_MASTER_SCHEDULE', 'super-admin', 'school-admin', 'principal'), setDefaultMasterSchedule);
+router.put('/:id', protect, requireRoleAccess('academics', 'UPDATE_MASTER_PERIOD', 'super-admin', 'school-admin', 'principal'), updateMasterPeriod);
+router.delete('/:id', protect, requireRoleAccess('academics', 'DELETE_MASTER_PERIOD', 'super-admin', 'school-admin', 'principal'), deleteMasterPeriod);
 
 export default router;
