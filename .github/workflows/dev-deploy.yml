@@ -1,0 +1,90 @@
+name: Deploy Dev (Blue-Green)
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-dev-lightsail
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Blue-Green Deploy to Lightsail
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate deployment secrets
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          missing=0
+          if [ -z "$LIGHTSAIL_HOST" ]; then echo "::error::Missing secret LIGHTSAIL_HOST"; missing=1; fi
+          if [ -z "$LIGHTSAIL_USER" ]; then echo "::error::Missing secret LIGHTSAIL_USER"; missing=1; fi
+          if [ -z "$LIGHTSAIL_SSH_KEY" ]; then echo "::error::Missing secret LIGHTSAIL_SSH_KEY"; missing=1; fi
+          exit $missing
+
+      - name: Configure SSH
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+        run: |
+          host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$LIGHTSAIL_SSH_KEY" | tr -d '\r' > ~/.ssh/lightsail_key
+          chmod 600 ~/.ssh/lightsail_key
+          ssh-keyscan -H "$host" >> ~/.ssh/known_hosts
+
+      - name: Execute zero-downtime Blue-Green deploy on Lightsail
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+        run: |
+          host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
+          user="$(printf '%s' "$LIGHTSAIL_USER" | tr -d '\r\n ')"
+          tr -d '\r' < .github/scripts/deploy-blue-green.sh | \
+            ssh -i ~/.ssh/lightsail_key -o BatchMode=yes -o ConnectTimeout=15 "${user}@${host}" \
+              "DEPLOY_BRANCH=dev DEPLOY_SHA=${{ github.sha }} bash -s"
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/lightsail_key
+
+      - name: Verify external HTTPS health checks
+        run: |
+          set -euo pipefail
+          sleep 2
+
+          echo "Checking Nginx gateway liveness..."
+          gw_code=$(curl -sS -o /tmp/gw.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/gateway-health)
+          cat /tmp/gw.json && echo ""
+          [ "$gw_code" = "200" ]
+
+          echo "Checking /health (app + MongoDB)..."
+          for attempt in $(seq 1 6); do
+            health_code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/health || true)
+            cat /tmp/health.json && echo ""
+            if [ "$health_code" = "200" ] && python3 -c "import json; d=json.load(open('/tmp/health.json')); assert d.get('status')=='healthy' and d.get('dbDetail',{}).get('isConnected') is True"; then
+              echo "External health check passed on attempt $attempt!"
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::External HTTPS health check failed (status=$health_code)"
+              exit 1
+            fi
+            sleep 3
+          done
+
+          echo "Checking public API endpoint..."
+          api_code=$(curl -sS -o /tmp/setup.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/auth/setup-status)
+          cat /tmp/setup.json && echo ""
+          [ "$api_code" = "200" ]
