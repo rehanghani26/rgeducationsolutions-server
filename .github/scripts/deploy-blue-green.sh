@@ -92,8 +92,7 @@ pm2 delete "$TARGET_PM2" >/dev/null 2>&1 || true
 PORT="$TARGET_PORT" pm2 start "$TARGET_DIR/server.js" \
   --name "$TARGET_PM2" \
   --cwd "$TARGET_DIR" \
-  --update-env \
-  --max-memory-restart 350M
+  --update-env
 
 check_health_json() {
   python3 -c '
