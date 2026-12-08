@@ -10,29 +10,24 @@ import {
   createTransportAssignment, createTransportRoute, getAcademicReports, getTransportAssignments,
 } from "../controllers/sessionOperationsController.js";
 import * as hostel from "../controllers/hostelController.js";
+import * as library from "../controllers/libraryController.js";
 import * as transport from "../controllers/transportController.js";
+import noticeRoutes from "./noticeRoutes.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
 
 // 8. Controllers
 import {
-  createBook,
   createClass,
-  createNotice,
   createSubject,
-  deleteNotice,
-  getBooks,
   getClasses,
-  getLibraryIssues,
   getNotifications,
-  getNotices,
   getSections,
   getSettings,
   getSchoolProfile,
   getSubjects,
   getTransport,
-  issueBook,
   updateSettings,
   uploadProfileImage,
 } from "../controllers/erpController.js";
@@ -84,19 +79,67 @@ router.post(
 // Library Routes
 const requireLibraryRead = requireRoleAccess('library');
 
-router.get('/library/books', protect, requireLibraryRead, getBooks);
+router.get('/library/workspace', protect, requireLibraryRead, library.workspace);
+router.get('/library/books', protect, requireLibraryRead, library.books);
 router.post(
   '/library/books',
   protect,
-  requireRoleAccess('library', 'ADD_BOOK', 'super-admin', 'school-admin', 'librarian'),
-  createBook
+  requireRoleAccess('library', 'ADD_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.createBook
 );
-router.get('/library/issues', protect, requireLibraryRead, getLibraryIssues);
+router.put(
+  '/library/books/:id',
+  protect,
+  requireRoleAccess('library', 'EDIT_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.updateBook
+);
+router.patch(
+  '/library/books/:id/status',
+  protect,
+  requireRoleAccess('library', 'EDIT_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.updateBookStatus
+);
+router.delete(
+  '/library/books/:id',
+  protect,
+  requireRoleAccess('library', 'DELETE_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'librarian'),
+  library.removeBook
+);
+router.get('/library/borrowers', protect, requireLibraryRead, library.borrowers);
+router.get('/library/students', protect, requireLibraryRead, library.borrowers);
+router.get('/library/students/:studentId', protect, requireLibraryRead, library.studentLibrary);
+router.get('/library/issues', protect, requireLibraryRead, library.issues);
 router.post(
   '/library/issue',
   protect,
-  requireRoleAccess('library', 'ISSUE_BOOK', 'super-admin', 'school-admin', 'librarian'),
-  issueBook
+  requireRoleAccess('library', 'ISSUE_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.issue
+);
+router.patch(
+  '/library/issues/:id/return',
+  protect,
+  requireRoleAccess('library', 'RETURN_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.returnLoan
+);
+router.patch(
+  '/library/issues/:id/renew',
+  protect,
+  requireRoleAccess('library', 'RENEW_BOOK', 'super-admin', 'school-admin', 'admin', 'principal', 'director', 'librarian'),
+  library.renewLoan
+);
+router.patch(
+  '/library/issues/:id/fine',
+  protect,
+  requireRoleAccess('library', 'MANAGE_LIBRARY_FINES', 'super-admin', 'school-admin', 'admin', 'principal', 'accountant', 'librarian'),
+  library.settleFine
+);
+router.get('/library/history', protect, requireLibraryRead, library.history);
+router.get('/library/settings', protect, requireLibraryRead, library.getSettings);
+router.put(
+  '/library/settings',
+  protect,
+  requireRoleAccess('library', 'UPDATE_LIBRARY_SETTINGS', 'super-admin', 'school-admin', 'admin', 'principal', 'librarian'),
+  library.updateSettings
 );
 
 // Transport Routes
@@ -186,19 +229,7 @@ router.post(
 );
 
 // Notice Board Routes
-router.get('/notices', protect, requireNotificationsRead, getNotices);
-router.post(
-  '/notices',
-  protect,
-  requireRoleAccess('notifications', 'CREATE_NOTIFICATION', 'super-admin', 'school-admin', 'principal'),
-  createNotice
-);
-router.delete(
-  '/notices/:id',
-  protect,
-  requireRoleAccess('notifications', 'DELETE_NOTICE', 'super-admin', 'school-admin', 'principal'),
-  deleteNotice
-);
+router.use('/notices', noticeRoutes);
 
 // Leave Management Routes
 const requireLeaveRead = requireRoleAccess('leave');

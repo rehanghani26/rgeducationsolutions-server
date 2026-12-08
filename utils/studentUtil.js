@@ -1,4 +1,5 @@
-import { dateOnly } from './commonUtil.js';
+import { exportAddressColumns } from './address.js';
+import { dateOnly, realParentEmail, recordsToCsv } from './commonUtil.js';
 
 export const isLegacyStudent = (value) => value === true || value === 'true';
 
@@ -15,8 +16,12 @@ const rosterColumns = [
   ['Roll Number', 'rollNumber'],
   ['Class', 'classId'],
   ['Section', 'sectionId'],
+  ['Student Email', 'email'],
   ['Parent', 'parentName'],
+  ['Parent Contact', 'parentContact'],
+  ['Parent Email', 'parentEmail', (_, student) => realParentEmail(student?.parentEmail) || realParentEmail(student?.parentId?.email)],
   ['Phone', 'contactNumber'],
+  ...exportAddressColumns.map(([label, readValue]) => [label, 'addressDetails', (_, student) => readValue(student)]),
   ['Status', 'status'],
   ['Admission Date', 'admissionDate', dateOnly],
   ['Admission Type', 'admissionType'],
@@ -32,18 +37,19 @@ const rosterColumns = [
   ['Father Name', 'fatherName'],
 ];
 
-export const studentRosterFields = rosterColumns.map(([, key]) => key).join(' ');
-
-function spreadsheetCell(value) {
-  const text = String(value ?? '');
-  const safe = /^[\s\u0000-\u001f]*[=+\-@]/u.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
+export const studentRosterFields = [...new Set([
+  ...rosterColumns.map(([, key]) => key),
+  'address',
+  'addressDetails',
+  'parentId',
+])].join(' ');
 
 export function studentRosterCsv(students) {
-  const header = rosterColumns.map(([label]) => label).join(',');
-  const rows = students.map((student) => rosterColumns
-    .map(([, key, format]) => spreadsheetCell(format ? format(student[key]) : student[key]))
-    .join(','));
-  return '\uFEFF' + [header, ...rows].join('\r\n');
+  return recordsToCsv(
+    rosterColumns.map(([label, key, format]) => [
+      label,
+      (student) => (format ? format(student[key], student) : student[key]),
+    ]),
+    students
+  );
 }

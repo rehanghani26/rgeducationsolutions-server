@@ -48,7 +48,11 @@ export async function saveSchoolSettings(req, data) {
     const config = await Setting.findOneAndUpdate(filter, { $set: changes }, {
       new: true, upsert: true, session,
     }).select('-portalSettings -defaultDocumentTemplates');
-    const masterChanges = Object.fromEntries(schoolSyncFields.filter((key) => changes[key]).map((key) => [key, changes[key]]));
+    const masterChanges = Object.fromEntries(
+      schoolSyncFields
+        .filter((key) => changes[key] || (key === 'schoolLogo' && Object.hasOwn(data, 'schoolLogo') && changes[key] === ''))
+        .map((key) => [key, changes[key]])
+    );
     if (school) masterChanges.address = schoolAddress({ ...existing, ...changes });
     if (schoolId && Object.keys(masterChanges).length) {
       await School.updateOne({ schoolId }, { $set: masterChanges }, { session });

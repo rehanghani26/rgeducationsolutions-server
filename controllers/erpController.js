@@ -1,19 +1,22 @@
 import { normalizePortalAddress } from '../utils/address.js';
 import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
+import { invalidateSchoolsCache } from '../middleware/tenant.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { getSchool, writeProcurement } from '../services/procurementStore.js';
 import { orderedGrades } from '../services/academicSessionService.js';
 import { standardGrade } from '../utils/academicClass.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
-import { uploadToS3, generateS3Key, getPresignedUrl, resolveFileUrl } from '../config/s3.js';
+import { uploadToS3, generateS3Key, getPresignedUrl, resolveFileUrl, isS3Key } from '../config/s3.js';
 
 // 4. Models
-import Book from '../models/Book.js';
 import ClassRoom from '../models/ClassRoom.js';
 import Leave from '../models/Leave.js';
-import Library from '../models/Library.js';
-import Notice from '../models/Notice.js';
+import {
+  getNotices as getNoticesCtrl,
+  createNotice as createNoticeCtrl,
+  deleteNotice as deleteNoticeCtrl,
+} from './noticeController.js';
 import Parent from '../models/Parent.js';
 import Section from '../models/Section.js';
 import Setting from '../models/Setting.js';
@@ -176,128 +179,6 @@ export const createSubject = async (req, res) => {
   } catch (error) {
     if (error.code === 11000) return sendError(res, 'This subject code is already in use.', 409);
     return sendError(res, error.message || 'Unable to create subject.', error.statusCode || 500);
-  }
-};
-
-/**
- * Retrieve all library inventory books.
- *
- * @route GET /api/erp/books
- */
-export const getBooks = async (req, res) => {
-  try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('books').filter((book) => String(book.schoolId || 'IQRA_P01001') === getSchool(req));
-    } else {
-      list = await Book.find();
-    }
-    return res.json({ success: true, books: list });
-  } catch (err) {
-    return sendError(res, 'Server error', 500, err);
-  }
-};
-
-/**
- * Add a new book to the library catalog.
- *
- * @route POST /api/erp/books
- */
-export const createBook = async (req, res) => {
-  try {
-    const data = req.body;
-    let record = null;
-    if (checkFallback()) {
-      record = FallbackDb.create('books', {
-        schoolId: getSchool(req),
-        title: data.title,
-        isbn: data.isbn,
-        author: data.author,
-        category: data.category,
-        totalQty: Number(data.totalQty) || 1,
-        issuedQty: 0
-      });
-    } else {
-      const book = new Book(data);
-      record = await book.save();
-    }
-    return res.status(201).json({ success: true, book: record });
-  } catch (err) {
-    return sendError(res, err.message, 500, err);
-  }
-};
-
-/**
- * Retrieve issued library books log.
- *
- * @route GET /api/erp/library/issues
- */
-export const getLibraryIssues = async (req, res) => {
-  try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('library');
-      if (req.user?.role === 'student') {
-        list = list.filter((item) => String(item.studentId) === String(req.user.profileId || req.user._id || req.user.id));
-      }
-      list = list.map((item) => {
-        const bookObj = FallbackDb.findById('books', item.bookId);
-        const studObj = FallbackDb.findById('students', item.studentId);
-        return {
-          ...item,
-          book: bookObj,
-          student: studObj ? { name: studObj.name, admissionNumber: studObj.admissionNumber } : null
-        };
-      });
-    } else {
-      const own = req.user?.role === 'student' ? { studentId: req.user.profileId || req.user._id } : {};
-      list = await Library.find(own).populate('bookId', 'title author isbn').populate('studentId', 'name admissionNumber');
-    }
-    return res.json({ success: true, issues: list });
-  } catch (err) {
-    return sendError(res, 'Server error', 500, err);
-  }
-};
-
-/**
- * Issue a book to a student.
- *
- * @route POST /api/erp/library/issue
- */
-
-export const issueBook = async (req, res) => {
-  try {
-    const { bookId, studentId, dueDate } = req.body;
-    if (!bookId || !studentId) return sendBadRequest(res, 'Choose a book and student.');
-    const scope = getAcademicScope();
-    const due = dueDate ? new Date(dueDate) : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-    if (!Number.isFinite(due.getTime())) return sendBadRequest(res, 'Enter a valid due date.');
-    const issue = await writeProcurement(req, ['books', 'library', 'academicSessions', 'students', 'studentSessionHistories'], async (store) => {
-      await store.lockAcademicSettings();
-      const book = await store.get('books', bookId);
-      const student = await store.get('students', studentId);
-      if (!student) throw academicError('Student not found.', 404);
-      if (!book || (book.issuedQty || 0) >= book.totalQty) throw academicError('Book is unavailable.', 409);
-      const enrollment = scope ? await store.one('studentSessionHistories', {
-        sessionId: scope.sessionId, studentId, status: 'active',
-      }) : null;
-      if (scope) {
-        const active = await store.get('academicSessions', scope.sessionId);
-        if (!active?.isCurrent || !enrollment) {
-          throw academicError('Select a student enrolled in the active academic session.', 409);
-        }
-      }
-      const record = await store.create('library', {
-        bookId: book._id || book.id, studentId: student._id || student.id,
-        ...(enrollment && { classId: enrollment.classId, className: enrollment.className, sessionId: scope.sessionId }),
-        issueDate: new Date(), dueDate: due, returnDate: null, fine: 0,
-      });
-      await store.update('books', book._id || book.id, { issuedQty: (book.issuedQty || 0) + 1 });
-      return record;
-    });
-    return res.status(201).json({ success: true, message: 'Book issued successfully.', record: issue });
-  } catch (error) {
-    return sendError(res, error.message, error.statusCode || 500);
   }
 };
 
@@ -497,6 +378,38 @@ export const getSchoolProfile = async (req, res) => {
   return getSettings(req, res);
 };
 
+const extractS3KeyFromPresignedUrl = (value) => {
+  if (typeof value !== 'string' || !value.startsWith('http')) return '';
+  try {
+    const url = new URL(value);
+    if (!url.searchParams.has('X-Amz-Signature') && !url.searchParams.has('X-Amz-Algorithm')) {
+      return '';
+    }
+    let key = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+    const bucket = process.env.AWS_S3_BUCKET_NAME;
+    if (bucket && key.startsWith(`${bucket}/`)) {
+      key = key.slice(bucket.length + 1);
+    }
+    return isS3Key(key) ? key : '';
+  } catch {
+    return '';
+  }
+};
+
+const normalizeStoredAssetValue = (value, publicId) => {
+  if (value === '') return '';
+  if (
+    typeof value === 'string' &&
+    value.startsWith('http') &&
+    (value.includes('X-Amz-Signature') || value.includes('X-Amz-Algorithm'))
+  ) {
+    if (isS3Key(publicId)) return publicId;
+    const extracted = extractS3KeyFromPresignedUrl(value);
+    if (extracted) return extracted;
+  }
+  return value;
+};
+
 /**
  * Update global application settings.
  *
@@ -518,10 +431,26 @@ export const updateSettings = async (req, res) => {
       delete data.defaultDocumentTemplates;
     }
 
+    if (Object.hasOwn(data, 'schoolLogo')) {
+      data.schoolLogo = normalizeStoredAssetValue(data.schoolLogo, data.schoolLogoPublicId);
+    }
+    if (Object.hasOwn(data, 'companyLogo')) {
+      data.companyLogo = normalizeStoredAssetValue(data.companyLogo, data.schoolLogoPublicId);
+    }
+    if (Object.hasOwn(data, 'schoolBanner')) {
+      data.schoolBanner = normalizeStoredAssetValue(data.schoolBanner, data.schoolBannerPublicId);
+    }
+
     if (data.companyLogo && !data.schoolLogo) {
       data.schoolLogo = data.companyLogo;
     } else if (data.schoolLogo && !data.companyLogo) {
       data.companyLogo = data.schoolLogo;
+    }
+    if (isS3Key(data.schoolLogo) && !data.schoolLogoPublicId) {
+      data.schoolLogoPublicId = data.schoolLogo;
+    }
+    if (isS3Key(data.schoolBanner) && !data.schoolBannerPublicId) {
+      data.schoolBannerPublicId = data.schoolBanner;
     }
 
     const schoolId = req.user?.schoolId || req.schoolId;
@@ -531,6 +460,21 @@ export const updateSettings = async (req, res) => {
     const settings = config?.toObject ? config.toObject() : { ...(config || {}) };
     delete settings.portalSettings;
     delete settings.defaultDocumentTemplates;
+
+    const logoKey = settings.schoolLogoPublicId || settings.schoolLogo || settings.companyLogo || '';
+    const bannerKey = settings.schoolBannerPublicId || settings.schoolBanner || '';
+    const [resolvedLogo, resolvedBanner] = await Promise.all([
+      resolveFileUrl(logoKey, 3600),
+      resolveFileUrl(bannerKey, 3600),
+    ]);
+
+    if (resolvedLogo) {
+      settings.schoolLogo = resolvedLogo;
+      settings.companyLogo = resolvedLogo;
+    }
+    if (resolvedBanner) {
+      settings.schoolBanner = resolvedBanner;
+    }
 
     return res.json({
       success: true,
@@ -592,11 +536,17 @@ export const uploadProfileImage = async (req, res) => {
       imageData.companyLogo = result.key;
     }
 
+    const schoolId = req.user?.schoolId || req.schoolId;
     let settings = null;
     if (checkFallback()) {
       settings = FallbackDb.updateSettings(imageData);
     } else {
-      settings = await Setting.findOneAndUpdate({}, imageData, { new: true, upsert: true });
+      const filter = schoolId ? { schoolId } : {};
+      settings = await Setting.findOneAndUpdate(filter, { $set: imageData }, { new: true, upsert: true });
+      if (type === 'logo' && schoolId) {
+        await School.updateOne({ schoolId }, { $set: { schoolLogo: result.key } });
+        invalidateSchoolsCache();
+      }
     }
 
     const presignedUrl = await getPresignedUrl(result.key, 3600);
@@ -618,78 +568,9 @@ export const uploadProfileImage = async (req, res) => {
   }
 };
 
-/**
- * Retrieve public active notices.
- *
- * @route GET /api/erp/notices
- */
-export const getNotices = async (req, res) => {
-  try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('notices') || [];
-    } else {
-      list = await Notice.find({ active: { $ne: false } }).sort({ createdAt: -1 });
-    }
-    return res.status(200).json({ success: true, count: list.length, notices: list || [] });
-  } catch (err) {
-    return sendError(res, err.message, 500, err);
-  }
-};
-
-/**
- * Publish a new campus notice announcement.
- *
- * @route POST /api/erp/notices
- */
-export const createNotice = async (req, res) => {
-  try {
-    const { title, content, category, icon, priority, targetRoles } = req.body;
-    if (!title || !content) {
-      return sendBadRequest(res, 'Title and content are required');
-    }
-
-    const payload = {
-      title,
-      content,
-      category: category || 'General',
-      icon: icon || '📢',
-      priority: priority || 'medium',
-      targetRoles: targetRoles || ['all'],
-      author: req.user?.name || req.user?.username || 'Administration'
-    };
-
-    let item;
-    if (checkFallback()) {
-      item = FallbackDb.insert('notices', payload);
-    } else {
-      item = await Notice.create(payload);
-    }
-
-    return res.status(201).json({ success: true, message: 'Notice published successfully', notice: item });
-  } catch (err) {
-    return sendError(res, err.message, 500, err);
-  }
-};
-
-/**
- * Delete a campus notice announcement.
- *
- * @route DELETE /api/erp/notices/:id
- */
-export const deleteNotice = async (req, res) => {
-  try {
-    const { id } = req.params;
-    if (checkFallback()) {
-      FallbackDb.delete('notices', id);
-    } else {
-      await Notice.findByIdAndDelete(id);
-    }
-    return sendSuccess(res, 'Notice removed successfully');
-  } catch (err) {
-    return sendError(res, err.message, 500, err);
-  }
-};
+export const getNotices = getNoticesCtrl;
+export const createNotice = createNoticeCtrl;
+export const deleteNotice = deleteNoticeCtrl;
 
 /**
  * Fetch authenticated user leave applications.

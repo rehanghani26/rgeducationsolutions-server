@@ -90,8 +90,13 @@ export const ALL_ACTION_BUTTONS = [
 
   // Library
   { id: 'ADD_BOOK', label: 'Add Book to Library', module: 'library' },
+  { id: 'EDIT_BOOK', label: 'Edit Library Book & Stock', module: 'library' },
+  { id: 'DELETE_BOOK', label: 'Delete Library Book', module: 'library' },
   { id: 'ISSUE_BOOK', label: 'Issue Book to Student/Staff', module: 'library' },
   { id: 'RETURN_BOOK', label: 'Mark Book as Returned', module: 'library' },
+  { id: 'RENEW_BOOK', label: 'Renew Library Book Due Date', module: 'library' },
+  { id: 'MANAGE_LIBRARY_FINES', label: 'Collect or Waive Library Fines', module: 'library' },
+  { id: 'UPDATE_LIBRARY_SETTINGS', label: 'Configure Library Rules & Fines', module: 'library' },
 
   // Attendance
   { id: 'MARK_ATTENDANCE', label: 'Mark Daily Attendance', module: 'attendance' },
@@ -123,8 +128,14 @@ export const ALL_ACTION_BUTTONS = [
   { id: 'CANCEL_LEAVE', label: 'Cancel Leave Request', module: 'leave' },
   { id: 'EXPORT_LEAVES', label: 'Export Leave Records', module: 'leave' },
 
-  // System & Settings
-  { id: 'CREATE_NOTIFICATION', label: 'Post Institutional Notice', module: 'notifications' },
+  // System & Settings / Notice Board
+  { id: 'CREATE_NOTIFICATION', label: 'Create & Publish Notice', module: 'notifications' },
+  { id: 'EDIT_NOTICE', label: 'Edit & Reschedule Notice', module: 'notifications' },
+  { id: 'DELETE_NOTICE', label: 'Delete / Archive Notice', module: 'notifications' },
+  { id: 'SCHEDULE_NOTICE', label: 'Schedule Future Notice', module: 'notifications' },
+  { id: 'PIN_NOTICE', label: 'Pin / Unpin Notice', module: 'notifications' },
+  { id: 'VIEW_NOTICE_ANALYTICS', label: 'View Notice Read Receipts & Timeline', module: 'notifications' },
+  { id: 'MANAGE_ALL_NOTICES', label: 'Manage All Roles Notices', module: 'notifications' },
   { id: 'CREATE_CERTIFICATE', label: 'Generate & Issue Certificate', module: 'certificates' },
   { id: 'UPDATE_SETTINGS', label: 'Modify School Settings', module: 'settings' },
   { id: 'VIEW_AUDIT_LOGS', label: 'Inspect Security Audit Logs', module: 'audit-logs' },
@@ -196,7 +207,8 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'SCHEDULE_ONLINE_CLASS', 'EDIT_ONLINE_CLASS', 'DELETE_ONLINE_CLASS', 'START_ONLINE_CLASS', 'JOIN_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'CREATE_HOMEWORK', 'EDIT_HOMEWORK', 'DELETE_HOMEWORK', 'EVALUATE_HOMEWORK',
       'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE', 'EXPORT_LEAVES',
-      'CREATE_NOTIFICATION', 'CREATE_CERTIFICATE', 'UPDATE_SETTINGS'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'PIN_NOTICE', 'VIEW_NOTICE_ANALYTICS', 'MANAGE_ALL_NOTICES', 'CREATE_CERTIFICATE', 'UPDATE_SETTINGS',
+      'ADD_BOOK', 'EDIT_BOOK', 'DELETE_BOOK', 'ISSUE_BOOK', 'RETURN_BOOK', 'RENEW_BOOK', 'MANAGE_LIBRARY_FINES', 'UPDATE_LIBRARY_SETTINGS'
     ],
     viewScope: 'school_wide',
     workflowSettings: {
@@ -228,7 +240,8 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'COLLECT_FEE', 'EXPORT_FINANCE', 'SAVE_BUDGET', 'REVISE_BUDGET', 'EXPORT_BUDGET',
       'MARK_ATTENDANCE', 'EXPORT_ATTENDANCE', 'SCHEDULE_ONLINE_CLASS', 'START_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE',
-      'CREATE_NOTIFICATION', 'UPDATE_SETTINGS'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'PIN_NOTICE', 'VIEW_NOTICE_ANALYTICS', 'MANAGE_ALL_NOTICES', 'UPDATE_SETTINGS',
+      'ADD_BOOK', 'EDIT_BOOK', 'DELETE_BOOK', 'ISSUE_BOOK', 'RETURN_BOOK', 'RENEW_BOOK'
     ],
     viewScope: 'school_wide',
     workflowSettings: {
@@ -275,7 +288,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'SCHEDULE_ONLINE_CLASS', 'EDIT_ONLINE_CLASS', 'START_ONLINE_CLASS', 'JOIN_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'CREATE_HOMEWORK', 'EDIT_HOMEWORK', 'EVALUATE_HOMEWORK',
       'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE', 'EXPORT_LEAVES',
-      'CREATE_NOTIFICATION'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'VIEW_NOTICE_ANALYTICS'
     ],
     viewScope: 'assigned_only',
     workflowSettings: {
@@ -308,7 +321,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'SCHEDULE_ONLINE_CLASS', 'EDIT_ONLINE_CLASS', 'START_ONLINE_CLASS', 'JOIN_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'CREATE_HOMEWORK', 'EDIT_HOMEWORK', 'EVALUATE_HOMEWORK',
       'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE', 'EXPORT_LEAVES',
-      'CREATE_NOTIFICATION'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'PIN_NOTICE', 'VIEW_NOTICE_ANALYTICS'
     ],
     viewScope: 'assigned_only',
     workflowSettings: {
@@ -341,7 +354,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'SCHEDULE_ONLINE_CLASS', 'EDIT_ONLINE_CLASS', 'START_ONLINE_CLASS', 'JOIN_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'CREATE_HOMEWORK', 'EDIT_HOMEWORK', 'EVALUATE_HOMEWORK',
       'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE', 'EXPORT_LEAVES',
-      'CREATE_NOTIFICATION'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'PIN_NOTICE', 'VIEW_NOTICE_ANALYTICS'
     ],
     viewScope: 'assigned_only',
     workflowSettings: {
@@ -360,7 +373,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     role: 'coordinator',
     modules: [
       'dashboard', 'profile', 'students', 'teachers', 'academics', 'attendance',
-      'exams', 'results', 'leave', 'payroll', 'notifications',
+      'exams', 'results', 'leave', 'payroll', 'library', 'notifications',
       'settings', 'online-classes', 'homework', 'certificates'
     ],
     actions: {
@@ -372,7 +385,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       'SCHEDULE_ONLINE_CLASS', 'START_ONLINE_CLASS', 'JOIN_ONLINE_CLASS',
       'ASSIGN_HOMEWORK', 'CREATE_HOMEWORK', 'EDIT_HOMEWORK', 'EVALUATE_HOMEWORK',
       'APPLY_LEAVE', 'APPROVE_LEAVE', 'REJECT_LEAVE', 'CANCEL_LEAVE',
-      'CREATE_NOTIFICATION'
+      'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'PIN_NOTICE', 'VIEW_NOTICE_ANALYTICS'
     ],
     viewScope: 'assigned_only',
     workflowSettings: {
@@ -391,11 +404,12 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     role: 'accountant',
     modules: [
       'dashboard', 'profile', 'attendance', 'leave', 'fees', 'budget',
-      'payroll', 'inventory', 'vendors', 'transport', 'hostel',
-      'reports', 'students', 'certificates', 'settings'
+      'payroll', 'inventory', 'vendors', 'library', 'transport', 'hostel',
+      'reports', 'students', 'certificates', 'notifications', 'settings'
     ],
     actions: {
       fees: ['create', 'read', 'update', 'manage'],
+      library: ['read', 'update'],
       budget: ['read'],
       payroll: ['create', 'read', 'update'],
       inventory: ['create', 'read', 'update'],
@@ -403,16 +417,17 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       students: ['read'],
       leave: ['create', 'read', 'cancel'],
       attendance: ['read'],
+      notifications: ['read', 'create'],
       profile: ['read', 'update'],
       settings: ['read'],
     },
     buttons: [
       'ADD_STUDENT', 'EXPORT_STUDENTS', 'EXPORT_TEACHERS',
-      'COLLECT_FEE', 'ADD_EXPENSE', 'EDIT_FEE_RECORD', 'EXPORT_FINANCE',
+      'COLLECT_FEE', 'ADD_EXPENSE', 'EDIT_FEE_RECORD', 'EXPORT_FINANCE', 'MANAGE_LIBRARY_FINES',
       'EXPORT_BUDGET',
       'ADD_INVENTORY_ITEM', 'ADJUST_STOCK', 'ADD_VENDOR', 'CREATE_PURCHASE_ORDER',
       'EXPORT_ATTENDANCE', 'ADD_ROUTE', 'ADD_HOSTEL_ROOM',
-      'APPLY_LEAVE', 'CANCEL_LEAVE', 'CREATE_NOTIFICATION'
+      'APPLY_LEAVE', 'CANCEL_LEAVE', 'CREATE_NOTIFICATION', 'EDIT_NOTICE', 'DELETE_NOTICE', 'SCHEDULE_NOTICE', 'VIEW_NOTICE_ANALYTICS'
     ],
     viewScope: 'school_wide',
     workflowSettings: {
@@ -431,22 +446,24 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     role: 'librarian',
     modules: [
       'dashboard', 'profile', 'attendance', 'leave', 'payroll',
-      'library', 'inventory', 'notifications', 'settings'
+      'library', 'inventory', 'reports', 'notifications', 'settings'
     ],
     actions: {
       library: ['create', 'read', 'update', 'manage'],
       inventory: ['create', 'read'],
+      reports: ['read'],
       leave: ['create', 'read', 'cancel'],
       attendance: ['read'],
       profile: ['read', 'update'],
       settings: ['read'],
     },
     buttons: [
-      'ADD_BOOK', 'ISSUE_BOOK', 'RETURN_BOOK',
+      'ADD_BOOK', 'EDIT_BOOK', 'DELETE_BOOK', 'ISSUE_BOOK', 'RETURN_BOOK',
+      'RENEW_BOOK', 'MANAGE_LIBRARY_FINES', 'UPDATE_LIBRARY_SETTINGS',
       'ADD_INVENTORY_ITEM',
       'APPLY_LEAVE', 'CANCEL_LEAVE'
     ],
-    viewScope: 'self_only',
+    viewScope: 'school_wide',
     workflowSettings: {
       canApplyLeaveSelf: true,
       canApplyLeaveOnBehalf: false,

@@ -76,12 +76,14 @@ export const NOTIFICATION_MODULES = [
   {
     key: 'notices',
     label: 'Notice Board',
-    type: 'general',
-    description: 'Campus-wide circulars and urgent announcements.',
-    active: false,
-    defaultRoute: '/notifications',
+    type: 'notice',
+    description: 'Role-targeted circulars, scheduled bulletins, and urgent announcements.',
+    active: true,
+    defaultRoute: '/notices',
     events: {
       PUBLISHED: 'notices.published',
+      SCHEDULED_PUBLISHED: 'notices.scheduled_published',
+      UPDATED: 'notices.updated',
     },
   },
   {
@@ -96,15 +98,27 @@ export const NOTIFICATION_MODULES = [
     },
   },
   {
+    key: 'library',
+    label: 'Central Library',
+    type: 'library',
+    description: 'Book issue confirmations, return receipts, and due date reminders.',
+    active: true,
+    defaultRoute: '/library',
+    events: {
+      BOOK_ISSUED: 'library.book_issued',
+      BOOK_RETURNED: 'library.book_returned',
+      BOOK_DUE: 'library.book_due',
+    },
+  },
+  {
     key: 'inventory',
-    label: 'Inventory & Library',
+    label: 'Inventory & Store',
     type: 'inventory',
-    description: 'Low-stock alerts and library book due reminders.',
+    description: 'Low-stock alerts and procurement updates.',
     active: false,
     defaultRoute: '/inventory',
     events: {
       LOW_STOCK: 'inventory.low_stock',
-      BOOK_DUE: 'library.book_due',
     },
   },
 ];

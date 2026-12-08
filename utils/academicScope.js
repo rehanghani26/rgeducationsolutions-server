@@ -20,7 +20,6 @@ export const academicCollections = {
   leaveRequests: 'optionalClass',
   leaves: 'optionalClass',
   issuedCertificates: 'optionalClass',
-  library: 'optionalClass',
   transportAssignments: 'optionalClass',
   hostelOccupancies: 'optionalClass',
   notices: 'optionalClass',

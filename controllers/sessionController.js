@@ -1,4 +1,4 @@
-﻿import mongoose from 'mongoose';
+import mongoose from 'mongoose';
 import { checkFallback } from '../config/db.js';
 import { FallbackDb } from '../services/dbFallback.js';
 import {
@@ -105,7 +105,7 @@ export const deleteAcademicSession = handle(async (req, res) => {
     if (checkFallback()) {
       const collections = [
         ...Object.keys(academicCollections), 'students', 'studentSessionHistories',
-        'budgetAllocations', 'inventoryPurchases', 'payrollDisbursements',
+        'budgetAllocations', 'inventoryPurchases', 'payrollDisbursements', 'library',
       ];
       if (collections.some((collection) => FallbackDb.find(collection).some((row) =>
         String(row.schoolId || 'IQRA_P01001') === schoolId && String(row.sessionId) === id))) {

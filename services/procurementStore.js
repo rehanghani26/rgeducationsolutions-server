@@ -10,6 +10,7 @@ import ClassTimetable from '../models/ClassTimetable.js';
 import Curriculum from '../models/Curriculum.js';
 import Fee from '../models/Fee.js';
 import Library from '../models/Library.js';
+import LibraryEvent from '../models/LibraryEvent.js';
 import MasterPeriod from '../models/MasterPeriod.js';
 import Parent from '../models/Parent.js';
 import Result from '../models/Result.js';
@@ -48,6 +49,7 @@ const models = {
   curriculums: Curriculum,
   fees: Fee,
   library: Library,
+  libraryEvents: LibraryEvent,
   masterPeriods: MasterPeriod,
   parents: Parent,
   results: Result,
@@ -69,7 +71,14 @@ const models = {
 };
 
 const LEGACY_SCHOOL = 'IQRA_P01001';
-const referencedCollections = { itemId: 'inventory', vendorId: 'vendors', sessionId: 'academicSessions' };
+const referencedCollections = {
+  itemId: 'inventory',
+  vendorId: 'vendors',
+  sessionId: 'academicSessions',
+  bookId: 'books',
+  studentId: 'students',
+  staffId: 'users',
+};
 
 export const getSchool = (req) =>
   String(req.schoolId || req.user?.schoolId || LEGACY_SCHOOL).toUpperCase();
@@ -217,6 +226,14 @@ function operations(req, fallback, session = null) {
       if (!fallback) {
         await Setting.updateOne({ schoolId: school }, {
           $inc: { transportVersion: 1 },
+          $setOnInsert: { schoolId: school },
+        }, { session, upsert: true, timestamps: false });
+      }
+    },
+    async lockLibrary() {
+      if (!fallback) {
+        await Setting.updateOne({ schoolId: school }, {
+          $inc: { libraryVersion: 1 },
           $setOnInsert: { schoolId: school },
         }, { session, upsert: true, timestamps: false });
       }

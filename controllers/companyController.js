@@ -1,4 +1,5 @@
 import { schoolAddress } from '../services/schoolSettingsService.js';
+import { invalidateSchoolsCache } from '../middleware/tenant.js';
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../config/s3.js";
 
 // 4. Models
+import School from "../models/School.js";
 import Setting from "../models/Setting.js";
 
 // 6. Services
@@ -58,11 +60,16 @@ const saveCompanyLogo = async (req, logoValue) => {
   }
 
   const schoolId = req.user?.schoolId || req.schoolId;
-  return Setting.findOneAndUpdate(
+  const saved = await Setting.findOneAndUpdate(
     { schoolId },
     { $set: updateData },
     { new: true, upsert: true }
   );
+  if (schoolId) {
+    await School.updateOne({ schoolId }, { $set: { schoolLogo: logoValue || "" } });
+    invalidateSchoolsCache();
+  }
+  return saved;
 };
 
 const getCompanySettings = async (req) => {
@@ -139,12 +146,13 @@ export const uploadCompanyLogo = async (req, res) => {
       contentType: req.file.mimetype,
     });
 
-    await saveCompanyLogo(s3Key);
+    await saveCompanyLogo(req, s3Key);
 
     const presignedUrl = await getPresignedUrl(s3Key, 3600);
 
     return sendCreated(res, "Company logo uploaded successfully", null, {
       companyLogo: presignedUrl,
+      publicId: s3Key,
     });
   } catch (err) {
     console.error("Company logo upload failed:", err.message);

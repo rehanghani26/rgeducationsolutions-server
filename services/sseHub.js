@@ -93,7 +93,7 @@ export function emitSseNotification(
       if (client.schoolId !== cleanSchool) continue;
       const clientIds = client.userIds?.length ? client.userIds : [client.userId];
       const matchesUser = clientIds.some((cid) => targetIds.has(cid));
-      const matchesRole = targetRoles.has(client.role);
+      const matchesRole = targetRoles.has('all') || targetRoles.has(client.role);
       if (broadcast || matchesUser || matchesRole) {
         writeSseEvent(client.res, eventName, payload);
       }

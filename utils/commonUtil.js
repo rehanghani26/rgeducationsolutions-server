@@ -18,6 +18,44 @@ import mongoose from 'mongoose';
 export const normalizeEmail = (email = '') => String(email || '').trim().toLowerCase();
 
 /**
+ * Returns a real parent email address, omitting internal placeholder addresses.
+ *
+ * @param {string} [email=''] - Raw email address.
+ * @returns {string} Normalized email or empty string.
+ */
+export const realParentEmail = (email = '') => {
+  const normalized = normalizeEmail(email);
+  return normalized && !normalized.endsWith('@parent.school.local') ? normalized : '';
+};
+
+/**
+ * Formats a value as a CSV cell, prefixing formula-like characters for spreadsheet safety.
+ *
+ * @param {unknown} value - Cell value.
+ * @returns {string} Escaped CSV cell.
+ */
+export const spreadsheetCell = (value) => {
+  const text = String(value ?? '');
+  const safe = /^[\s\u0000-\u001f]*[=+\-@]/u.test(text) || /^[\t\r\n]/.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
+};
+
+/**
+ * Serializes column definitions and row objects into a UTF-8 BOM CSV string.
+ *
+ * @param {Array<[string, Function]>} columns - Column pairs of header label and value reader.
+ * @param {Array<Object>} records - Row records to export.
+ * @returns {string} Formatted CSV string with UTF-8 BOM.
+ */
+export const recordsToCsv = (columns, records) => {
+  const header = columns.map(([label]) => spreadsheetCell(label)).join(',');
+  const rows = records.map((record) => columns
+    .map(([, readValue]) => spreadsheetCell(readValue(record)))
+    .join(','));
+  return `\uFEFF${[header, ...rows].join('\r\n')}`;
+};
+
+/**
  * Validates whether a string matches a standard email format.
  *
  * @param {string} email - Email to check.

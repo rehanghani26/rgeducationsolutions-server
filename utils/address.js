@@ -24,6 +24,15 @@ export function formatPostalAddress(address) {
   return [street, ...tail].filter(Boolean).join(', ');
 }
 
+export const exportAddressColumns = [
+  ['Address', (record) => record?.address || formatPostalAddress({ ...(record?.addressDetails || {}), country: '' })],
+  ['Address Line 1', (record) => record?.addressDetails?.addressLine1 || ''],
+  ['Address Line 2', (record) => record?.addressDetails?.addressLine2 || ''],
+  ['City', (record) => record?.addressDetails?.city || ''],
+  ['State', (record) => record?.addressDetails?.state || ''],
+  ['Postal Code', (record) => record?.addressDetails?.postalCode || ''],
+];
+
 export function normalizeAddress(input, { required = false, name = 'Address', max = addressLimit } = {}) {
   const source = typeof input === 'string' ? { label: input } : input ?? {};
   if (typeof source !== 'object' || Array.isArray(source)) throw invalidAddress('Enter a valid ' + name.toLowerCase() + '.');

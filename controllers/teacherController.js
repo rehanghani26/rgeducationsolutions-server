@@ -16,9 +16,12 @@ import { readTeacherPeriods, summarizeTeacherPeriods } from "../services/teacher
 // 7. Utilities
 import { getRecordActivity, logActivity } from "../utils/activityLogger.js";
 import { getAcademicScope } from "../utils/academicScope.js";
+import { exportAddressColumns } from "../utils/address.js";
 import {
+  dateOnly,
   generateSecurePassword,
   isValidObjectId,
+  recordsToCsv,
 } from "../utils/commonUtil.js";
 import { recordId, sendProcurementError } from "../utils/procurementValues.js";
 import {
@@ -396,34 +399,32 @@ export const exportTeachers = async (req, res) => {
   try {
     const records = checkFallback()
       ? await readProcurement(req).find("teachers")
-      : await Teacher.find({ schoolId: getSchool(req) }).select("name firstName lastName employeeId user designation department status createdAt");
-    const teachers = await teacherDirectoryProfiles(req, records);
+      : await Teacher.find({ schoolId: getSchool(req) })
+          .select("name firstName lastName employeeId email phone user designation department employmentType joiningDate address addressDetails status createdAt")
+          .lean();
+    const schedules = await readTeacherPeriods(req, records);
+    const teachers = records.map((teacher) => ({
+      ...(teacher.toObject ? teacher.toObject() : teacher),
+      ...summarizeTeacherPeriods(schedules.get(String(recordId(teacher)))),
+    }));
 
-    const headers = [
-      "Name",
-      "Employee ID",
-      "Designation",
-      "Department",
-      "Classes",
-      "Status",
-      "Created",
+    const teacherExportColumns = [
+      ["Name", (t) => t.name],
+      ["Employee ID", (t) => t.employeeId],
+      ["Email", (t) => t.email],
+      ["Phone", (t) => t.phone],
+      ["Designation", (t) => t.designation],
+      ["Department", (t) => t.department],
+      ["Employment Type", (t) => t.employmentType],
+      ["Joining Date", (t) => dateOnly(t.joiningDate)],
+      ["Classes", (t) => (t.classesAssigned || []).join("; ")],
+      ...exportAddressColumns,
+      ["Status", (t) => t.status],
+      ["Created", (t) => t.createdAt],
     ];
-    const rows = teachers.map((t) =>
-      [
-        t.name,
-        t.employeeId,
-        t.designation,
-        t.department,
-        (t.classesAssigned || []).join("; "),
-        t.status,
-        t.createdAt,
-      ]
-        .map((v) => `"${String(v || "").replace(/"/g, '""')}"`)
-        .join(",")
-    );
 
-    const csv = [headers.join(","), ...rows].join("\n");
-    res.setHeader("Content-Type", "text/csv");
+    const csv = recordsToCsv(teacherExportColumns, teachers);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", "attachment; filename=teachers.csv");
     return res.send(csv);
   } catch (error) {

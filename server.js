@@ -19,6 +19,7 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { tenantMiddleware } from "./middleware/tenant.js";
 import tenantContext from "./utils/tenantContext.js";
 import { startAcademicRolloverJob } from "./services/sessionRolloverService.js";
+import { startNoticeSchedulerJob } from "./services/noticeSchedulerService.js";
 
 // 8. Other internal modules (Routes)
 import adminRoutes from "./routes/adminRoutes.js";
@@ -38,6 +39,7 @@ import homeworkRoutes from "./routes/homeworkRoutes.js";
 import inventoryRoutes from "./routes/inventoryRoutes.js";
 import leaveRoutes from "./routes/leaveRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import noticeRoutes from "./routes/noticeRoutes.js";
 import onlineClassRoutes from "./routes/onlineClassRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
 import periodRoutes from "./routes/periodRoutes.js";
@@ -103,6 +105,7 @@ app.use(
 // Connect database
 connectDB();
 startAcademicRolloverJob();
+startNoticeSchedulerJob();
 
 // Automatic cleanup of corrupted student records from failed raw binary xlsx imports
 setTimeout(async () => {
@@ -204,11 +207,8 @@ app.use("/api/v1/classes", classRoutes); // ClassRoom module
 app.use(["/api/v1/leaves", "/api/leaves"], leaveRoutes); // Universal Leave Management module
 app.use(["/api/v1/notifications", "/api/notifications"], notificationRoutes); // Modular Notification Hub
 
-// Forward notices endpoints to ERP notice board routes
-app.use(["/api/v1/notices", "/api/notices"], (req, res, next) => {
-  req.url = `/notices${req.url === "/" ? "" : req.url}`;
-  return erpRoutes(req, res, next);
-});
+// Notice Board routes
+app.use(["/api/v1/notices", "/api/notices"], noticeRoutes);
 
 app.use("/api/v1/budget", budgetRoutes);
 app.use("/api/budget", budgetRoutes);

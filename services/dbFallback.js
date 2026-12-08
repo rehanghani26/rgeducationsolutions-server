@@ -35,7 +35,9 @@ const initialDb = {
   notifications: [],
   notificationEndpoints: [],
   notificationPreferences: [],
+  books: [],
   library: [],
+  libraryEvents: [],
   otps: [],
   results: [],
   passwordRequests: [],
@@ -87,7 +89,9 @@ const loadData = () => {
       if (!db.notifications) db.notifications = [];
       if (!db.notificationEndpoints) db.notificationEndpoints = [];
       if (!db.notificationPreferences) db.notificationPreferences = [];
+      if (!db.books) db.books = [];
       if (!db.library) db.library = [];
+      if (!db.libraryEvents) db.libraryEvents = [];
       if (!db.otps) db.otps = [];
       if (!db.results) db.results = [];
       if (!db.passwordRequests) db.passwordRequests = [];
@@ -195,9 +199,12 @@ export const FallbackDb = {
   create: (collection, data) => {
     data = scopedAcademicData(collection, data, true);
     if (!db[collection]) db[collection] = [];
+    const generatedId = Math.random().toString(36).substring(2, 9);
+    const id = data.id || data._id || generatedId;
+    const _id = data._id || data.id || generatedId;
     const newRecord = {
-      id: data.id || Math.random().toString(36).substring(2, 9),
-      _id: data._id || Math.random().toString(36).substring(2, 9),
+      id,
+      _id,
       createdAt: new Date().toISOString(),
       ...data,
     };

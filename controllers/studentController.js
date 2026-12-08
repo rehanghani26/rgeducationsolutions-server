@@ -37,7 +37,7 @@ import { sendStudentOtpEmail } from '../services/emailService.js';
 
 // 7. Utilities
 import { logActivity, getRecordActivity } from '../utils/activityLogger.js';
-import { normalizeEmail, formatFullName, generateSecurePassword } from '../utils/commonUtil.js';
+import { normalizeEmail, formatFullName, generateSecurePassword, isValidEmail, realParentEmail } from '../utils/commonUtil.js';
 import { currentAcademicYear, isLegacyStudent, isStudentLegacyValue, studentRosterCsv, studentRosterFields } from '../utils/studentUtil.js';
 import { parsePagination, paginateResult, paginateArray } from '../utils/paginateQuery.js';
 import {
@@ -288,7 +288,7 @@ const buildStudentPayload = async (data, req) => {
     ...postedAddress(data),
     parentName: data.parentName || `Guardian of ${name}`,
     parentContact: data.parentContact || data.contactNumber || '',
-    parentEmail: data.parentEmail || '',
+    parentEmail: normalizeEmail(data.parentEmail),
     aadhaarNumber: data.aadhaarNumber ? String(data.aadhaarNumber).trim() : '',
     photo: data.photo || data.imagesRef?.img || data.studentImg || '',
     aadhaarDocument:
@@ -356,58 +356,142 @@ const buildStudentPayload = async (data, req) => {
  * @returns {Promise<Object>} Linked parent ID and account metadata.
  */
 const createOrLinkParent = async (payload, studentId, studentPassword) => {
-  const parentEmail = normalizeEmail(
-    payload.parentEmail || `${payload.parentContact}@parent.school.local`
-  );
-  let parentAccount = null;
+  const explicitEmail = normalizeEmail(payload.parentEmail);
+  const cleanPhone = String(payload.parentContact || '').trim();
+  const cleanName = String(payload.parentName || '').trim() || `Guardian of ${payload.name || 'Student'}`;
+  const fallbackEmail = cleanPhone ? normalizeEmail(`${cleanPhone}@parent.school.local`) : '';
+  const parentEmail = explicitEmail || fallbackEmail;
+
+  if (!cleanPhone && !explicitEmail) {
+    return { parentId: null, parentAccount: null };
+  }
 
   if (checkFallback()) {
     const schoolId = getSchool({ schoolId: tenantContext.getSchoolId() });
     const parents = FallbackDb.find('parents').filter((record) => getSchool(record) === schoolId);
-    let parent = parents.find((record) => record.phone === payload.parentContact) ||
-      (payload.parentEmail ? parents.find((record) => record.email === parentEmail) : null);
+    let parent =
+      (cleanPhone ? parents.find((record) => record.phone === cleanPhone) : null) ||
+      (explicitEmail ? parents.find((record) => record.email === explicitEmail) : null);
 
     if (!parent) {
       parent = FallbackDb.create('parents', {
         schoolId,
-        name: payload.parentName,
-        phone: payload.parentContact,
+        name: cleanName,
+        phone: cleanPhone,
         email: parentEmail,
         children: [studentId],
         status: 'active',
       });
     } else {
-      const children = [...new Set([...(parent.children || []), studentId])];
-      FallbackDb.update('parents', parent.id, { children });
+      const children = [...new Set([...(parent.children || []).map(String), String(studentId)])];
+      const patch = { children };
+      if (explicitEmail && explicitEmail !== parent.email) patch.email = explicitEmail;
+      if (cleanName && !parent.name) patch.name = cleanName;
+      if (cleanPhone && !parent.phone) patch.phone = cleanPhone;
+      parent = FallbackDb.update('parents', parent.id || parent._id, patch) || parent;
     }
-    FallbackDb.update('students', studentId, { parentId: parent.id });
-    return { parentId: parent.id, parentAccount: null };
+    const parentRefId = parent.id || parent._id;
+    FallbackDb.update('students', studentId, { parentId: parentRefId });
+    return { parentId: parentRefId, parentAccount: null };
   }
 
-  let parent = await Parent.findOne({
-    $or: [
-      { phone: payload.parentContact },
-      ...(payload.parentEmail ? [{ email: parentEmail }] : []),
-    ],
-  });
+  const orClauses = [];
+  if (cleanPhone) orClauses.push({ phone: cleanPhone });
+  if (explicitEmail) orClauses.push({ email: explicitEmail });
+  let parent = await Parent.findOne({ $or: orClauses });
 
   if (!parent) {
+    if (!cleanPhone) {
+      return { parentId: null, parentAccount: null };
+    }
     parent = await Parent.create({
-      name: payload.parentName,
-      phone: payload.parentContact,
+      name: cleanName,
+      phone: cleanPhone,
       email: parentEmail,
       children: [studentId],
       status: 'active',
     });
   } else {
-    if (!parent.children.includes(studentId)) {
+    let changed = false;
+    const sid = String(studentId);
+    if (!parent.children.some((child) => String(child) === sid)) {
       parent.children.push(studentId);
-      await parent.save();
+      changed = true;
     }
+    if (explicitEmail && explicitEmail !== parent.email) {
+      parent.email = explicitEmail;
+      changed = true;
+    }
+    if (cleanName && !parent.name) {
+      parent.name = cleanName;
+      changed = true;
+    }
+    if (cleanPhone && !parent.phone) {
+      parent.phone = cleanPhone;
+      changed = true;
+    }
+    if (changed) await parent.save();
   }
 
   await Student.findByIdAndUpdate(studentId, { parentId: parent._id });
   return { parentId: parent._id, parentAccount: null };
+};
+
+const syncStudentParentOnUpdate = async (studentRecord, updateData) => {
+  const parentTouched = ['parentEmail', 'parentContact', 'parentName'].some((field) =>
+    Object.hasOwn(updateData, field)
+  );
+  if (!studentRecord || !parentTouched) return studentRecord;
+
+  const studentId = studentRecord._id || studentRecord.id;
+  const existingParentId = studentRecord.parentId?._id || studentRecord.parentId?.id || studentRecord.parentId;
+  const patch = {};
+  if (Object.hasOwn(updateData, 'parentName') && studentRecord.parentName) {
+    patch.name = studentRecord.parentName;
+  }
+  if (Object.hasOwn(updateData, 'parentContact') && studentRecord.parentContact) {
+    patch.phone = studentRecord.parentContact;
+  }
+  if (Object.hasOwn(updateData, 'parentEmail')) {
+    patch.email = studentRecord.parentEmail || '';
+  }
+
+  if (checkFallback() || !mongoose.Types.ObjectId.isValid(String(studentId))) {
+    if (existingParentId && FallbackDb.findById('parents', existingParentId)) {
+      const updatedParent = Object.keys(patch).length
+        ? FallbackDb.update('parents', existingParentId, patch)
+        : FallbackDb.findById('parents', existingParentId);
+      return updatedParent ? { ...studentRecord, parentId: updatedParent } : studentRecord;
+    }
+    if (studentRecord.parentContact || studentRecord.parentEmail) {
+      const { parentId } = await createOrLinkParent(studentRecord, studentId);
+      if (parentId) {
+        return { ...studentRecord, parentId: FallbackDb.findById('parents', parentId) || parentId };
+      }
+    }
+    return studentRecord;
+  }
+
+  if (existingParentId && mongoose.Types.ObjectId.isValid(String(existingParentId))) {
+    const parent = await Parent.findById(existingParentId);
+    if (parent) {
+      Object.assign(parent, patch);
+      if (Object.keys(patch).length) await parent.save();
+      const plain = studentRecord.toObject ? studentRecord.toObject() : { ...studentRecord };
+      plain.parentId = parent.toObject ? parent.toObject() : parent;
+      return plain;
+    }
+  }
+
+  if (studentRecord.parentContact || studentRecord.parentEmail) {
+    const { parentId } = await createOrLinkParent(studentRecord, studentId);
+    if (parentId) {
+      const plain = studentRecord.toObject ? studentRecord.toObject() : { ...studentRecord };
+      plain.parentId = await Parent.findById(parentId).lean();
+      return plain;
+    }
+  }
+  return studentRecord;
 };
 
 /**
@@ -437,9 +521,16 @@ const enrichStudent = (stud) => {
   const classId = s.classId || (matchedClass ? matchedClass.id : null);
   const sectionId = s.sectionId || (matchedSection ? matchedSection.id : null);
 
+  const resolvedParent = s.parentId
+    ? typeof s.parentId === 'object'
+      ? s.parentId
+      : FallbackDb.findById('parents', s.parentId)
+    : null;
+
   return {
     ...s,
     isLegacyStudent: isLegacyStudent(s.isLegacyStudent),
+    parentEmail: realParentEmail(s.parentEmail) || realParentEmail(resolvedParent?.email),
     class: className,
     section: sectionName,
     className,
@@ -455,11 +546,7 @@ const enrichStudent = (stud) => {
       role: 'student',
       isActive: s.status !== 'inactive',
     },
-    parentDetails: s.parentId
-      ? typeof s.parentId === 'object'
-        ? s.parentId
-        : FallbackDb.findById('parents', s.parentId)
-      : null,
+    parentDetails: resolvedParent,
   };
 };
 
@@ -993,6 +1080,9 @@ export const createStudent = async (req, res) => {
     if (!payload.contactNumber) payload.contactNumber = '';
     if (!payload.parentName) payload.parentName = `Guardian of ${payload.name}`;
     if (!payload.parentContact) payload.parentContact = payload.contactNumber;
+    if (payload.parentEmail && !isValidEmail(payload.parentEmail)) {
+      return sendBadRequest(res, 'Enter a valid parent email address');
+    }
 
     if (!payload.aadhaarNumber || !payload.aadhaarNumber.trim()) {
       return sendBadRequest(res, 'Aadhaar number is mandatory for student registration');
@@ -1042,19 +1132,18 @@ export const createStudent = async (req, res) => {
         FallbackDb.delete('users', existingUser.id || existingUser._id);
       }
 
-      const parentEmail = normalizeEmail(
-        payload.parentEmail || `${payload.parentContact}@parent.school.local`
-      );
+      const parentEmail = payload.parentEmail ||
+        (payload.parentContact ? normalizeEmail(`${payload.parentContact}@parent.school.local`) : '');
       let parent =
-        FallbackDb.findOne('parents', { phone: payload.parentContact }) ||
-        (payload.parentEmail ? FallbackDb.findOne('parents', { email: parentEmail }) : null);
+        (payload.parentContact ? FallbackDb.findOne('parents', { phone: payload.parentContact }) : null) ||
+        (payload.parentEmail ? FallbackDb.findOne('parents', { email: payload.parentEmail }) : null);
 
-      if (!parent) {
+      if (!parent && (parentEmail || payload.parentContact)) {
         const existingParentUser =
-          FallbackDb.findOne('users', { email: parentEmail }) ||
-          FallbackDb.findOne('users', {
+          (parentEmail ? FallbackDb.findOne('users', { email: parentEmail }) : null) ||
+          (payload.parentContact ? FallbackDb.findOne('users', {
             username: `par_${payload.parentContact}`,
-          });
+          }) : null);
         if (existingParentUser) {
           return res.status(409).json({
             success: false,
@@ -1070,7 +1159,8 @@ export const createStudent = async (req, res) => {
         role: 'student',
       });
 
-      await createOrLinkParent(payload, studentRecord.id, password);
+      const { parentId } = await createOrLinkParent(payload, studentRecord.id, password);
+      if (parentId) studentRecord.parentId = parentId;
 
       await logActivity({
         userId: req.user?._id || req.user?.id,
@@ -1170,6 +1260,19 @@ export const updateStudent = async (req, res) => {
     delete updateData.password;
     delete updateData.confirmPassword;
     if (updateData.email) updateData.email = normalizeEmail(updateData.email);
+    if (Object.hasOwn(updateData, 'parentEmail')) {
+      const cleanParentEmail = normalizeEmail(updateData.parentEmail);
+      if (cleanParentEmail && !isValidEmail(cleanParentEmail)) {
+        return sendBadRequest(res, 'Enter a valid parent email address');
+      }
+      updateData.parentEmail = cleanParentEmail;
+    }
+    if (Object.hasOwn(updateData, 'parentName')) {
+      updateData.parentName = String(updateData.parentName || '').trim();
+    }
+    if (Object.hasOwn(updateData, 'parentContact')) {
+      updateData.parentContact = String(updateData.parentContact || '').trim();
+    }
     if (updateData.admissionNumber) {
       updateData.admissionNumber = normalizeAdmissionNumber(updateData.admissionNumber);
     }
@@ -1261,6 +1364,8 @@ export const updateStudent = async (req, res) => {
     if (!updatedRecord) {
       return sendNotFound(res, 'Student not found');
     }
+
+    updatedRecord = await syncStudentParentOnUpdate(updatedRecord, updateData);
 
     await logActivity({
       userId: req.user?._id || req.user?.id,
@@ -1514,9 +1619,33 @@ export const bulkPromoteStudents = async (req, res) => {
  */
 export const exportStudents = async (req, res) => {
   try {
-    const students = (await scopedStudentRoster(req)) || (checkFallback()
+    const rawStudents = (await scopedStudentRoster(req)) || (checkFallback()
       ? FallbackDb.find('students')
-      : await Student.find().select(studentRosterFields).lean());
+      : await Student.find().select(studentRosterFields).populate('parentId', 'email').lean());
+    let students = rawStudents;
+    if (checkFallback()) {
+      students = rawStudents.map((s) => ({
+        ...s,
+        parentId: s.parentId && typeof s.parentId !== 'object'
+          ? FallbackDb.findById('parents', s.parentId)
+          : s.parentId,
+      }));
+    } else {
+      const missingParentIds = [...new Set(
+        rawStudents
+          .filter((s) => !s.parentEmail && s.parentId && typeof s.parentId !== 'object' && mongoose.Types.ObjectId.isValid(String(s.parentId)))
+          .map((s) => String(s.parentId))
+      )];
+      if (missingParentIds.length) {
+        const parents = await Parent.find({ _id: { $in: missingParentIds } }).select('email').lean();
+        const byParentId = new Map(parents.map((p) => [String(p._id), p]));
+        students = rawStudents.map((s) => (
+          s.parentEmail || !s.parentId || typeof s.parentId === 'object'
+            ? s
+            : { ...s, parentId: byParentId.get(String(s.parentId)) || s.parentId }
+        ));
+      }
+    }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename=students.csv');
     return res.send(studentRosterCsv(students));
@@ -1635,6 +1764,9 @@ export const bulkImportStudents = async (req, res) => {
           academicYear: activeSession?.sessionName || raw.academicYear,
           sessionId: activeSessionId || raw.sessionId,
         }, req);
+        if (payload.parentEmail && !isValidEmail(payload.parentEmail)) {
+          throw new Error('parentEmail must be a valid email address.');
+        }
         const conflictingEmail = useFallback
           ? await store.one('students', { email: payload.email }) ||
             FallbackDb.find('users').some((record) => getSchool(record) === school && record.email === payload.email)
@@ -1646,7 +1778,7 @@ export const bulkImportStudents = async (req, res) => {
           ? raw.password
           : generateSecurePassword('Std@');
         const studentRecord = await createEnrolledStudent(req, { ...payload, password, tempPassword: password, role: 'student' });
-        if (payload.parentContact) {
+        if (payload.parentContact || payload.parentEmail) {
           try { await createOrLinkParent(payload, studentRecord._id || studentRecord.id, password); }
           catch (error) { console.warn('Could not link parent account:', error.message); }
         }

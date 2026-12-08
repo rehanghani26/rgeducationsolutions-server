@@ -28,5 +28,7 @@
   "notificationPreferences": [],
   "budgetAllocations": [],
   "payrollRecords": [],
-  "payrollDisbursements": []
+  "payrollDisbursements": [],
+  "books": [],
+  "libraryEvents": []
 }

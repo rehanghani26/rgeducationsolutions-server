@@ -49,6 +49,8 @@ const NotificationSchema = new mongoose.Schema(
         'inventory',
         'finance',
         'hr',
+        'notice',
+        'library',
         'general',
         'system',
       ],

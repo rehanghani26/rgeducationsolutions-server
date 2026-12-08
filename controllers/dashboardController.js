@@ -115,7 +115,12 @@ export const getStats = async (req, res) => {
         );
         const libraryIssues = FallbackDb.find("library") || [];
         const booksIssued = libraryIssues.filter(
-          (l) => l.studentId === student.id && !l.returnDate
+          (l) =>
+            (String(l.studentId) === String(student._id || student.id) ||
+              String(l.studentId) === String(student.id)) &&
+            !l.returnDate &&
+            l.status !== "returned" &&
+            l.status !== "lost"
         ).length;
 
         stats = {
@@ -289,6 +294,7 @@ export const getStats = async (req, res) => {
           booksIssued = await Library.countDocuments({
             studentId: student._id,
             returnDate: null,
+            status: { $nin: ['returned', 'lost'] },
           });
         } catch (e) {
           console.warn("Library count documents failed", e);

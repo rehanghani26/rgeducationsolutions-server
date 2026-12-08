@@ -17,6 +17,7 @@ import User from '../models/User.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { checkLibraryClearanceForStudent } from '../services/libraryService.js';
 
 // 7. Utilities
 import {
@@ -242,6 +243,20 @@ export const issueCertificate = async (req, res) => {
       return sendBadRequest(res, 'recipientType, recipientId, certificateType, and templateId are required');
     }
 
+    if (certificateType.toUpperCase() === 'TC' && recipientType === 'student') {
+      const clearance = await checkLibraryClearanceForStudent(req, recipientId);
+      if (!clearance.cleared) {
+        const parts = [];
+        if (clearance.activeCount > 0) parts.push(`${clearance.activeCount} unreturned book(s)`);
+        if (clearance.unpaidFines > 0) parts.push(`unpaid library fine of ₹${clearance.unpaidFines}`);
+        return sendError(
+          res,
+          `Cannot issue Transfer Certificate until library clearance is complete (${parts.join(' and ')}).`,
+          409
+        );
+      }
+    }
+
     const recipient = await resolveRecipient(recipientType, recipientId);
     const certificateNumber = await generateCertificateNumber();
     const verificationToken = generateVerificationToken();
@@ -336,6 +351,14 @@ export const bulkIssueCertificates = async (req, res) => {
 
     for (const { recipientType, recipientId, purposeNote } of recipients) {
       try {
+        if (certificateType.toUpperCase() === 'TC' && recipientType === 'student') {
+          const clearance = await checkLibraryClearanceForStudent(req, recipientId);
+          if (!clearance.cleared) {
+            throw new Error(
+              `Pending library clearance (${clearance.activeCount} active loan(s), ₹${clearance.unpaidFines} fine)`
+            );
+          }
+        }
         const recipient = await resolveRecipient(recipientType, recipientId);
         const certificateNumber = await generateCertificateNumber();
         const verificationToken = generateVerificationToken();

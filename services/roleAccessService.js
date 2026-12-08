@@ -35,7 +35,16 @@ export function actionAppliesToRole(role, id) {
   if (id === 'RESET_SETUP' || id === 'VIEW_TEACHER_CREDENTIALS') return false;
   if (portalRoles.includes(role)) {
     if (action.module === 'profile') return true;
-    if (action.module === 'notifications') return !['CREATE_NOTIFICATION', 'DELETE_NOTICE', 'SEND_TEST_NOTIFICATION'].includes(id);
+    if (action.module === 'notifications') return ![
+      'CREATE_NOTIFICATION',
+      'EDIT_NOTICE',
+      'DELETE_NOTICE',
+      'SCHEDULE_NOTICE',
+      'PIN_NOTICE',
+      'VIEW_NOTICE_ANALYTICS',
+      'MANAGE_ALL_NOTICES',
+      'SEND_TEST_NOTIFICATION',
+    ].includes(id);
     return (DEFAULT_ROLE_PERMISSIONS[role]?.buttons || []).includes(id) ||
       action.routes.some((roles) => roles.includes(role));
   }
@@ -59,7 +68,7 @@ function factoryModules(role) {
   if (['school-admin', 'principal'].includes(role)) extra.push('portal');
   // Personal record access still depends on enrollment, ownership, and assignment checks.
   if (['teacher', 'student', 'parent', 'school-admin', 'principal', 'director', 'head-teacher', 'hod', 'coordinator', 'librarian'].includes(role)) extra.push('syllabus');
-  if (role === 'student') extra.push('transport', 'hostel');
+  if (role === 'student') extra.push('transport', 'hostel', 'library');
   if (['school-admin', 'principal', 'director', 'accountant'].includes(role)) extra.push('teachers', 'academics');
   if (role === 'teacher') extra.push('hostel');
   if (['head-teacher', 'hod', 'coordinator', 'librarian', 'peon'].includes(role)) extra.push('hostel');

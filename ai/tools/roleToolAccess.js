@@ -71,7 +71,14 @@ for (const [module, actions] of Object.entries(actionTools)) {
 }
 
 // Personal tools must resolve the signed-in student themselves before reading records.
-const personalTools = new Set(['getMyAcademicPlan', 'getMyAttendanceSummary', 'getRoleAccess', 'validateQueryRelevance']);
+const personalTools = new Set([
+  'getMyAcademicPlan',
+  'getMyAttendanceSummary',
+  'getStudentLibrary',
+  'getLibraryBooks',
+  'getRoleAccess',
+  'validateQueryRelevance',
+]);
 
 export function permitsTool(name, user, policy) {
   const permission = permissions.get(name);

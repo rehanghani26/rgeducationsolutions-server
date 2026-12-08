@@ -3,6 +3,7 @@ import { postedAddress } from '../../utils/address.js';
 import { createEnrolledStudent, scopedStudentRoster, updateEnrolledStudent } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
 import { studentHostel } from '../../services/hostelService.js';
+import { getStudentLibrarySummary } from '../../services/libraryService.js';
 import { managesTransport, studentTransport } from '../../services/transportService.js';
 import { normalizeRole } from '../../middleware/rbac.js';
 import tenantContext from '../../utils/tenantContext.js';
@@ -1748,43 +1749,22 @@ export const studentToolExecutors = {
   },
 
   /**
-   * Student Library Books Borrowed & Due Dates
+   * Student Library Books Borrowed & Due Dates (Live Database Query)
    */
   async getStudentLibrary(args, context) {
-    const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
-    if (!student) return { success: false, error: 'Student not found.' };
-
-    const books = [
-      {
-        accessionNo: 'BK-1088',
-        title: 'Concepts of Physics (Vol 1)',
-        author: 'H.C. Verma',
-        issueDate: '2026-05-10',
-        dueDate: '2026-05-24',
-        status: 'Active / Borrowed',
-        overdueFine: 0,
-      },
-      {
-        accessionNo: 'BK-2415',
-        title: 'To Kill a Mockingbird',
-        author: 'Harper Lee',
-        issueDate: '2026-05-12',
-        dueDate: '2026-05-26',
-        status: 'Active / Borrowed',
-        overdueFine: 0,
-      },
-    ];
-
+    const callerRole = normalizeRole(context?.user?.role);
+    const identifier = callerRole === 'student' ? 'me' : (args.studentId || args.studentName);
+    if (!identifier) {
+      return { success: false, error: 'Provide a student name, admission number, or ID.' };
+    }
+    const result = await getStudentLibrarySummary(
+      { schoolId: context?.schoolId, user: context?.user || { schoolId: context?.schoolId } },
+      identifier
+    );
     return {
       success: true,
-      student: formatStudentDetail(student),
-      library: {
-        cardNumber: `LIB-${student.admissionNumber || '2026-001'}`,
-        borrowLimit: 4,
-        currentlyBorrowed: books.length,
-        totalFines: 0,
-        books,
-      },
+      student: result.student,
+      library: result.library,
     };
   },
 
