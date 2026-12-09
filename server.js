@@ -1,4 +1,5 @@
 // 1. Node.js built-in modules
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -215,9 +216,31 @@ app.use("/api/budget", budgetRoutes);
 app.use("/api/v1/payroll", payrollRoutes);
 app.use("/api/payroll", payrollRoutes);
 
+/**
+ * Reads deployment metadata written during blue-green releases, if present.
+ *
+ * @returns {{ commit?: string, shortCommit?: string, slot?: string, port?: number, deployedAt?: string }|null}
+ */
+function readDeployMetadata() {
+  try {
+    const metaPath = path.join(__dirname, ".deploy-meta.json");
+    if (!fs.existsSync(metaPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 // Health check endpoint
 app.get("/api/health", (req, res) => {
   const dbStatus = getDbState();
+  const deployMeta = readDeployMetadata();
+  const commit = deployMeta?.commit || process.env.DEPLOY_SHA || null;
+  const shortCommit =
+    deployMeta?.shortCommit || (commit ? String(commit).slice(0, 7) : null);
+  const slot = deployMeta?.slot || process.env.DEPLOY_SLOT || null;
+
   return res.json({
     status: "healthy",
     timestamp: new Date().toISOString(),
@@ -225,6 +248,17 @@ app.get("/api/health", (req, res) => {
       ? "MongoDB Connected"
       : "Fallback Engine (Active JSON File)",
     dbDetail: dbStatus,
+    ...(commit || slot
+      ? {
+          deploy: {
+            commit,
+            shortCommit,
+            slot,
+            port: Number(PORT),
+            deployedAt: deployMeta?.deployedAt || null,
+          },
+        }
+      : {}),
   });
 });
 
@@ -244,8 +278,21 @@ app.all("/api/reconnect-db", async (req, res) => {
 app.use(errorHandler);
 
 // Start server listening
-app.listen(PORT, () => {
+const httpServer = app.listen(PORT, () => {
   console.log(
     `🚀 RGES Server running on port ${PORT} in ${process.env.NODE_ENV || "development"} mode`
   );
 });
+
+const shutdownGracefully = (signal) => {
+  console.log(`🛑 Received ${signal}, draining active connections...`);
+  httpServer.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => {
+    process.exit(0);
+  }, 1200).unref();
+};
+
+process.once("SIGTERM", () => shutdownGracefully("SIGTERM"));
+process.once("SIGINT", () => shutdownGracefully("SIGINT"));

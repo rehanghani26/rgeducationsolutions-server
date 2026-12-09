@@ -5,6 +5,17 @@ on:
     branches:
       - dev
   workflow_dispatch:
+    inputs:
+      allow_rollback:
+        description: "Allow deploying an older commit than what is currently live"
+        type: boolean
+        required: false
+        default: false
+      target_ref:
+        description: "Optional commit SHA or branch to deploy (defaults to dev HEAD)"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: deploy-dev-lightsail
@@ -19,6 +30,49 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies and run verification tests
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          find . -maxdepth 4 -name '*.js' -not -path './node_modules/*' -not -path './uploads/*' -print0 | xargs -0 -P 4 -n 1 node --check
+          node tests/address.test.js
+          node tests/notices.test.js
+          node tests/library.test.js
+          node tests/transport.test.js
+
+      - name: Resolve target deployment SHA
+        id: target
+        env:
+          TARGET_REF: ${{ inputs.target_ref }}
+          DEFAULT_SHA: ${{ github.sha }}
+          ALLOW_ROLLBACK_INPUT: ${{ inputs.allow_rollback }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TARGET_REF" ]; then
+            resolved=$(git rev-parse --verify "${TARGET_REF}^{commit}")
+          else
+            resolved=$(git rev-parse --verify "${DEFAULT_SHA}^{commit}")
+          fi
+          case "$resolved" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+            *) echo "::error::Invalid resolved SHA: $resolved"; exit 1 ;;
+          esac
+          allow_rb="false"
+          if [ "$ALLOW_ROLLBACK_INPUT" = "true" ]; then
+            allow_rb="true"
+          fi
+          echo "sha=$resolved" >> "$GITHUB_OUTPUT"
+          echo "allow_rollback=$allow_rb" >> "$GITHUB_OUTPUT"
+          echo "Resolved deployment SHA: $resolved (allow_rollback=$allow_rb)"
 
       - name: Validate deployment secrets
         env:
@@ -48,18 +102,24 @@ jobs:
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+          DEPLOY_SHA: ${{ steps.target.outputs.sha }}
+          ALLOW_ROLLBACK: ${{ steps.target.outputs.allow_rollback }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
           user="$(printf '%s' "$LIGHTSAIL_USER" | tr -d '\r\n ')"
           tr -d '\r' < .github/scripts/deploy-blue-green.sh | \
             ssh -i ~/.ssh/lightsail_key -o BatchMode=yes -o ConnectTimeout=15 "${user}@${host}" \
-              "DEPLOY_BRANCH=dev DEPLOY_SHA=${{ github.sha }} bash -s"
+              "DEPLOY_BRANCH=dev DEPLOY_SHA='${DEPLOY_SHA}' ALLOW_ROLLBACK='${ALLOW_ROLLBACK}' GITHUB_EVENT_NAME='${GITHUB_EVENT_NAME}' GITHUB_RUN_ATTEMPT='${GITHUB_RUN_ATTEMPT}' bash -s"
 
       - name: Clean up SSH key
         if: always()
         run: rm -f ~/.ssh/lightsail_key
 
-      - name: Verify external HTTPS health checks
+      - name: Verify external HTTPS health and route checks
+        env:
+          EXPECTED_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
           sleep 2
@@ -69,16 +129,16 @@ jobs:
           cat /tmp/gw.json && echo ""
           [ "$gw_code" = "200" ]
 
-          echo "Checking /health (app + MongoDB)..."
+          echo "Checking /health (app + MongoDB + commit $EXPECTED_SHA)..."
           for attempt in $(seq 1 6); do
             health_code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/health || true)
             cat /tmp/health.json && echo ""
-            if [ "$health_code" = "200" ] && python3 -c "import json; d=json.load(open('/tmp/health.json')); assert d.get('status')=='healthy' and d.get('dbDetail',{}).get('isConnected') is True"; then
-              echo "External health check passed on attempt $attempt!"
+            if [ "$health_code" = "200" ] && python3 -c "import json, os; d=json.load(open('/tmp/health.json')); assert d.get('status')=='healthy' and d.get('dbDetail',{}).get('isConnected') is True and (d.get('deploy') or {}).get('commit') == os.environ['EXPECTED_SHA']"; then
+              echo "External health & commit check passed on attempt $attempt!"
               break
             fi
             if [ "$attempt" -eq 6 ]; then
-              echo "::error::External HTTPS health check failed (status=$health_code)"
+              echo "::error::External HTTPS health or commit check failed (status=$health_code, expected=$EXPECTED_SHA)"
               exit 1
             fi
             sleep 3
@@ -88,3 +148,10 @@ jobs:
           api_code=$(curl -sS -o /tmp/setup.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/auth/setup-status)
           cat /tmp/setup.json && echo ""
           [ "$api_code" = "200" ]
+
+          echo "Checking protected Notice Board & Library routes are mounted (expect 401, never 404)..."
+          roles_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/notices/roles)
+          library_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/erp/library/workspace)
+          echo "notices/roles=$roles_code library/workspace=$library_code"
+          [ "$roles_code" = "401" ]
+          [ "$library_code" = "401" ]
