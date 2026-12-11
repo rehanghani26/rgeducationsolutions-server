@@ -121,6 +121,22 @@ export const NOTIFICATION_MODULES = [
       LOW_STOCK: 'inventory.low_stock',
     },
   },
+  {
+    key: 'security',
+    label: 'Password & Security',
+    type: 'security',
+    description: 'Password change requests, review decisions, cancellations, and direct security resets.',
+    active: true,
+    defaultRoute: '/settings/password-security',
+    events: {
+      REQUEST_SUBMITTED: 'security.password_request.submitted',
+      REQUEST_APPROVED: 'security.password_request.approved',
+      REQUEST_REJECTED: 'security.password_request.rejected',
+      REQUEST_CANCELLED: 'security.password_request.cancelled',
+      DIRECT_RESET: 'security.password_direct_reset',
+      OWN_CHANGED: 'security.password_changed',
+    },
+  },
 ];
 
 const MODULE_MAP = new Map(NOTIFICATION_MODULES.map((m) => [m.key, m]));
