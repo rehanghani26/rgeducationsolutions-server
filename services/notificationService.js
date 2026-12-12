@@ -82,7 +82,7 @@ export async function getTenantNotificationSettings(schoolId) {
 
   return {
     schoolId: cleanSchool || settings?.schoolId || 'GLOBAL',
-    schoolName: school?.schoolName || settings?.schoolName || 'RG EduCore ERP',
+    schoolName: school?.schoolName || settings?.schoolName || 'RGES',
     enableInAppNotifications: settings?.enableInAppNotifications ?? true,
     enableEmailAlerts: settings?.enableEmailAlerts ?? true,
     enableSmsAlerts: settings?.enableSmsAlerts ?? false,

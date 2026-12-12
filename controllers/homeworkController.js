@@ -6,6 +6,7 @@ import { checkFallback } from "../config/db.js";
 
 // 4. Models
 import Homework from "../models/Homework.js";
+import { omitUnavailableMembers } from '../services/studentEnrollmentService.js';
 
 // 6. Services
 import { FallbackDb } from "../services/dbFallback.js";
@@ -281,7 +282,8 @@ export const getHomework = async (req, res) => {
         FallbackDb.find("homework") || [],
         { hideDraftForLearners: true }
       );
-      const filtered = applyFallbackFilters(scoped, req.query);
+      const rows = applyFallbackFilters(scoped, req.query);
+      const filtered = await omitUnavailableMembers(req, rows, 'submissions');
       const ordered = sortRecords(filtered, sort);
       const data = ordered.slice((page - 1) * limit, page * limit);
       return sendSuccess(res, undefined, null, 200, {
@@ -318,7 +320,10 @@ export const getHomework = async (req, res) => {
       ]),
     ]);
 
-    const allForStats = await Homework.find(scopedFilter);
+    const [visible, allForStats] = await Promise.all([
+      omitUnavailableMembers(req, homework, 'submissions'),
+      Homework.find(scopedFilter).then((rows) => omitUnavailableMembers(req, rows, 'submissions')),
+    ]);
     const stats = {
       total: statsCounts[0],
       dueSoon: statsCounts[1],
@@ -345,9 +350,9 @@ export const getHomework = async (req, res) => {
     };
 
     return sendSuccess(res, undefined, null, 200, {
-      homework,
+      homework: visible,
       stats,
-      ...paginateResult(homework, total, { page, limit }),
+      ...paginateResult(visible, total, { page, limit }),
     });
   } catch (error) {
     console.error("getHomework error:", error);

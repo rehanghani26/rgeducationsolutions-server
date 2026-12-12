@@ -428,6 +428,18 @@ const SettingSchema = new mongoose.Schema(
           onScheduledPublish: true,
           onUpdate: false,
         },
+        security: {
+          enabled: true,
+          inApp: true,
+          email: true,
+          sms: false,
+          push: true,
+          onRequestSubmitted: true,
+          onRequestReviewed: true,
+          onRequestCancelled: true,
+          onDirectReset: true,
+          onOwnChange: true,
+        },
       },
     },
 

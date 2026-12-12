@@ -10,6 +10,40 @@ export function normalizeRole(value) {
   return role;
 }
 
+export const ROLE_HIERARCHY_RANK = {
+  'super-admin': 100,
+  director: 85,
+  'school-admin': 80,
+  principal: 70,
+  'head-teacher': 50,
+  hod: 45,
+  coordinator: 40,
+  teacher: 30,
+  accountant: 30,
+  librarian: 30,
+  peon: 20,
+  student: 10,
+  parent: 5,
+};
+
+export function getRoleRank(role) {
+  const norm = normalizeRole(role);
+  if (Object.hasOwn(ROLE_HIERARCHY_RANK, norm)) return ROLE_HIERARCHY_RANK[norm];
+  if (norm.startsWith('custom-')) return 35;
+  return 20;
+}
+
+export function canManageTargetRole(actorRole, targetRole, { viewScope = 'school_wide' } = {}) {
+  const actor = normalizeRole(actorRole);
+  const target = normalizeRole(targetRole);
+  if (!actor || !target) return false;
+  if (target === 'parent') return false;
+  if (actor === 'super-admin') return true;
+  if (target === 'super-admin') return false;
+  if (viewScope === 'assigned_only' && target !== 'student') return false;
+  return getRoleRank(actor) > getRoleRank(target);
+}
+
 export const governanceRoles = ['super-admin', 'school-admin'];
 export const isCustomRole = (role) => /^custom-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(role);
 const portalRoles = ['student', 'parent'];
@@ -30,8 +64,8 @@ export function actionAppliesToRole(role, id) {
   if (role === 'super-admin') return actions.has(id);
   const action = actions.get(id);
   if (!action) return false;
-  if (action.module === 'user-management' || action.module === 'role-access' ||
-      ['DIRECT_PASSWORD_RESET', 'REVIEW_PASSWORD_REQUESTS'].includes(id)) return governanceRoles.includes(role);
+  if (action.module === 'user-management' || action.module === 'role-access') return governanceRoles.includes(role);
+  if (['DIRECT_PASSWORD_RESET', 'REVIEW_PASSWORD_REQUESTS'].includes(id)) return !portalRoles.includes(role);
   if (id === 'RESET_SETUP' || id === 'VIEW_TEACHER_CREDENTIALS') return false;
   if (portalRoles.includes(role)) {
     if (action.module === 'profile') return true;

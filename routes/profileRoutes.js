@@ -1,11 +1,10 @@
-import { normalizeRole, requireRoleAccess } from "../middleware/rbac.js";
+import { requireRoleAccess } from "../middleware/rbac.js";
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from "fs";
 import path from "path";
 
 // 2. External packages
-import bcrypt from "bcryptjs";
 import express from "express";
 import multer from "multer";
 
@@ -19,7 +18,6 @@ import {
 } from "../config/s3.js";
 
 // 4. Models
-import PasswordChangeRequest from "../models/PasswordChangeRequest.js";
 import Student from "../models/Student.js";
 import User from "../models/User.js";
 
@@ -28,10 +26,19 @@ import { protect } from "../middleware/auth.js";
 
 // 6. Services
 import { FallbackDb } from "../services/dbFallback.js";
+import {
+  cancelPasswordRequest,
+  changeOwnPassword,
+  executeDirectPasswordReset,
+  listPasswordRequests,
+  reviewPasswordRequest,
+  searchResettableAccounts,
+  submitPasswordRequest,
+} from "../services/passwordSecurityService.js";
 
 // 7. Utilities
 import { logActivity } from "../utils/activityLogger.js";
-import { escapeRegex, isValidObjectId } from "../utils/commonUtil.js";
+import { isValidObjectId } from "../utils/commonUtil.js";
 import {
   sendBadRequest,
   sendCreated,
@@ -39,7 +46,6 @@ import {
   sendForbidden,
   sendNotFound,
   sendSuccess,
-  sendUnauthorized,
 } from "../utils/responseUtil.js";
 
 /**
@@ -204,7 +210,59 @@ const getProfileHandler = async (req, res) => {
 
 const requireProfileRead = requireRoleAccess('profile');
 
+const handleServiceError = (res, error, fallbackMessage) => {
+  if (error?.statusCode) {
+    return sendError(res, error.message, error.statusCode);
+  }
+  console.error("Profile route error:", error);
+  return sendError(res, fallbackMessage, 500);
+};
+
 router.get('/me', requireProfileRead, getProfileHandler);
+
+/**
+ * @desc    Get password change requests (User sees own; Authorized Reviewers see scoped school requests)
+ * @route   GET /api/v1/profile/password-change-requests
+ * @access  Private
+ */
+router.get('/password-change-requests', requireProfileRead, async (req, res) => {
+  try {
+    const { status, role, actionType, search } = req.query;
+    const data = await listPasswordRequests({
+      req,
+      filters: { status, role, actionType, search },
+    });
+    return sendSuccess(res, undefined, null, 200, data);
+  } catch (error) {
+    return handleServiceError(res, error, "Server error");
+  }
+});
+
+/**
+ * @desc    Search resettable accounts (Students + Staff) scoped by actor role hierarchy
+ * @route   GET /api/v1/profile/resettable-accounts
+ * @access  Private (Authorized direct reset roles)
+ */
+router.get(
+  '/resettable-accounts',
+  requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin', 'principal', 'director'),
+  async (req, res) => {
+    try {
+      const { search = "", accountType = "all", role = "all", limit = 15 } = req.query;
+      const accounts = await searchResettableAccounts({
+        req,
+        search,
+        accountType,
+        role,
+        limit,
+      });
+      return sendSuccess(res, undefined, null, 200, { accounts });
+    } catch (error) {
+      return handleServiceError(res, error, "Server error");
+    }
+  }
+);
+
 router.get('/:id', requireProfileRead, getProfileHandler);
 
 router.patch('/address', requireRoleAccess('profile', 'EDIT_PROFILE_ADDRESS'), async (req, res) => {
@@ -431,626 +489,206 @@ router.post('/upload', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), av
 /**
  * @desc    Change own password (requires current password verification)
  * @route   PATCH /api/v1/profile/change-password
- * @access  Private (any authenticated user)
+ * @access  Private
  */
-router.patch('/change-password', requireRoleAccess('profile', 'CHANGE_OWN_PASSWORD'), async (req, res) => {
-  try {
-    const userId = req.user.id || req.user._id;
-    const { currentPassword, newPassword } = req.body;
-
-    if (!currentPassword || !newPassword) {
-      return sendBadRequest(
-        res,
-        "Both current password and new password are required"
-      );
+router.patch(
+  '/change-password',
+  requireRoleAccess(
+    'profile',
+    'CHANGE_OWN_PASSWORD',
+    'super-admin',
+    'school-admin',
+    'principal',
+    'director',
+    'teacher',
+    'head-teacher',
+    'hod',
+    'coordinator',
+    'accountant',
+    'librarian',
+    'peon'
+  ),
+  async (req, res) => {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      await changeOwnPassword({ req, currentPassword, newPassword });
+      return sendSuccess(res, "Password changed successfully!");
+    } catch (error) {
+      return handleServiceError(res, error, "Server error");
     }
-
-    if (newPassword.length < 6) {
-      return sendBadRequest(
-        res,
-        "New password must be at least 6 characters"
-      );
-    }
-
-    if (checkFallback()) {
-      const user = FallbackDb.findById("users", userId);
-      if (!user) return sendNotFound(res, "User not found");
-      if (user.password !== currentPassword) {
-        return sendUnauthorized(res, "Current password is incorrect");
-      }
-      FallbackDb.update("users", userId, { password: newPassword });
-      return sendSuccess(res, "Password changed successfully");
-    }
-
-    const user = await User.findById(userId);
-    if (!user) {
-      return sendNotFound(res, "User not found");
-    }
-
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return sendUnauthorized(res, "Current password is incorrect");
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(newPassword, salt);
-    user.forcePasswordChange = false;
-    await user.save();
-
-    await logActivity({
-      userId,
-      action: "CHANGE_PASSWORD",
-      module: "profile",
-      details: "User changed their own account password",
-      ipAddress: req.ip,
-      userAgent: req.headers["user-agent"],
-    });
-
-    return sendSuccess(res, "Password changed successfully!");
-  } catch (error) {
-    console.error("PATCH /profile/change-password error:", error);
-    return sendError(res, "Server error", 500);
   }
-});
+);
 
 /**
  * @desc    Reset password via email notification
  * @route   POST /api/v1/profile/reset-password-request
  * @access  Private (any authenticated user)
  */
-router.post('/reset-password-request', requireRoleAccess('profile', 'REQUEST_PASSWORD_RESET'), async (req, res) => {
-  try {
-    const userId = req.user.id || req.user._id;
-    const userEmail = req.user.email;
-
-    await logActivity({
-      userId,
-      action: "RESET_PASSWORD_REQUEST",
-      module: "profile",
-      details: `User ${userEmail} requested password reset via email`,
-      ipAddress: req.ip,
-      userAgent: req.headers["user-agent"],
-    });
-
-    return sendSuccess(
-      res,
-      `Password reset instructions have been sent to ${userEmail}. Please check your email inbox.`
-    );
-  } catch (error) {
-    console.error("POST /profile/reset-password-request error:", error);
-    return sendError(res, "Server error", 500);
-  }
-});
-
-/**
- * @desc    Submit a password change request (Student or user to Super Admin)
- * @route   POST /api/v1/profile/password-change-request
- * @access  Private
- */
-router.post('/password-change-request', requireRoleAccess('profile', 'REQUEST_PASSWORD_RESET'), async (req, res) => {
-  try {
-    const userId = req.user.id || req.user._id;
-    const { newPassword, notes } = req.body;
-
-    if (!newPassword || newPassword.trim().length < 6) {
-      return sendBadRequest(
-        res,
-        "New password must be at least 6 characters long"
-      );
-    }
-
-    let className = "";
-    let sectionName = "";
-    if (req.user.role === "student") {
-      try {
-        let std = null;
-        if (checkFallback()) {
-          std =
-            FallbackDb.findOne("students", { email: req.user.email }) ||
-            FallbackDb.findOne("students", {
-              admissionNumber: req.user.admissionNumber,
-            });
-        } else {
-          std = await Student.findOne({
-            $or: [
-              { user: userId },
-              { email: req.user.email },
-              { admissionNumber: req.user.admissionNumber },
-            ],
-          });
-        }
-        if (std) {
-          className = std.className || std.class || "";
-          sectionName = std.sectionName || std.section || "";
-        }
-      } catch (_e) {}
-    }
-
-    const payload = {
-      userId,
-      userName: req.user.name || req.user.username || "Student",
-      userEmail: req.user.email || "",
-      userRole: req.user.role || "student",
-      admissionNumber: req.user.admissionNumber || "",
-      className,
-      sectionName,
-      requestedPassword: newPassword,
-      notes: notes?.trim() || "",
-      actionType: "request",
-      status: "pending",
-      historyLog: [
-        {
-          action: "REQUEST_SUBMITTED",
-          performedBy: req.user.name || req.user.username || "User",
-          performedById: userId,
-          timestamp: new Date(),
-          notes: notes?.trim() || "Password change request submitted.",
-        },
-      ],
-    };
-
-    let createdRequest;
-    if (checkFallback()) {
-      createdRequest = FallbackDb.create("passwordRequests", payload);
-    } else {
-      createdRequest = await PasswordChangeRequest.create(payload);
-    }
-
-    await logActivity({
-      userId,
-      action: "REQUEST_PASSWORD_CHANGE",
-      module: "profile",
-      details: `User ${req.user.email} submitted a password change request to Super Admin`,
-      ipAddress: req.ip,
-      userAgent: req.headers["user-agent"],
-    });
-
-    return sendCreated(
-      res,
-      "Password change request submitted successfully to Super Admin!",
-      null,
-      { request: createdRequest }
-    );
-  } catch (error) {
-    console.error("POST /password-change-request error:", error);
-    return sendError(res, "Server error", 500);
-  }
-});
-
-/**
- * @desc    Get password change requests (User sees own; Admin sees all)
- * @route   GET /api/v1/profile/password-change-requests
- * @access  Private
- */
-router.get('/password-change-requests', requireProfileRead, async (req, res) => {
-  try {
-    const userId = String(req.user.id || req.user._id);
-    const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
-    const isAdmin = [
-      "super-admin",
-      "superadmin",
-      "school-admin",
-      "principal",
-      "admin",
-      "director",
-    ].includes(userRole);
-    const { status, search } = req.query;
-
-    if (checkFallback()) {
-      let list = FallbackDb.find("passwordRequests") || [];
-      if (!isAdmin) {
-        list = list.filter((r) => String(r.userId) === userId);
-      }
-
-      const total = list.length;
-      const pending = list.filter((r) => r.status === "pending").length;
-      const approved = list.filter((r) => r.status === "approved").length;
-      const rejected = list.filter((r) => r.status === "rejected").length;
-
-      if (status && status !== "all") {
-        list = list.filter((r) => r.status === status);
-      }
-      if (search) {
-        const s = search.toLowerCase();
-        list = list.filter(
-          (r) =>
-            String(r.userName || "").toLowerCase().includes(s) ||
-            String(r.userEmail || "").toLowerCase().includes(s) ||
-            String(r.admissionNumber || "").toLowerCase().includes(s) ||
-            String(r.notes || "").toLowerCase().includes(s) ||
-            String(r.adminNotes || "").toLowerCase().includes(s)
-        );
-      }
-      list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-      return sendSuccess(res, undefined, null, 200, {
-        requests: list,
-        stats: { total, pending, approved, rejected },
-      });
-    }
-
-    const query = {};
-    if (!isAdmin) {
-      query.userId = userId;
-    }
-
-    const baseQuery = isAdmin ? {} : { userId };
-    const [total, pending, approved, rejected] = await Promise.all([
-      PasswordChangeRequest.countDocuments(baseQuery),
-      PasswordChangeRequest.countDocuments({ ...baseQuery, status: "pending" }),
-      PasswordChangeRequest.countDocuments({ ...baseQuery, status: "approved" }),
-      PasswordChangeRequest.countDocuments({ ...baseQuery, status: "rejected" }),
-    ]);
-
-    if (status && status !== "all") {
-      query.status = status;
-    }
-    if (search) {
-      const reg = new RegExp(escapeRegex(search), "i");
-      query.$or = [
-        { userName: reg },
-        { userEmail: reg },
-        { admissionNumber: reg },
-        { className: reg },
-        { sectionName: reg },
-        { notes: reg },
-        { adminNotes: reg },
-      ];
-    }
-
-    const requests = await PasswordChangeRequest.find(query).sort({
-      createdAt: -1,
-    });
-    return sendSuccess(res, undefined, null, 200, {
-      requests,
-      stats: { total, pending, approved, rejected },
-    });
-  } catch (error) {
-    console.error("GET /password-change-requests error:", error);
-    return sendError(res, "Server error", 500);
-  }
-});
-
-/**
- * @desc    Review a password change request (Accept/Reject by Super Admin)
- * @route   PATCH /api/v1/profile/password-change-requests/:id/review
- * @access  Private (Admin / Super-Admin only)
- */
-router.patch(
-  '/password-change-requests/:id/review', requireRoleAccess('profile', 'REVIEW_PASSWORD_REQUESTS', 'super-admin', 'school-admin'),
+router.post(
+  '/reset-password-request',
+  requireRoleAccess(
+    'profile',
+    'REQUEST_PASSWORD_RESET',
+    'school-admin',
+    'principal',
+    'director',
+    'teacher',
+    'head-teacher',
+    'hod',
+    'coordinator',
+    'accountant',
+    'librarian',
+    'peon',
+    'student'
+  ),
   async (req, res) => {
     try {
-      const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
-      const isAdmin = [
-        "super-admin",
-        "superadmin",
-        "school-admin",
-        "principal",
-        "admin",
-        "director",
-      ].includes(userRole);
+      const userId = req.user.id || req.user._id;
+      const userEmail = req.user.email;
 
-      if (!isAdmin) {
-        return sendForbidden(
-          res,
-          "Access denied. Only Super Admin can accept or reject password change requests."
-        );
-      }
-
-      const { id } = req.params;
-      const { action, adminNotes } = req.body;
-
-      if (!["approve", "reject"].includes(action)) {
-        return sendBadRequest(
-          res,
-          "Invalid action. Must be 'approve' or 'reject'."
-        );
-      }
-
-      const reviewerName = req.user.name || req.user.username || "Super Admin";
-      const reviewerId = req.user.id || req.user._id;
-
-      if (checkFallback()) {
-        const request = FallbackDb.findById("passwordRequests", id);
-        if (!request) {
-          return sendNotFound(res, "Request not found");
-        }
-        if (request.status !== "pending") {
-          return sendBadRequest(
-            res,
-            `Request has already been ${request.status}`
-          );
-        }
-
-        const existingHistory = request.historyLog || [];
-        const newHistoryLog = [
-          ...existingHistory,
-          {
-            action:
-              action === "approve" ? "REQUEST_APPROVED" : "REQUEST_REJECTED",
-            performedBy: reviewerName,
-            performedById: reviewerId,
-            timestamp: new Date().toISOString(),
-            notes:
-              adminNotes ||
-              (action === "approve"
-                ? "Approved by Super Admin"
-                : "Rejected by Super Admin"),
-          },
-        ];
-
-        if (action === "approve") {
-          const targetUser = FallbackDb.findById("users", request.userId);
-          if (targetUser) {
-            FallbackDb.update("users", request.userId, {
-              password: request.requestedPassword,
-              forcePasswordChange: false,
-            });
-          }
-
-          const updated = FallbackDb.update("passwordRequests", id, {
-            status: "approved",
-            reviewedBy: reviewerId,
-            reviewedByName: reviewerName,
-            reviewedAt: new Date().toISOString(),
-            adminNotes: adminNotes || "Approved by Super Admin",
-            historyLog: newHistoryLog,
-          });
-
-          return sendSuccess(
-            res,
-            "Password change request approved and password updated!",
-            null,
-            200,
-            { request: updated }
-          );
-        } else {
-          const updated = FallbackDb.update("passwordRequests", id, {
-            status: "rejected",
-            reviewedBy: reviewerId,
-            reviewedByName: reviewerName,
-            reviewedAt: new Date().toISOString(),
-            adminNotes: adminNotes || "Rejected by Super Admin",
-            historyLog: newHistoryLog,
-          });
-
-          return sendSuccess(res, "Password change request rejected.", null, 200, {
-            request: updated,
-          });
-        }
-      }
-
-      // MongoDB
-      const request = await PasswordChangeRequest.findById(id);
-      if (!request) {
-        return sendNotFound(res, "Request not found");
-      }
-      if (request.status !== "pending") {
-        return sendBadRequest(
-          res,
-          `Request has already been ${request.status}`
-        );
-      }
-
-      if (!Array.isArray(request.historyLog)) {
-        request.historyLog = [];
-      }
-      request.historyLog.push({
-        action: action === "approve" ? "REQUEST_APPROVED" : "REQUEST_REJECTED",
-        performedBy: reviewerName,
-        performedById: reviewerId,
-        timestamp: new Date(),
-        notes:
-          adminNotes ||
-          (action === "approve"
-            ? "Approved by Super Admin"
-            : "Rejected by Super Admin"),
+      await logActivity({
+        schoolId: req.schoolId || req.user?.schoolId,
+        userId,
+        action: "RESET_PASSWORD_REQUEST",
+        module: "profile",
+        details: `User ${userEmail} requested password reset via email`,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"],
       });
 
-      if (action === "approve") {
-        const targetUser = await User.findById(request.userId);
-        if (targetUser) {
-          const salt = await bcrypt.genSalt(10);
-          targetUser.password = await bcrypt.hash(request.requestedPassword, salt);
-          targetUser.forcePasswordChange = false;
-          await targetUser.save();
-        }
-
-        request.status = "approved";
-        request.reviewedBy = reviewerId;
-        request.reviewedByName = reviewerName;
-        request.reviewedAt = new Date();
-        request.adminNotes = adminNotes || "Approved by Super Admin";
-        await request.save();
-
-        await logActivity({
-          userId: reviewerId,
-          action: "APPROVE_PASSWORD_CHANGE_REQUEST",
-          module: "profile",
-          details: `Super Admin approved password change request for ${request.userEmail}`,
-          ipAddress: req.ip,
-          userAgent: req.headers["user-agent"],
-        });
-
-        return sendSuccess(
-          res,
-          "Password change request approved and user password updated successfully!",
-          null,
-          200,
-          { request }
-        );
-      } else {
-        request.status = "rejected";
-        request.reviewedBy = reviewerId;
-        request.reviewedByName = reviewerName;
-        request.reviewedAt = new Date();
-        request.adminNotes = adminNotes || "Rejected by Super Admin";
-        await request.save();
-
-        await logActivity({
-          userId: reviewerId,
-          action: "REJECT_PASSWORD_CHANGE_REQUEST",
-          module: "profile",
-          details: `Super Admin rejected password change request for ${request.userEmail}`,
-          ipAddress: req.ip,
-          userAgent: req.headers["user-agent"],
-        });
-
-        return sendSuccess(res, "Password change request rejected.", null, 200, {
-          request,
-        });
-      }
-    } catch (error) {
-      console.error(
-        "PATCH /password-change-requests/:id/review error:",
-        error
+      return sendSuccess(
+        res,
+        `Password reset instructions have been sent to ${userEmail}. Please check your email inbox.`
       );
+    } catch (error) {
+      console.error("POST /profile/reset-password-request error:", error);
       return sendError(res, "Server error", 500);
     }
   }
 );
 
 /**
- * @desc    Direct Password Reset by Super Admin (Instantly updates password & records history)
- * @route   POST /api/v1/profile/direct-password-reset
- * @access  Private (Super Admin only)
+ * @desc    Submit a password change request (Student or Staff to authorized Admin)
+ * @route   POST /api/v1/profile/password-change-request
+ * @access  Private
  */
-router.post('/direct-password-reset', requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin'), async (req, res) => {
-  try {
-    const userRole = (req.user.role || "").toLowerCase().replace(/_/g, "-");
-    const isAdmin = [
-      "super-admin",
-      "superadmin",
-      "school-admin",
-      "principal",
-      "admin",
-      "director",
-    ].includes(userRole);
-
-    if (!isAdmin) {
-      return sendForbidden(
+router.post(
+  '/password-change-request',
+  requireRoleAccess(
+    'profile',
+    'REQUEST_PASSWORD_RESET',
+    'school-admin',
+    'principal',
+    'director',
+    'teacher',
+    'head-teacher',
+    'hod',
+    'coordinator',
+    'accountant',
+    'librarian',
+    'peon',
+    'student'
+  ),
+  async (req, res) => {
+    try {
+      const { newPassword, notes } = req.body || {};
+      const createdRequest = await submitPasswordRequest({ req, newPassword, notes });
+      return sendCreated(
         res,
-        "Access denied. Only Super Admin can perform direct resets."
+        "Password change request submitted successfully for administrative review!",
+        null,
+        { request: createdRequest }
       );
+    } catch (error) {
+      return handleServiceError(res, error, "Server error");
     }
+  }
+);
 
-    const { targetUserId, newPassword, adminNotes } = req.body;
-    if (!targetUserId || !newPassword || newPassword.length < 6) {
-      return sendBadRequest(
-        res,
-        "Target user ID and valid password (minimum 6 characters) are required"
-      );
-    }
-
-    let targetUser = null;
-    if (checkFallback()) {
-      targetUser = FallbackDb.findById("users", targetUserId);
-    } else {
-      targetUser = await User.findById(targetUserId);
-    }
-
-    if (!targetUser || targetUser.schoolId !== req.schoolId) {
-      return sendNotFound(res, "Target user account not found");
-    }
-    if (normalizeRole(targetUser.role) === "super-admin" && normalizeRole(req.user.role) !== "super-admin") {
-      return sendForbidden(res, "Only the Super Admin may reset this account");
-    }
-
-    if (checkFallback()) {
-      FallbackDb.update("users", targetUserId, {
-        password: newPassword,
-        forcePasswordChange: false,
+/**
+ * @desc    Review a password change request (Accept/Reject by authorized Admin)
+ * @route   PATCH /api/v1/profile/password-change-requests/:id/review
+ * @access  Private (Authorized Review Roles)
+ */
+router.patch(
+  '/password-change-requests/:id/review',
+  requireRoleAccess('profile', 'REVIEW_PASSWORD_REQUESTS', 'super-admin', 'school-admin', 'principal', 'director'),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { action, adminNotes } = req.body || {};
+      const updated = await reviewPasswordRequest({
+        req,
+        requestId: id,
+        action,
+        adminNotes,
       });
-    } else {
-      const salt = await bcrypt.genSalt(10);
-      targetUser.password = await bcrypt.hash(newPassword, salt);
-      targetUser.forcePasswordChange = false;
-      await targetUser.save();
+      return sendSuccess(
+        res,
+        action === "approve"
+          ? "Password change request approved and password updated successfully!"
+          : "Password change request rejected.",
+        null,
+        200,
+        { request: updated }
+      );
+    } catch (error) {
+      return handleServiceError(res, error, "Server error");
     }
+  }
+);
 
-    let className = "";
-    let sectionName = "";
-    if (targetUser.role === "student") {
-      try {
-        let std = null;
-        if (checkFallback()) {
-          std =
-            FallbackDb.findOne("students", { email: targetUser.email }) ||
-            FallbackDb.findOne("students", {
-              admissionNumber: targetUser.admissionNumber,
-            });
-        } else {
-          std = await Student.findOne({
-            $or: [
-              { user: targetUser._id },
-              { email: targetUser.email },
-              { admissionNumber: targetUser.admissionNumber },
-            ],
-          });
-        }
-        if (std) {
-          className = std.className || std.class || "";
-          sectionName = std.sectionName || std.section || "";
-        }
-      } catch (_e) {}
-    }
-
-    const reviewerName = req.user.name || req.user.username || "Super Admin";
-    const reviewerId = req.user.id || req.user._id;
-
-    const historyPayload = {
-      userId: targetUser._id || targetUser.id,
-      userName: targetUser.name || targetUser.username,
-      userEmail: targetUser.email,
-      userRole: targetUser.role,
-      admissionNumber: targetUser.admissionNumber || "",
-      className,
-      sectionName,
-      requestedPassword: "••••••••",
-      notes: "Direct Administrative Reset",
-      actionType: "direct_admin_reset",
-      status: "approved",
-      reviewedBy: reviewerId,
-      reviewedByName: reviewerName,
-      reviewedAt: new Date(),
-      adminNotes: adminNotes || "Password directly updated by Super Admin",
-      historyLog: [
-        {
-          action: "DIRECT_RESET_BY_ADMIN",
-          performedBy: reviewerName,
-          performedById: reviewerId,
-          timestamp: new Date(),
-          notes: adminNotes || "Password directly reset by Super Admin",
-        },
-      ],
-    };
-
-    let logDoc;
-    if (checkFallback()) {
-      logDoc = FallbackDb.create("passwordRequests", historyPayload);
-    } else {
-      logDoc = await PasswordChangeRequest.create(historyPayload);
-    }
-
-    await logActivity({
-      userId: reviewerId,
-      action: "DIRECT_PASSWORD_RESET",
-      module: "profile",
-      details: `Super Admin directly changed password for ${targetUser.email}`,
-      ipAddress: req.ip,
-      userAgent: req.headers["user-agent"],
-    });
-
+/**
+ * @desc    Cancel own pending password change request
+ * @route   PATCH /api/v1/profile/password-change-requests/:id/cancel
+ * @access  Private (Requester only)
+ */
+router.patch('/password-change-requests/:id/cancel', requireProfileRead, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updated = await cancelPasswordRequest({ req, requestId: id });
     return sendSuccess(
       res,
-      `Password for ${targetUser.name || targetUser.email} has been updated successfully!`,
+      "Password change request cancelled successfully.",
       null,
       200,
-      { request: logDoc }
+      { request: updated }
     );
   } catch (error) {
-    console.error("POST /direct-password-reset error:", error);
-    return sendError(res, "Server error", 500);
+    return handleServiceError(res, error, "Server error");
   }
 });
+
+/**
+ * @desc    Direct Password Reset by Authorized Admin (Instantly updates password & records history)
+ * @route   POST /api/v1/profile/direct-password-reset
+ * @access  Private (Authorized Direct Reset Roles)
+ */
+router.post(
+  '/direct-password-reset',
+  requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin', 'principal', 'director'),
+  async (req, res) => {
+    try {
+      const { targetUserId, targetModel, newPassword, adminNotes, forcePasswordChange } = req.body || {};
+      const result = await executeDirectPasswordReset({
+        req,
+        targetUserId,
+        targetModel,
+        newPassword,
+        adminNotes,
+        forcePasswordChange,
+      });
+      return sendSuccess(
+        res,
+        `Password for ${result.targetName} has been updated successfully!`,
+        null,
+        200,
+        { request: result.request }
+      );
+    } catch (error) {
+      return handleServiceError(res, error, "Server error");
+    }
+  }
+);
 
 export default router;

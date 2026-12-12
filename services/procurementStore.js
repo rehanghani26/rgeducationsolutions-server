@@ -9,6 +9,8 @@ import ClassSyllabus from '../models/ClassSyllabus.js';
 import ClassTimetable from '../models/ClassTimetable.js';
 import Curriculum from '../models/Curriculum.js';
 import Fee from '../models/Fee.js';
+import HostelAllocation from '../models/HostelAllocation.js';
+import HostelOccupancy from '../models/HostelOccupancy.js';
 import Library from '../models/Library.js';
 import LibraryEvent from '../models/LibraryEvent.js';
 import MasterPeriod from '../models/MasterPeriod.js';
@@ -48,6 +50,8 @@ const models = {
   classTimetables: ClassTimetable,
   curriculums: Curriculum,
   fees: Fee,
+  hostelAllocations: HostelAllocation,
+  hostelOccupancies: HostelOccupancy,
   library: Library,
   libraryEvents: LibraryEvent,
   masterPeriods: MasterPeriod,
@@ -133,14 +137,16 @@ function operations(req, fallback, session = null) {
       if (fallback) return matchingRecords(fallback, school, collection, match)[0] || null;
       return models[collection].findOne(scoped(match)).session(session).lean();
     },
-    async get(collection, id) {
+    async get(collection, id, { select } = {}) {
       if (id == null || id === '') return null;
       if (fallback) {
         return matchingRecords(fallback, school, collection, {}).find(
           (record) => String(recordId(record)) === String(id) || record.id === id
         ) || null;
       }
-      return models[collection].findOne(scoped(idFilter(id))).session(session).lean();
+      const query = models[collection].findOne(scoped(idFilter(id))).session(session);
+      if (select) query.select(select);
+      return query.lean();
     },
     async byIds(collection, ids) {
       const keys = new Set(ids.map(String));

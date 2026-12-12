@@ -10,7 +10,8 @@ import User from '../models/User.js';
 import School from '../models/School.js';
 
 // 5. Middleware
-import { generateTokens } from '../middleware/auth.js';
+import { generateTokens, verifyRefreshToken } from '../middleware/auth.js';
+import { studentAccessError } from '../utils/studentStatus.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
@@ -278,6 +279,8 @@ export const login = async (req, res) => {
       }
     }
 
+    const accessError = user.role === 'student' && studentAccessError(user);
+    if (accessError) return sendForbidden(res, accessError);
     if (user.isActive === false || user.status === 'inactive') {
       return sendForbidden(
         res,
@@ -288,9 +291,11 @@ export const login = async (req, res) => {
     // Load user's school metadata
     if (user.schoolId) {
       req.schoolId = user.schoolId;
-      const school = await School.findOne({
-        $or: [{ _id: user.schoolId }, { schoolId: user.schoolId }],
-      }).lean();
+      const school = checkFallback()
+        ? FallbackDb.findById('schools', user.schoolId) || FallbackDb.findOne('schools', { schoolId: user.schoolId })
+        : await School.findOne({
+          $or: [{ _id: user.schoolId }, { schoolId: user.schoolId }],
+        }).lean();
 
       if (school) {
         // Enforce school suspension check on login
@@ -502,11 +507,13 @@ export const refresh = async (req, res) => {
 
   try {
     let user = null;
+    const claims = verifyRefreshToken(refreshToken);
 
     if (checkFallback()) {
-      user =
-        FallbackDb.findOne('users', { refreshToken }) ||
-        FallbackDb.findOne('students', { refreshToken });
+      user = claims.role === 'student'
+        ? FallbackDb.findOne('students', { refreshToken })
+        : FallbackDb.findOne('users', { refreshToken });
+      if (user && claims.role === 'student') user = { ...user, role: 'student' };
       if (!user) {
         return sendUnauthorized(res, 'Invalid refresh token');
       }
@@ -524,6 +531,14 @@ export const refresh = async (req, res) => {
       }
     }
 
+    if (claims.role === 'student') {
+      const accessError = studentAccessError(user);
+      if (accessError) return sendForbidden(res, accessError);
+      if ((claims.statusVersion || 0) !== (user.statusVersion || 0) || user.role !== 'student') {
+        return sendUnauthorized(res, 'Sign in again to access your student account.');
+      }
+    }
+    if (user.isActive === false || user.status === 'inactive') return sendForbidden(res, 'This account is inactive.');
     const { accessToken, refreshToken: newRefreshToken } = generateTokens(user);
 
     if (checkFallback()) {
@@ -549,6 +564,9 @@ export const refresh = async (req, res) => {
       accessToken,
     });
   } catch (error) {
+    if (['TokenExpiredError', 'JsonWebTokenError'].includes(error.name)) {
+      return sendUnauthorized(res, 'Invalid refresh token');
+    }
     console.error('Refresh token error:', error);
     return sendUnauthorized(res, 'Session expired, please login again');
   }
@@ -570,9 +588,9 @@ export const getMe = async (req, res) => {
 
   if (schoolId) {
     try {
-      const school = await School.findOne({
-        $or: [{ _id: schoolId }, { schoolId }],
-      }).lean();
+      const school = checkFallback()
+        ? FallbackDb.findById('schools', schoolId) || FallbackDb.findOne('schools', { schoolId })
+        : await School.findOne({ $or: [{ _id: schoolId }, { schoolId }] }).lean();
 
       if (school) {
         schoolInfo = {

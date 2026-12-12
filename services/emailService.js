@@ -53,7 +53,6 @@ const renderOtpEmailHtml = ({
   otp,
   otpNote,
   outro,
-  footerBrand,
 }) => `
   <!DOCTYPE html>
   <html>
@@ -134,7 +133,7 @@ const renderOtpEmailHtml = ({
   </head>
   <body>
     <div class="container">
-      <div class="logo-badge">RG EDUCORE ERP</div>
+      <div class="logo-badge">RGES</div>
       <h1>${heading}</h1>
       ${bodyParagraphs.map((paragraph) => `<p>${paragraph}</p>`).join("\n      ")}
 
@@ -146,7 +145,7 @@ const renderOtpEmailHtml = ({
       <p>${escapeHtml(outro)}</p>
 
       <div class="footer">
-        &copy; ${new Date().getFullYear()} ${escapeHtml(footerBrand)}. All rights reserved.
+        &copy; ${new Date().getFullYear()} rgeducationSolutions. All rights reserved.
       </div>
     </div>
   </body>
@@ -171,11 +170,15 @@ export async function sendEmail({ to, subject, html, text, from }) {
   if (!sender) {
     throw new Error("AWS SES sender address missing: set EMAIL_FROM in .env");
   }
+  // Older deployments may still have the former display name in their SMTP config.
+  const senderWithCurrentBrand = typeof sender === "string"
+    ? sender.replace(/^(["']?)RG EduCore(?: ERP)?\1(?=\s*<)/i, "RGES")
+    : sender;
 
   try {
     const transporter = getTransporter();
     const info = await transporter.sendMail({
-      from: sender,
+      from: senderWithCurrentBrand,
       to: Array.isArray(to) ? to.join(", ") : to,
       subject,
       html,
@@ -200,10 +203,10 @@ export async function sendEmail({ to, subject, html, text, from }) {
  */
 export async function sendOtpEmail({ to, name, otp }) {
   const safeName = escapeHtml(name);
-  const subject = `🔐 ${otp} is your RG EduCore Super Admin Setup OTP`;
+  const subject = `🔐 ${otp} is your RGES Super Admin Setup OTP`;
 
   const html = renderOtpEmailHtml({
-    title: "RG EduCore Verification Code",
+    title: "RGES Verification Code",
     heading: `Welcome, ${safeName}!`,
     bodyParagraphs: [
       "You are setting up the <strong>Super Administrator</strong> account for your school campus. Please use the one-time verification code below to verify your email address:",
@@ -211,7 +214,6 @@ export async function sendOtpEmail({ to, name, otp }) {
     otp,
     otpNote: "Code expires in 10 minutes",
     outro: "If you did not initiate this setup request, you can safely ignore this email.",
-    footerBrand: "RGES",
   });
 
   return await sendEmail({ to, subject, html });
@@ -228,10 +230,10 @@ export async function sendOtpEmail({ to, name, otp }) {
  */
 export async function sendStudentOtpEmail({ to, name = "Student", otp }) {
   const safeName = escapeHtml(name);
-  const subject = `🔐 ${otp} is your Student Email Verification Code`;
+  const subject = `🔐 ${otp} is your RGES Student Email Verification Code`;
 
   const html = renderOtpEmailHtml({
-    title: "RG EduCore Student Verification",
+    title: "RGES Student Verification",
     heading: "Verify Student Email",
     bodyParagraphs: [
       `Hello${safeName ? ` <strong>${safeName}</strong>` : ""},`,
@@ -240,7 +242,6 @@ export async function sendStudentOtpEmail({ to, name = "Student", otp }) {
     otp,
     otpNote: "Valid for 10 minutes",
     outro: "If you did not request this verification code, please ignore this email.",
-    footerBrand: "RG EduCore ERP",
   });
 
   return await sendEmail({ to, subject, html });
@@ -259,7 +260,7 @@ export const isEmailConfigured = () =>
  */
 export async function sendNotificationEmail({
   to,
-  schoolName = "RG EduCore ERP",
+  schoolName = "RGES",
   title,
   message,
   module = "general",
@@ -273,7 +274,8 @@ export async function sendNotificationEmail({
 
   const safeTitle = escapeHtml(title);
   const safeMessage = escapeHtml(message);
-  const safeSchool = escapeHtml(schoolName || "RG EduCore ERP");
+  const senderName = schoolName || "RGES";
+  const safeSchool = escapeHtml(senderName);
   const safeModule = escapeHtml(String(module || "general").toUpperCase());
   const priorityColor =
     priority === "urgent"
@@ -337,7 +339,7 @@ export async function sendNotificationEmail({
           : ""
       }
       <div style="border-top:1px solid #1f2937;padding-top:18px;margin-top:24px;font-size:12px;color:#64748b;">
-        This automated alert was sent by ${safeSchool}. You can manage notification channels in System Settings.
+        This automated alert was delivered through RGES by rgeducationSolutions. You can manage notification channels in System Settings.
       </div>
     </div>
   </body>
@@ -349,7 +351,7 @@ export async function sendNotificationEmail({
 
   return await sendEmail({
     to,
-    subject: `[${schoolName}] ${title}`,
+    subject: `[${senderName}] ${title}`,
     html,
     text,
   });

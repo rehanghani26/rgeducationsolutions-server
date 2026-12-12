@@ -1,4 +1,4 @@
-import { normalizeRole } from '../services/roleAccessService.js';
+import { allowsRoleAccess, normalizeRole } from '../services/roleAccessService.js';
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
 import fs from 'fs';
@@ -29,7 +29,8 @@ import User from '../models/User.js';
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
-import { createEnrolledStudent, findScopedEnrollment, scopedStudentRoster, updateEnrolledStudent } from '../services/studentEnrollmentService.js';
+import { changeStudentStatus, createEnrolledStudent, findScopedEnrollment, scopedStudentRoster, updateEnrolledStudent } from '../services/studentEnrollmentService.js';
+import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter } from '../utils/studentStatus.js';
 import { gradeByValue } from '../utils/academicClass.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import tenantContext from '../utils/tenantContext.js';
@@ -502,7 +503,7 @@ const syncStudentParentOnUpdate = async (studentRecord, updateData) => {
  */
 const enrichStudent = (stud) => {
   if (!stud) return null;
-  const { permissions: _legacyPermissions, ...s } = stud.toObject ? stud.toObject() : stud;
+  const { permissions: _legacyPermissions, statusHistory, refreshToken, ...s } = stud.toObject ? stud.toObject() : stud;
 
   const matchedClass = resolveClass(s.class || s.classId || s.className);
   const matchedSection = resolveSection(s.section || s.sectionId || s.sectionName);
@@ -602,7 +603,15 @@ export const getStudents = async (req, res) => {
       'contactNumber',
     ];
 
-    const roster = await scopedStudentRoster(req);
+    const userRole = normalizeRole(req.user?.role);
+    const isStaffDirectory = req.query.view === 'directory' && !['student', 'parent'].includes(userRole);
+    const includeOnHold = isStaffDirectory && !status;
+    const unavailableStatus = isStudentUnavailable({ status }) ? status : undefined;
+    const canFilterOnHold = isStaffDirectory && unavailableStatus === 'hold';
+    if (unavailableStatus && !canFilterOnHold && !allowsRoleAccess(req.roleAccess, 'students', 'EDIT_STUDENT')) {
+      return sendError(res, 'Your role does not have access to this student status filter.', 403);
+    }
+    const roster = await scopedStudentRoster(req, { unavailableStatus, includeOnHold });
     if (roster) {
       const classValue = req.query.classId || req.query.className || req.query.class;
       const sectionValue = req.query.sectionId || req.query.sectionName || req.query.section;
@@ -646,9 +655,12 @@ export const getStudents = async (req, res) => {
         : null;
 
     if (checkFallback()) {
-      let list = FallbackDb.find('students').map(enrichStudent);
+      let list = (await readProcurement(req).find('students'))
+        .filter((student) => unavailableStatus
+          ? student.status === unavailableStatus
+          : isStudentVisible(student) || (includeOnHold && student.status === 'hold'))
+        .map(enrichStudent);
 
-      const userRole = (req.user?.role || '').toLowerCase();
       if (userRole === 'student') {
         const studentId = String(req.user.profileId || req.user._id || req.user.id || '');
         const adm = String(req.user.admissionNumber || '').toLowerCase();
@@ -695,7 +707,6 @@ export const getStudents = async (req, res) => {
 
     // MongoDB Mode
     const conditions = [];
-    const userRole = (req.user?.role || '').toLowerCase();
 
     if (userRole === 'student') {
       const orClauses = [{ _id: req.user._id }];
@@ -784,6 +795,7 @@ export const getStudents = async (req, res) => {
       });
     }
 
+    if (!unavailableStatus) conditions.push(includeOnHold ? { status: { $ne: 'transferred' } } : studentVisibilityFilter);
     const filter =
       conditions.length > 1 ? { $and: conditions } : conditions.length === 1 ? conditions[0] : {};
 
@@ -828,11 +840,14 @@ export const getStudentById = async (req, res) => {
   try {
     const { id } = req.params;
     let student = null;
+    let statusHistory;
+    const canManageStatus = allowsRoleAccess(req.roleAccess, 'students', 'EDIT_STUDENT');
 
     if (checkFallback() || !mongoose.Types.ObjectId.isValid(id)) {
       student =
         FallbackDb.findById('students', id) ||
         FallbackDb.findOne('students', { admissionNumber: id });
+      if (canManageStatus) statusHistory = student?.statusHistory;
       if (student) student = enrichStudent(student);
       if (student && !student.userDetails) {
         student.userDetails = {
@@ -854,6 +869,7 @@ export const getStudentById = async (req, res) => {
       }
     } else {
       student = await Student.findById(id)
+        .select(canManageStatus ? '+statusHistory' : '')
         .populate('classId')
         .populate('sectionId')
         .populate(
@@ -862,6 +878,7 @@ export const getStudentById = async (req, res) => {
         )
         .populate('parentId')
         .lean();
+      if (canManageStatus) statusHistory = student?.statusHistory;
       if (student) student = enrichStudent(student);
       if (student && !student.userDetails) {
         student.userDetails = {
@@ -869,7 +886,7 @@ export const getStudentById = async (req, res) => {
           username: (student.admissionNumber || '').toLowerCase(),
           email: student.email,
           role: 'student',
-          isActive: student.status !== 'inactive',
+          isActive: student.status !== 'inactive' && isStudentVisible(student),
           lastLogin: student.lastLogin,
           loginHistory: student.loginHistory || [],
         };
@@ -887,17 +904,28 @@ export const getStudentById = async (req, res) => {
     }
 
     const scope = getAcademicScope();
+    const canReadHeldProfile = student.status === 'hold' && !['student', 'parent'].includes(normalizeRole(req.user?.role));
+    if (isStudentUnavailable(student) && !canManageStatus && !canReadHeldProfile && !scope?.readOnly) {
+      return sendNotFound(res, 'Student not found');
+    }
     if (scope && !scope.legacy) {
       const enrollment = await findScopedEnrollment(req, student._id || student.id);
-      if (!enrollment) return sendNotFound(res, 'Student has no enrollment in the selected academic session.');
-      student = enrichStudent({ ...student, class: enrollment.className, className: enrollment.className,
-        classId: enrollment.classId, section: enrollment.sectionName, sectionName: enrollment.sectionName,
-        sectionId: enrollment.sectionId, sessionId: enrollment.sessionId, academicYear: enrollment.sessionName,
-        rollNumber: enrollment.rollNumber, currentClassRoomId: enrollment.classRoomId,
-        status: enrollment.promotionStatus === 'passout' ? 'Passout' : scope.readOnly ? 'active' : student.status,
-      });
+      if (enrollment) {
+        student = enrichStudent({ ...student, class: enrollment.className, className: enrollment.className,
+          classId: enrollment.classId, section: enrollment.sectionName, sectionName: enrollment.sectionName,
+          sectionId: enrollment.sectionId, sessionId: enrollment.sessionId, academicYear: enrollment.sessionName,
+          rollNumber: enrollment.rollNumber, currentClassRoomId: enrollment.classRoomId,
+          status: enrollment.promotionStatus === 'passout' ? 'Passout' : scope.readOnly ? 'active' : student.status,
+        });
+      } else if (!scope.readOnly && isStudentUnavailable(student) && (canManageStatus || canReadHeldProfile)) {
+        student.needsPlacement = canManageStatus && Boolean(scope.grades.length);
+      } else {
+        return sendNotFound(res, 'Student has no enrollment in the selected academic session.');
+      }
     }
     student = await resolveStudentFileUrls(student);
+    if (isStudentUnavailable(student) && student.userDetails) student.userDetails.isActive = false;
+    if (canManageStatus && statusHistory?.length) student.statusHistory = statusHistory;
     return res.json({ success: true, student });
   } catch (error) {
     return sendError(res, 'Server error', 500, error);
@@ -1254,6 +1282,12 @@ export const updateStudent = async (req, res) => {
       return sendBadRequest(res, 'Legacy student must be true or false');
     }
     const updateData = { ...req.body, ...postedAddress(req.body), ...postedAddress(req.body, 'guardianAddress', { name: 'Guardian address' }) };
+    if (isStudentUnavailable(updateData)) return sendBadRequest(res, 'Use Change Status on the student profile.');
+    for (const key of Object.keys(updateData)) {
+      if (key.startsWith('$') || ['statusVersion', 'statusHistory', 'refreshToken'].includes(key.split('.')[0])) {
+        delete updateData[key];
+      }
+    }
     if (updateData.isLegacyStudent !== undefined) {
       updateData.isLegacyStudent = isLegacyStudent(updateData.isLegacyStudent);
     }
@@ -1330,6 +1364,9 @@ export const updateStudent = async (req, res) => {
     let updatedRecord = null;
 
     if (checkFallback() || !mongoose.Types.ObjectId.isValid(id)) {
+      const existing = await readProcurement(req).get('students', id);
+      if (!existing) return sendNotFound(res, 'Student not found');
+      if (isStudentUnavailable(existing)) return sendError(res, 'Use Change Status on the student profile.', 409);
       updatedRecord =
         (await updateEnrolledStudent(req, id, updateData)) || FallbackDb.update('students', id, updateData) ||
         FallbackDb.findOne('students', { admissionNumber: id });
@@ -1344,7 +1381,8 @@ export const updateStudent = async (req, res) => {
         });
       }
     } else {
-      updatedRecord = (await updateEnrolledStudent(req, id, updateData)) || await Student.findByIdAndUpdate(id, updateData, { new: true });
+      updatedRecord = (await updateEnrolledStudent(req, id, updateData)) ||
+        await Student.findOneAndUpdate({ _id: id, ...studentVisibilityFilter }, updateData, { new: true, runValidators: true });
       if (updatedRecord?.user) {
         await User.findByIdAndUpdate(updatedRecord.user, {
           username: updatedRecord.admissionNumber.toLowerCase(),
@@ -1396,6 +1434,16 @@ export const deactivateStudent = async (req, res) => {
   req.body.status = 'inactive';
   return updateStudent(req, res);
 };
+
+export async function updateStudentStatus(req, res) {
+  try {
+    const result = await changeStudentStatus(req, req.params.id, req.body || {});
+    return sendSuccess(res, 'Student status updated.', result);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Student status could not be updated.',
+      error.statusCode || 500, error);
+  }
+}
 
 /**
  * Reset student account password.
@@ -1586,9 +1634,10 @@ export const bulkPromoteStudents = async (req, res) => {
 
     for (const id of ids) {
       if (checkFallback()) {
-        if (FallbackDb.update('students', id, update)) promoted++;
+        const student = await readProcurement(req).get('students', id);
+        if (student && isStudentVisible(student) && FallbackDb.update('students', id, update)) promoted++;
       } else {
-        const result = await Student.findByIdAndUpdate(id, update);
+        const result = await Student.findOneAndUpdate({ _id: id, ...studentVisibilityFilter }, update);
         if (result) promoted++;
       }
     }
@@ -1620,8 +1669,8 @@ export const bulkPromoteStudents = async (req, res) => {
 export const exportStudents = async (req, res) => {
   try {
     const rawStudents = (await scopedStudentRoster(req)) || (checkFallback()
-      ? FallbackDb.find('students')
-      : await Student.find().select(studentRosterFields).populate('parentId', 'email').lean());
+      ? (await readProcurement(req).find('students')).filter(isStudentVisible)
+      : await Student.find(studentVisibilityFilter).select(studentRosterFields).populate('parentId', 'email').lean());
     let students = rawStudents;
     if (checkFallback()) {
       students = rawStudents.map((s) => ({
@@ -2019,6 +2068,7 @@ export const promoteStudents = async (req, res) => {
       let allStudents = FallbackDb.find('students') || [];
 
       allStudents = allStudents.map((s) => {
+        if (s.schoolId !== req.schoolId || isStudentUnavailable(s)) return s;
         let shouldUpdate = false;
         if (mode === 'whole_school') {
           shouldUpdate = true;
@@ -2100,7 +2150,7 @@ export const promoteStudents = async (req, res) => {
       query = { _id: { $in: studentIds } };
     }
 
-    const students = await Student.find(query);
+    const students = await Student.find({ ...query, ...studentVisibilityFilter });
 
     for (const student of students) {
       const currentCls = student.className || student.class || 'Class 1';
@@ -2207,6 +2257,7 @@ export const rollbackPromotion = async (req, res) => {
 
       allStudents = allStudents.map((s) => {
         const history = s.promotionHistory || [];
+        if (s.schoolId !== req.schoolId || isStudentUnavailable(s)) return s;
         if (!history.length) return s;
 
         const lastEntry = history[history.length - 1];
@@ -2268,6 +2319,7 @@ export const rollbackPromotion = async (req, res) => {
     // MongoDB Mode
     const students = await Student.find({
       'promotionHistory.promotedAt': { $gte: cutoffTime },
+      ...studentVisibilityFilter,
     });
 
     for (const student of students) {

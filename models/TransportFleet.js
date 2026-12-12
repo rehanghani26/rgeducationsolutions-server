@@ -51,6 +51,7 @@ allocation.index({ schoolId: 1, sessionId: 1, studentId: 1 });
 const event = new Schema({
   schoolId, sessionId: String, action: String, summary: String, actorName: String,
   legacyAssignmentId: String,
+  studentId: String, runId: String, stopId: String,
 }, { timestamps: true });
 event.index({ schoolId: 1, sessionId: 1, createdAt: -1 });
 event.index({ schoolId: 1, legacyAssignmentId: 1 });

@@ -111,7 +111,7 @@ export async function workspace(req) {
     store.find(vehicles), store.find(routes),
     store.find(runs),
     sessionId ? store.find(allocations, { sessionId }) : [],
-    store.find('transport'), scope ? store.find('transportAssignments', { sessionId: sessionId || null }) : [],
+    store.find('transport'), scope ? store.find('transportAssignments', { sessionId: sessionId || null, endedAt: null }) : [],
     store.find(events),
     checkFallback() ? FallbackDb.getSettings() : Setting.findOne({ schoolId: getSchool(req) }).select('addressLine1 addressLine2 city state postalCode country addressDetails').lean(),
   ]);
@@ -467,7 +467,7 @@ export function assign(req, body) {
     const run = await requireRecord(store, runs, body.runId, 'Run');
     if (run.sessionId !== scope.sessionId) throw academicError('Choose a run for this academic session.', 409);
     const legacy = body.legacyAssignmentId ? await requireRecord(store, 'transportAssignments', body.legacyAssignmentId, 'Existing assignment') : null;
-    if (legacy && (String(legacy.sessionId) !== scope.sessionId || rows.length !== 1 || !rows[0].stopId || body.pairedRunId ||
+    if (legacy && (legacy.endedAt || String(legacy.sessionId) !== scope.sessionId || rows.length !== 1 || !rows[0].stopId || body.pairedRunId ||
       String(legacy.studentId) !== rows[0].studentId || await store.one(events, { legacyAssignmentId: idOf(legacy) }))) {
       throw academicError('This existing assignment is unavailable for review.', 409);
     }
@@ -556,7 +556,7 @@ export async function studentTransport(req, studentId) {
   const [booked, scheduled, fleet, old, history, paths] = await Promise.all([
     sessionId ? store.find(allocations, { studentId, sessionId }) : [],
     sessionId ? store.find(runs, { sessionId }) : [],
-    store.find(vehicles), scope ? store.find('transportAssignments', { studentId, sessionId: sessionId || null }) : [], store.find(events), store.find(routes),
+    store.find(vehicles), scope ? store.find('transportAssignments', { studentId, sessionId: sessionId || null, endedAt: null }) : [], store.find(events), store.find(routes),
   ]);
   return {
     assignments: booked.flatMap((row) => {

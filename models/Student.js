@@ -315,8 +315,22 @@ const StudentSchema = new mongoose.Schema(
     ],
     status: {
       type: String,
-      enum: ["active", "inactive", "Passout", "Pass Out", "graduated"],
+      enum: ["active", "inactive", "Passout", "Pass Out", "graduated", "hold", "transferred"],
       default: "active",
+    },
+    statusVersion: { type: Number, default: 0 },
+    statusHistory: {
+      type: [{
+        _id: false,
+        previousStatus: String,
+        status: String,
+        comment: String,
+        changedAt: Date,
+        changedBy: String,
+        actorId: String,
+      }],
+      select: false,
+      default: undefined,
     },
     passout: {
       classId: String,

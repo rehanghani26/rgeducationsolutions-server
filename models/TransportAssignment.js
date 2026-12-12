@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   studentName: { type: String, required: true },
   className: { type: String, required: true },
   pickupStop: String,
+  endedAt: Date,
 }, { timestamps: true });
 
 schema.plugin(academicRecordPlugin, { collection: 'transportAssignments' });

@@ -1,6 +1,7 @@
 import { sendForbidden as denyUnlinkedResult } from '../utils/responseUtil.js';
 import { academicError, academicGrade, getAcademicScope } from '../utils/academicScope.js';
-import { findScopedEnrollment, scopedStudentRoster } from '../services/studentEnrollmentService.js';
+import { findScopedEnrollment, scopedStudentRoster, unavailableStudentIds } from '../services/studentEnrollmentService.js';
+import { isStudentVisible } from '../utils/studentStatus.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
 
@@ -100,9 +101,13 @@ export const getResults = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
     const { examId, classId, studentId, status } = req.query;
+    const excluded = await unavailableStudentIds(req);
 
     if (checkFallback()) {
-      const list = FallbackDb.find('results') || [];
+      const list = FallbackDb.find('results').filter((row) =>
+        !excluded.includes(String(row.studentId)) && (!examId || String(row.examId) === examId) &&
+        (!classId || String(row.classId) === classId) && (!studentId || String(row.studentId) === studentId) &&
+        (!status || row.status === status));
       const result = paginateArray(list, { page, limit });
       return sendSuccess(res, undefined, { results: result.data, pagination: result.pagination });
     }
@@ -110,7 +115,7 @@ export const getResults = async (req, res) => {
     const filter = {};
     if (examId) filter.examId = examId;
     if (classId) filter.classId = classId;
-    if (studentId) filter.studentId = studentId;
+    filter.studentId = { ...(studentId && { $eq: studentId }), $nin: excluded };
     if (status) filter.status = status;
 
     const [results, total] = await Promise.all([
@@ -202,6 +207,7 @@ export const getClassResults = async (req, res) => {
   try {
     const { examId, classId } = req.params;
     const { status, section } = req.query;
+    const excluded = await unavailableStudentIds(req);
 
     let targetClassStr = classId ? String(classId).trim() : '';
     let targetSecStr = section && section !== 'all' && section !== 'All' ? String(section).trim() : null;
@@ -222,7 +228,7 @@ export const getClassResults = async (req, res) => {
     if (checkFallback()) {
       const allResults = FallbackDb.find('results') || [];
       const exam = FallbackDb.findById('exams', examId) || null;
-      let results = allResults.filter((r) => String(r.examId) === String(examId));
+      let results = allResults.filter((r) => String(r.examId) === String(examId) && !excluded.includes(String(r.studentId)));
       if (targetClassStr) {
         results = results.filter((r) =>
           String(r.classId) === String(classId) ||
@@ -248,7 +254,7 @@ export const getClassResults = async (req, res) => {
           String(s.className) === String(targetClassStr) ||
           String(s.className || '').toLowerCase().startsWith(targetClassStr.toLowerCase());
         const matchesSection = !targetSecStr || String(s.section || '').toLowerCase() === String(targetSecStr).toLowerCase();
-        return matchesClass && matchesSection;
+        return matchesClass && matchesSection && (scope?.readOnly || isStudentVisible(s));
       }).map((s) => ({
         _id: s.id || s._id,
         name: s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Student',
@@ -286,7 +292,7 @@ export const getClassResults = async (req, res) => {
     if (status) filter.status = status;
 
     const [results, exam] = await Promise.all([
-      Result.find(filter).sort({ rank: 1, percentage: -1 }),
+      Result.find({ ...filter, studentId: { $nin: excluded } }).sort({ rank: 1, percentage: -1 }),
       Exam.findById(examId),
     ]);
 
@@ -347,6 +353,7 @@ export const getExamStats = async (req, res) => {
     }
 
     const filter = { examId, status: 'published' };
+    filter.studentId = { $nin: await unavailableStudentIds(req) };
     if (classId) filter.classId = classId;
 
     const results = await Result.find(filter);
@@ -398,6 +405,10 @@ export const bulkUpsertResults = async (req, res) => {
     const exam = fallback ? FallbackDb.findById('exams', examId) : await Exam.findById(examId);
     if (!exam) return sendNotFound(res, 'Exam not found');
     const enrollmentByStudent = new Map();
+    const excluded = new Set(await unavailableStudentIds(req));
+    if (resultsData.some((entry) => excluded.has(String(entry.studentId)))) {
+      throw academicError('A result refers to a student outside the current roster.');
+    }
     if (scope) {
       const grade = academicGrade(scope, classId);
       classId = grade.id;

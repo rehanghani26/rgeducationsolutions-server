@@ -7,6 +7,7 @@ import { getStudentLibrarySummary } from '../../services/libraryService.js';
 import { managesTransport, studentTransport } from '../../services/transportService.js';
 import { normalizeRole } from '../../middleware/rbac.js';
 import tenantContext from '../../utils/tenantContext.js';
+import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter } from '../../utils/studentStatus.js';
 /**
  * @file student.tools.js
  * @description Comprehensive AI Tool definitions and executors for the Students module.
@@ -577,7 +578,7 @@ export const studentToolExecutors = {
 
     const roster = await scopedStudentRoster(context);
     if (roster || checkFallback()) {
-      let list = roster || FallbackDb.find('students');
+      let list = roster || FallbackDb.find('students').filter(isStudentVisible);
 
       if (args.search) {
         const term = args.search.toLowerCase().trim();
@@ -649,7 +650,7 @@ export const studentToolExecutors = {
     }
 
     // ── MongoDB path ──
-    const conditions = [];
+    const conditions = [studentVisibilityFilter];
 
     if (args.search) {
       const term = args.search.trim();
@@ -883,12 +884,15 @@ export const studentToolExecutors = {
     if (Object.keys(updates).length === 0) {
       return { success: false, error: 'No valid update fields provided.' };
     }
+    if (isStudentUnavailable(updates)) {
+      return { success: false, error: 'Use Change Status in the Students directory for Hold and Transfer.' };
+    }
 
     let updated = await updateEnrolledStudent(context, targetId, updates);
     if (!updated && checkFallback()) {
       updated = FallbackDb.update('students', targetId, updates);
     } else if (!updated) {
-      updated = await Student.findByIdAndUpdate(targetId, updates, { new: true });
+      updated = await Student.findOneAndUpdate({ _id: targetId, ...studentVisibilityFilter }, updates, { new: true });
     }
 
     await logActivity({
@@ -1894,6 +1898,9 @@ export const studentToolExecutors = {
    * Deactivate or Update Student Status
    */
   async deactivateStudentStatus(args, context) {
+    if (!['active', 'inactive', 'Passout'].includes(args.status)) {
+      return { success: false, error: 'Use Change Status in the Students directory for Hold and Transfer.' };
+    }
     const student = await findStudentByAnyIdentifier(args.studentId);
     if (!student) return { success: false, error: 'Student not found.' };
 
@@ -1905,7 +1912,7 @@ export const studentToolExecutors = {
     if (checkFallback()) {
       updated = FallbackDb.update('students', targetId, { status: newStatus });
     } else {
-      updated = await Student.findByIdAndUpdate(targetId, { status: newStatus }, { new: true });
+      updated = await Student.findOneAndUpdate({ _id: targetId, ...studentVisibilityFilter }, { status: newStatus }, { new: true });
     }
 
     await logActivity({
@@ -2052,7 +2059,7 @@ async function findStudentByAnyIdentifier(identifier) {
   }
 
   if (checkFallback()) {
-    const list = FallbackDb.find('students') || [];
+    const list = FallbackDb.find('students').filter(isStudentVisible);
     return list.find((s) =>
       s.id === term ||
       s._id === term ||
@@ -2065,22 +2072,24 @@ async function findStudentByAnyIdentifier(identifier) {
 
   // MongoDB lookup
   if (mongoose.Types.ObjectId.isValid(term)) {
-    const byId = await Student.findById(term);
+    const byId = await Student.findOne({ _id: term, ...studentVisibilityFilter });
     if (byId) return byId;
   }
 
   const byAdmission = await Student.findOne({
     admissionNumber: new RegExp(`^${term}$`, 'i'),
+    ...studentVisibilityFilter,
   });
   if (byAdmission) return byAdmission;
 
   const numVal = Number(term);
   if (!isNaN(numVal)) {
-    const byRoll = await Student.findOne({ rollNumber: numVal });
+    const byRoll = await Student.findOne({ rollNumber: numVal, ...studentVisibilityFilter });
     if (byRoll) return byRoll;
   }
 
   return await Student.findOne({
+    ...studentVisibilityFilter,
     name: new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
   });
 }

@@ -3,6 +3,7 @@ import Parent from '../../models/Parent.js';
 import Student from '../../models/Student.js';
 import Teacher from '../../models/Teacher.js';
 import User from '../../models/User.js';
+import { isStudentVisible, unavailableStudentStatuses } from '../../utils/studentStatus.js';
 import { FallbackDb } from '../dbFallback.js';
 import {
   dispatchNotification,
@@ -104,6 +105,7 @@ export async function resolveNoticeAudienceRecipients(schoolId, targetRoles = ['
       students = (FallbackDb.find('students') || []).filter(
         (s) =>
           matchesSchool(s, cleanSchool) &&
+          isStudentVisible(s) &&
           s.status !== 'inactive' &&
           s.status !== 'Passout'
       );
@@ -136,7 +138,7 @@ export async function resolveNoticeAudienceRecipients(schoolId, targetRoles = ['
       needStudents || needParents
         ? Student.find({
             ...(cleanSchool ? { schoolId: cleanSchool } : {}),
-            status: { $nin: ['inactive', 'Passout'] },
+            status: { $nin: ['inactive', 'Passout', ...unavailableStudentStatuses] },
           })
             .setOptions({ skipTenantFilter: true })
             .select('_id user name firstName lastName email contactNumber parentName parentEmail parentContact')

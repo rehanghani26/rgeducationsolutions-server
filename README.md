@@ -1,1 +1,1 @@
-# rgeducationsolutions-server
+# RGES Server
