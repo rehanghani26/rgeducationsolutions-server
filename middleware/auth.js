@@ -7,6 +7,7 @@ import { FallbackDb } from "../services/dbFallback.js";
 import tenantContext from "../utils/tenantContext.js";
 import { sendForbidden, sendUnauthorized } from "../utils/responseUtil.js";
 import { resolveAcademicScope } from "./academicSession.js";
+import { studentAccessError } from "../utils/studentStatus.js";
 
 /**
  * @file auth.js
@@ -22,6 +23,7 @@ const getJwtRefreshSecret = () =>
   "super_secret_jwt_refresh_key_ChangeMe";
 
 export const verifyAccessToken = (token) => jwt.verify(token, getJwtSecret());
+export const verifyRefreshToken = (token) => jwt.verify(token, getJwtRefreshSecret());
 
 /**
  * Generates access and refresh JWT tokens containing userId, schoolId, and role.
@@ -46,6 +48,7 @@ export const generateTokens = (user, school = null) => {
     schoolId,
     role: user.role,
     name: user.name || "User",
+    ...(user.role === 'student' && { statusVersion: user.statusVersion || 0 }),
   };
 
   const accessToken = jwt.sign(payload, getJwtSecret(), { expiresIn: "7d" });
@@ -132,6 +135,13 @@ export const protect = async (req, res, next) => {
       }
     }
 
+    if (decoded.role === 'student') {
+      const accessError = studentAccessError(user);
+      if (accessError) return sendForbidden(res, accessError);
+      if (user && (decoded.statusVersion || 0) !== (user.statusVersion || 0)) {
+        return sendUnauthorized(res, 'Sign in again to access your student account.');
+      }
+    }
     if (user && (user.isActive === false || user.status === "inactive")) {
       return sendForbidden(
         res,

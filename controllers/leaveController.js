@@ -1,7 +1,8 @@
 import { allowsRoleAccess } from '../services/roleAccessService.js';
 import { readProcurement } from '../services/procurementStore.js';
 import { idOf, teacherForAccount } from '../services/academicsAccess.js';
-import { findScopedEnrollment } from '../services/studentEnrollmentService.js';
+import { findScopedEnrollment, unavailableStudentIds } from '../services/studentEnrollmentService.js';
+import { isStudentUnavailable } from '../utils/studentStatus.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 // 2. External packages
 import mongoose from 'mongoose';
@@ -218,6 +219,7 @@ export const getAllLeaves = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
     const { role, status, classRoomId, className, search, date } = req.query;
+    const excluded = await unavailableStudentIds(req);
 
     const scope = req.roleAccess?.workflowSettings?.leaveApprovalScope;
     const store = readProcurement(req);
@@ -230,6 +232,7 @@ export const getAllLeaves = async (req, res) => {
     if (checkFallback()) {
       let list = FallbackDb.find('leaveRequests').filter((leave) =>
         leave.schoolId === req.schoolId &&
+        !(leave.applicantModel === 'Student' && excluded.includes(String(leave.applicantId))) &&
         (scope === 'all' || (studentFilter && leave.applicantModel === 'Student' &&
           (scope === 'all_students' || roomIds.includes(idOf(leave.classRoomId)))) ||
           (staffFilter && leave.applicantModel !== 'Student')));
@@ -282,6 +285,7 @@ export const getAllLeaves = async (req, res) => {
     }
 
     const filter = {};
+    if (excluded.length) filter.$nor = [{ applicantModel: 'Student', applicantId: { $in: excluded } }];
     if (studentFilter) filter.applicantModel = 'Student';
     if (staffFilter) filter.applicantModel = { $ne: 'Student' };
     if (scope === 'class_students') {
@@ -359,6 +363,10 @@ export const requestLeave = async (req, res) => {
 
     if (!applicant) {
       return sendNotFound(res, 'Target applicant identity could not be resolved.');
+    }
+    if (applicant.applicantModel === 'Student' &&
+        isStudentUnavailable(await readProcurement(req).get('students', applicant.applicantId))) {
+      return sendBadRequest(res, 'Leave can be requested for students on the current roster.');
     }
 
     const workflow = req.roleAccess?.workflowSettings;

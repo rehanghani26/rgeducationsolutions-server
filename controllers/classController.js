@@ -13,6 +13,7 @@ import ClassTeacherHistory from '../models/ClassTeacherHistory.js';
 import StudentSessionHistory from '../models/StudentSessionHistory.js';
 import ClassTimetable from '../models/ClassTimetable.js';
 import Student from '../models/Student.js';
+import { isStudentUnavailable, studentVisibilityFilter } from '../utils/studentStatus.js';
 import Teacher from '../models/Teacher.js';
 import AcademicSession from '../models/AcademicSession.js';
 
@@ -515,6 +516,10 @@ export const enrollStudents = async (req, res) => {
           results.errors.push({ id: sid, reason: 'Student not found' });
           continue;
         }
+        if (isStudentUnavailable(student)) {
+          results.errors.push({ id: sid, reason: 'Restore the student to Regular before changing class placement.' });
+          continue;
+        }
 
         if (classRoom.students.some((s) => s.equals(student._id))) {
           results.skipped.push({ id: sid, reason: 'Already enrolled' });
@@ -633,6 +638,7 @@ export const getClassStudents = async (req, res) => {
       .populate({
         path: 'students',
         select: 'name admissionNumber rollNumber gender email photo contactNumber status academicYear',
+        ...(!getAcademicScope()?.readOnly && { match: studentVisibilityFilter }),
       })
       .lean();
 
@@ -641,7 +647,7 @@ export const getClassStudents = async (req, res) => {
     return sendSuccess(res, undefined, {
       classRoom: { _id: classRoom._id, displayName: classRoom.displayName, sessionName: classRoom.sessionName },
       students: classRoom.students || [],
-      total: classRoom.studentCount,
+      total: classRoom.students?.length ?? classRoom.studentCount,
     });
   } catch (err) {
     return sendError(res, err.message || 'Server error', err.statusCode || 500, err);

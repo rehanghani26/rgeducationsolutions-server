@@ -6,6 +6,7 @@ import { checkFallback } from '../config/db.js';
 
 // 4. Models
 import OnlineClass from '../models/OnlineClass.js';
+import { omitUnavailableMembers } from '../services/studentEnrollmentService.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
@@ -269,7 +270,8 @@ export const getOnlineClasses = async (req, res) => {
 
     if (checkFallback()) {
       const scoped = await filterRecordsForUser(req, FallbackDb.find('onlineClasses') || []);
-      const filtered = applyFallbackFilters(scoped, req.query);
+      const rows = applyFallbackFilters(scoped, req.query);
+      const filtered = await omitUnavailableMembers(req, rows, 'attendance');
       const ordered = sortRecords(filtered, sort);
       const data = ordered.slice((page - 1) * limit, page * limit);
       return sendSuccess(res, undefined, {
@@ -301,8 +303,9 @@ export const getOnlineClasses = async (req, res) => {
       ]),
     ]);
 
+    const visible = await omitUnavailableMembers(req, onlineClasses, 'attendance');
     return sendSuccess(res, undefined, {
-      onlineClasses,
+      onlineClasses: visible,
       stats: {
         total: statsCounts[0],
         today: statsCounts[1],
@@ -310,7 +313,7 @@ export const getOnlineClasses = async (req, res) => {
         upcoming: statsCounts[3],
         completed: statsCounts[4],
       },
-      ...paginateResult(onlineClasses, total, { page, limit }),
+      ...paginateResult(visible, total, { page, limit }),
     });
   } catch (error) {
     return sendError(res, 'Server error', 500, error);

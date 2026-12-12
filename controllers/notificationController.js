@@ -311,7 +311,7 @@ export const sendTestNotification = async (req, res) => {
       module,
       eventKey: `${module}.test`,
       priority: 'normal',
-      title: 'Test Notification — RG EduCore',
+      title: 'Test Notification — RGES',
       message: `Notification pipeline test triggered by ${req.user?.name || req.user?.username || 'User'} at ${new Date().toLocaleTimeString()}.`,
       actionUrl: '/notifications',
       entityType: 'NotificationTest',

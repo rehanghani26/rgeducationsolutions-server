@@ -15,7 +15,7 @@ import { hostelEventDate, onOrAfterHostelDay } from '../utils/hostelDates.js';
 import { allowsRoleAccess, normalizeRole } from './roleAccessService.js';
 import { buildSearchFilter, paginateResult, parsePagination } from '../utils/paginateQuery.js';
 import { writeProcurement } from './procurementStore.js';
-import { findScopedEnrollment } from './studentEnrollmentService.js';
+import { findScopedEnrollment, unavailableStudentIds } from './studentEnrollmentService.js';
 
 const idOf = (value) => String(value?._id || value?.id || value || '');
 const keyOf = (value) => String(value || '').trim().toLowerCase();
@@ -164,6 +164,7 @@ export async function hostelWorkspace(req) {
     ? await HostelOccupancy.find({ schoolId, sessionId: viewSession, ...unresolved }).select('block room bed').lean()
     : legacy;
   const bedMatches = new Map();
+  const excluded = new Set(req.query?.report === 'true' ? await unavailableStudentIds(req) : []);
   const inventory = rooms.map((room) => ({
     ...room,
     beds: room.beds.map((bed) => {
@@ -183,7 +184,7 @@ export async function hostelWorkspace(req) {
   }));
   return {
     hostels, rooms: inventory, staff, canConfigure, canAllocate: editing, session: scope?.session,
-    allocations: allocations.map((row) => {
+    allocations: allocations.filter((row) => !excluded.has(idOf(row.studentId))).map((row) => {
       const room = editing && row.active && roomById.get(idOf(row.roomId));
       const bed = room && room.beds.find((item) => idOf(item) === idOf(row.bedId));
       return {

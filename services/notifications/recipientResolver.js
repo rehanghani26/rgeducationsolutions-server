@@ -5,6 +5,7 @@ import Teacher from '../../models/Teacher.js';
 import User from '../../models/User.js';
 import { FallbackDb } from '../dbFallback.js';
 import { isValidObjectId } from '../../utils/commonUtil.js';
+import { isStudentVisible, studentVisibilityFilter } from '../../utils/studentStatus.js';
 import { normalizeRoleName } from '../notificationService.js';
 
 const idStr = (val) => String(val?._id || val?.id || val || '').trim();
@@ -82,13 +83,14 @@ export async function resolveStudentRecipients(schoolId, studentIds = []) {
   if (checkFallback()) {
     const idSet = new Set(cleanIds);
     students = (FallbackDb.find('students') || []).filter(
-      (s) => matchesSchool(s, cleanSchool) && idSet.has(idStr(s))
+      (s) => matchesSchool(s, cleanSchool) && idSet.has(idStr(s)) && isStudentVisible(s)
     );
   } else {
     const validIds = cleanIds.filter((id) => isValidObjectId(id));
     if (validIds.length) {
       students = await Student.find({
         _id: { $in: validIds },
+        ...studentVisibilityFilter,
         ...(cleanSchool ? { schoolId: cleanSchool } : {}),
       })
         .setOptions({ skipTenantFilter: true })

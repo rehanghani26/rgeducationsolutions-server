@@ -95,7 +95,7 @@ export const getCompanyProfile = async (req, res) => {
     const settings = await getCompanySettings(req);
     const address = schoolAddress(settings);
     const rawLogo = settings?.companyLogo || settings?.schoolLogo || req.tenant?.schoolLogo || "";
-    const name = settings?.schoolName || req.tenant?.schoolName || "RG EduCore";
+    const name = settings?.schoolName || req.tenant?.schoolName || "RGES";
     const motto = settings?.schoolMotto || req.tenant?.schoolMotto || "School ERP";
 
     const logo = await resolveFileUrl(rawLogo, 3600);

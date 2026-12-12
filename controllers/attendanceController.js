@@ -7,7 +7,8 @@ import {
   sectionByValue,
   sectionMatches,
 } from '../utils/academicClass.js';
-import { findScopedEnrollment, scopedStudentRoster } from '../services/studentEnrollmentService.js';
+import { findScopedEnrollment, scopedStudentRoster, unavailableStudentIds } from '../services/studentEnrollmentService.js';
+import { isStudentVisible, unavailableStudentStatuses } from '../utils/studentStatus.js';
 import { readRolloverSettings } from '../services/academicSessionService.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
 import { schoolClock, sessionDay, validSessionDay } from '../utils/academicDates.js';
@@ -180,6 +181,22 @@ export function extractRecordCounts(record) {
         : record.leaveCount != null
           ? Number(record.leaveCount)
           : computed.leave,
+  };
+}
+
+const attendanceMemberId = (member) => String(member.studentId || member.memberId || member.id || member._id || '');
+
+export function filterAttendanceMembers(record, excluded) {
+  if (!excluded.size || record.type === 'teacher') return record;
+  const data = record.toObject ? record.toObject() : record;
+  const members = data.students?.length ? data.students : data.records || data.attendance || [];
+  const isVisible = (member) => !excluded.has(attendanceMemberId(member));
+  const students = members.filter(isVisible);
+  if (students.length === members.length) return record;
+  return {
+    ...data, ...computeAttendanceSummary(students), students,
+    ...(data.records && { records: data.records.filter(isVisible) }),
+    ...(data.attendance && { attendance: data.attendance.filter(isVisible) }),
   };
 }
 
@@ -699,7 +716,7 @@ async function validateAndFormatMembers(
   const studentMap = new Map(students.map((s) => [idStr(s), s]));
   for (const member of formatted) {
     const student = studentMap.get(member.studentId);
-    if (!student || student.status === 'inactive' || student.status === 'Passout') {
+    if (!student || !isStudentVisible(student) || student.status === 'inactive' || student.status === 'Passout') {
       throw academicError('The attendance list contains an inactive or unknown student.');
     }
     if (!member.name) member.name = student.name || '';
@@ -927,12 +944,12 @@ async function buildDynamicClassSections(req, scope) {
       ? [
           FallbackDb.find('classRooms') || [],
           (FallbackDb.find('students') || []).filter(
-            (s) => String(s.schoolId || 'IQRA_P01001').toUpperCase() === schoolId
+            (s) => String(s.schoolId || 'IQRA_P01001').toUpperCase() === schoolId && isStudentVisible(s)
           ),
         ]
       : await Promise.all([
           ClassRoom.find({ status: 'active' }).lean(),
-          Student.find({ status: { $nin: ['inactive', 'Passout'] } })
+          Student.find({ status: { $nin: ['inactive', 'Passout', ...unavailableStudentStatuses] } })
             .select('classId className class sectionId sectionName section')
             .lean(),
         ]);
@@ -973,6 +990,7 @@ export const getAttendanceRecords = async (req, res) => {
     const { page, limit, skip } = parsePagination(req.query);
     const scope = getAcademicScope();
     const { timeZone } = await resolveSchoolClock(req);
+    const excluded = new Set(await unavailableStudentIds(req));
 
     if (checkFallback()) {
       const list = FallbackDb.find('attendance') || [];
@@ -984,7 +1002,7 @@ export const getAttendanceRecords = async (req, res) => {
             new Date(a.attendanceTakenDate || a.createdAt || 0)
       );
       const total = filtered.length;
-      const data = filtered.slice(skip, skip + limit);
+      const data = filtered.slice(skip, skip + limit).map((record) => filterAttendanceMembers(record, excluded));
       const availableFilters = extractAvailableFilters(list, scope, timeZone);
 
       return sendSuccess(res, undefined, {
@@ -1058,6 +1076,7 @@ export const getAttendanceRecords = async (req, res) => {
       allForFilters = filtersPool;
     }
 
+    records = records.map((record) => filterAttendanceMembers(record, excluded));
     const availableFilters = extractAvailableFilters(allForFilters, scope, timeZone);
 
     return sendSuccess(res, undefined, {
@@ -1121,6 +1140,8 @@ export const getAttendanceStatusOverview = async (req, res) => {
     let existingRecord = null;
 
     if (type === 'student') {
+      const excluded = new Set(await unavailableStudentIds(req));
+      dayRecords = dayRecords.map((record) => filterAttendanceMembers(record, excluded));
       const configured = await buildDynamicClassSections(req, scope);
       classSections = configured.map((item) => {
         const matched = dayRecords.find(
@@ -1248,7 +1269,9 @@ export const getAttendanceById = async (req, res) => {
     }
 
     if (!record) return sendNotFound(res, 'Attendance record not found');
-    return sendSuccess(res, undefined, { record });
+    return sendSuccess(res, undefined, {
+      record: filterAttendanceMembers(record, new Set(await unavailableStudentIds(req))),
+    });
   } catch (error) {
     return sendError(res, 'Server error', 500, error);
   }
@@ -1348,6 +1371,23 @@ export const updateAttendance = async (req, res) => {
       studentId: item.studentId || item.memberId || item.id || item._id,
       status: item.status,
     }));
+    const excluded = new Set(existingType === 'student' ? await unavailableStudentIds(req) : []);
+    const prior = existingRecord.toObject ? existingRecord.toObject() : existingRecord;
+    const hiddenMembers = (prior.students?.length ? prior.students : prior.records || prior.attendance || [])
+      .filter((member) => excluded.has(attendanceMemberId(member)));
+    if (hiddenMembers.length) {
+      if (recordDayKey(prior, (await resolveSchoolClock(req)).timeZone) !== dayKey ||
+          String(prior.classId || prior.className) !== String(attendancePayload.classId || attendancePayload.className) ||
+          !sectionMatches(prior.sectionId || prior.sectionName, attendancePayload)) {
+        throw academicError('This register contains historical attendance. Keep its date and class placement.', 409);
+      }
+      attendancePayload.students = [...formattedStudents, ...hiddenMembers];
+      attendancePayload.attendance = attendancePayload.students;
+      attendancePayload.records = attendancePayload.students.map((member) => ({
+        ...member, memberId: attendanceMemberId(member), memberModel: 'Student',
+      }));
+      Object.assign(attendancePayload, computeAttendanceSummary(attendancePayload.students));
+    }
 
     let record;
     if (checkFallback()) {
@@ -1375,7 +1415,7 @@ export const updateAttendance = async (req, res) => {
       previousRecord: { students: previousStudentsSnapshot },
     });
 
-    return sendSuccess(res, 'Attendance updated successfully', { record });
+    return sendSuccess(res, 'Attendance updated successfully', { record: filterAttendanceMembers(record, excluded) });
   } catch (error) {
     console.error('updateAttendance error:', error);
     if (error.statusCode) return sendError(res, error.message, error.statusCode);
@@ -1435,6 +1475,7 @@ export const getAttendanceStats = async (req, res) => {
         let stList = (FallbackDb.find('students') || []).filter(
           (s) =>
             String(s.schoolId || 'IQRA_P01001').toUpperCase() === schoolId &&
+            isStudentVisible(s) &&
             s.status !== 'inactive' &&
             s.status !== 'Passout'
         );
@@ -1446,7 +1487,7 @@ export const getAttendanceStats = async (req, res) => {
         }
         totalMembersCount = stList.length;
       } else {
-        const stFilter = { status: { $nin: ['inactive', 'Passout'] } };
+        const stFilter = { status: { $nin: ['inactive', 'Passout', ...unavailableStudentStatuses] } };
         if (cls && cls !== 'all') {
           stFilter.$or = [
             { class: new RegExp(`^${escapeRegex(cls)}$`, 'i') },
@@ -1545,9 +1586,10 @@ export const getAttendanceStats = async (req, res) => {
     let todayHalfDay = 0;
     let todayLeave = 0;
     const todayMarkedClasses = new Set();
+    const excluded = new Set(isTeacher ? [] : await unavailableStudentIds(req));
 
     todayRecords.forEach((r) => {
-      const c = extractRecordCounts(r);
+      const c = extractRecordCounts(filterAttendanceMembers(r, excluded));
       todayPresent += c.present;
       todayAbsent += c.absent;
       todayLate += c.late;
@@ -1567,7 +1609,7 @@ export const getAttendanceStats = async (req, res) => {
     let totalMembersInRecords = 0;
 
     records.forEach((r) => {
-      const c = extractRecordCounts(r);
+      const c = extractRecordCounts(filterAttendanceMembers(r, excluded));
       present += c.present;
       absent += c.absent;
       late += c.late;

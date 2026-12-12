@@ -1,5 +1,5 @@
 import { writeProcurement } from '../services/procurementStore.js';
-import { findScopedEnrollment } from '../services/studentEnrollmentService.js';
+import { findScopedEnrollment, unavailableStudentIds } from '../services/studentEnrollmentService.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
@@ -449,11 +449,12 @@ export const createExpense = async (req, res) => {
  */
 export const exportFees = async (req, res) => {
   try {
+    const excluded = await unavailableStudentIds(req);
     let fees = [];
     if (checkFallback()) {
-      fees = FallbackDb.find('fees').map(enrichFee);
+      fees = FallbackDb.find('fees').filter((fee) => !excluded.includes(String(fee.studentId))).map(enrichFee);
     } else {
-      fees = await Fee.find().populate('studentId', 'name admissionNumber');
+      fees = await Fee.find({ studentId: { $nin: excluded } }).populate('studentId', 'name admissionNumber');
     }
 
     const headers = ['Student', 'Admission No.', 'Paid', 'Pending', 'Status', 'Due Date'];

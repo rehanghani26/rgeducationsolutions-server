@@ -1,4 +1,5 @@
 import { scopedStudentRoster } from './studentEnrollmentService.js';
+import { isStudentVisible, studentVisibilityFilter } from '../utils/studentStatus.js';
 import { getAcademicScope } from '../utils/academicScope.js';
 import { sessionDay } from '../utils/academicDates.js';
 import mongoose from 'mongoose';
@@ -302,7 +303,7 @@ export async function loadCampusOverview(
       libraryBooks,
       libraryLoans,
     ] = await Promise.all([
-      Student.find({ schoolId })
+      Student.find({ schoolId, ...studentVisibilityFilter })
         .select(studentDetails ? studentFields : 'admissionDate joiningDate createdAt')
         .lean(),
       Teacher.countDocuments({ schoolId }),
@@ -344,6 +345,8 @@ export async function loadCampusOverview(
   if (scope) {
     students = await scopedStudentRoster({ schoolId });
     classes = scope.grades.length;
+  } else {
+    students = students.filter(isStudentVisible);
   }
   const overview = campusOverview(
     { students, teachers, classes, attendance, fees, exams, notices, library: librarySummary },

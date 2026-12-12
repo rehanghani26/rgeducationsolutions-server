@@ -21,6 +21,7 @@ import Teacher from "../models/Teacher.js";
 // 6. Services
 import { FallbackDb } from "../services/dbFallback.js";
 import { loadCampusOverview, loadStudentOverview } from "../services/dashboardOverviewService.js";
+import { isStudentVisible, studentVisibilityFilter } from '../utils/studentStatus.js';
 
 // 7. Utilities
 import {
@@ -184,7 +185,7 @@ export const getStats = async (req, res) => {
           notificationsCount: FallbackDb.find("notifications").length,
         };
       } else {
-        const students = FallbackDb.find("students");
+        const students = FallbackDb.find("students").filter(isStudentVisible);
         const teachers = FallbackDb.find("teachers");
         const classes = FallbackDb.find("classes");
         const fees = FallbackDb.find("fees");
@@ -374,7 +375,7 @@ export const getStats = async (req, res) => {
           notificationsCount,
         };
       } else {
-        const totalStudents = await Student.countDocuments();
+        const totalStudents = await Student.countDocuments(studentVisibilityFilter);
         const totalTeachers = await Teacher.countDocuments();
         const totalClasses = await Class.countDocuments().catch(() => 0);
         const totalStaff = totalTeachers;
@@ -637,7 +638,7 @@ export const getStudentsAnalytics = async (req, res) => {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
     if (checkFallback()) {
-      const students = FallbackDb.find("students") || [];
+      const students = FallbackDb.find("students").filter(isStudentVisible);
       totalStudents = students.length;
       activeStudents = students.filter(
         (s) => s.status === "active" || s.status === "Active" || !s.status
@@ -698,16 +699,16 @@ export const getStudentsAnalytics = async (req, res) => {
         (s) => new Date(s.createdAt || Date.now()) >= thirtyDaysAgo
       ).length;
     } else {
-      totalStudents = await Student.countDocuments();
+      totalStudents = await Student.countDocuments(studentVisibilityFilter);
       activeStudents = await Student.countDocuments({ status: "active" });
       inactiveStudents = totalStudents - activeStudents;
 
-      const maleCount = await Student.countDocuments({ gender: /^male$/i });
-      const femaleCount = await Student.countDocuments({ gender: /^female$/i });
+      const maleCount = await Student.countDocuments({ gender: /^male$/i, ...studentVisibilityFilter });
+      const femaleCount = await Student.countDocuments({ gender: /^female$/i, ...studentVisibilityFilter });
       const otherCount = Math.max(0, totalStudents - (maleCount + femaleCount));
       genderStats = { Male: maleCount, Female: femaleCount, Other: otherCount };
 
-      const recentDocs = await Student.find()
+      const recentDocs = await Student.find(studentVisibilityFilter)
         .sort({ createdAt: -1 })
         .limit(6)
         .populate("classId")
@@ -736,7 +737,7 @@ export const getStudentsAnalytics = async (req, res) => {
         };
       });
 
-      const allStudents = await Student.find()
+      const allStudents = await Student.find(studentVisibilityFilter)
         .populate("classId", "name")
         .select("class className classId");
       const classMap = {};
@@ -753,6 +754,7 @@ export const getStudentsAnalytics = async (req, res) => {
       }));
 
       newAdmissionsCount = await Student.countDocuments({
+        ...studentVisibilityFilter,
         createdAt: { $gte: thirtyDaysAgo },
       });
 
@@ -770,6 +772,7 @@ export const getStudentsAnalytics = async (req, res) => {
           month: "short",
         });
         const enrolled = await Student.countDocuments({
+          ...studentVisibilityFilter,
           createdAt: { $lte: endOfMonth },
         });
         enrollmentGrowth.push({ month: monthName, enrolled });

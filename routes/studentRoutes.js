@@ -30,6 +30,7 @@ import {
   rollbackPromotion,
   sendStudentEmailOtp,
   updateStudent,
+  updateStudentStatus,
   uploadStudentFile,
   verifyStudentEmailOtp,
 } from "../controllers/studentController.js";
@@ -152,6 +153,12 @@ router.put(
   protect,
   requireRoleAccess('students', 'EDIT_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
   updateStudent
+);
+router.patch(
+  '/:id/status',
+  protect,
+  requireRoleAccess('students', 'EDIT_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
+  updateStudentStatus
 );
 router.patch(
   '/:id/deactivate',

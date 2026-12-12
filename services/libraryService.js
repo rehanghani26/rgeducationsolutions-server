@@ -7,6 +7,7 @@ import Setting from '../models/Setting.js';
 import { getAcademicScope } from '../utils/academicScope.js';
 import { procurementError, recordId, recordIds, actor, roundMoney } from '../utils/procurementValues.js';
 import { logActivity } from '../utils/activityLogger.js';
+import { unavailableStudentIds } from './studentEnrollmentService.js';
 
 export const DEFAULT_LIBRARY_SETTINGS = {
   maxBooksPerStudent: 4,
@@ -489,6 +490,10 @@ export async function getLibraryIssues(req) {
 
   const hydrated = await hydrateLoans(store, scopedLoans, settings, scope);
   let visible = await resolveVisibleLoans(req, store, hydrated);
+  if (req.query?.report === 'true') {
+    const excluded = new Set(await unavailableStudentIds(req));
+    visible = visible.filter((loan) => !excluded.has(String(loan.studentId)));
+  }
 
   const search = cleanText(req.query?.search).toLowerCase();
   const statusFilter = cleanText(req.query?.status);
