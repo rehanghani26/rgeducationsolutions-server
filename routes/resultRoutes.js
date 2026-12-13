@@ -34,7 +34,7 @@ router.get(
   getStudentExamResult
 );
 router.get(
-  '/exam/:examId/class/:classId',
+  '/exam/:examId/class/:className',
   protect,
   requireRoleAccess('results', 'VIEW_CLASS_RESULTS', ...TEACHER_ROLES),
   getClassResults
@@ -57,7 +57,7 @@ router.put('/:id', protect, requireRoleAccess('results', 'ENTER_MARKS', ...TEACH
 
 // ─── Publish / Delete ──────────────────────────────────────────────────────────
 router.put(
-  '/exam/:examId/class/:classId/publish',
+  '/exam/:examId/class/:className/publish',
   protect,
   requireRoleAccess('results', 'PUBLISH_RESULTS', ...ADMIN_ROLES),
   publishResults

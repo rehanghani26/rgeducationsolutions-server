@@ -36,7 +36,7 @@ export async function resolveAcademicScope(req) {
   if (readOnly && mutation) {
     throw academicError('Select the active academic session to make changes.', 409);
   }
-  if (mutation && classRange && grades.length !== classRange.classIds.length) {
+  if (mutation && classRange && grades.length !== classRange.classNames.length) {
     throw academicError('A class in the school range is missing from Class Master.', 409);
   }
   if (!readOnly && req.body?.sessionId && String(req.body.sessionId) !== sessionId) {

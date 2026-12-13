@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const AcademicSessionSchema = new mongoose.Schema(
@@ -30,9 +31,9 @@ const AcademicSessionSchema = new mongoose.Schema(
       default: '',
     },
     // Legacy ranges support deriving the school curriculum for existing tenants.
-    startClassId: { type: String },
-    endClassId: { type: String },
-    classIds: { type: [String], default: undefined },
+    startClassName: { type: String, enum: [...CLASS_ENUM, null] },
+    endClassName: { type: String, enum: [...CLASS_ENUM, null] },
+    classNames: { type: [{ type: String, enum: CLASS_ENUM }], default: undefined },
     setupConfirmedAt: { type: Date },
     previousSessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession' },
     createdBy: {

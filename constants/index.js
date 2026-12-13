@@ -1,24 +1,64 @@
-/**
- * @file index.js
- * @description Centralized server-side constant definitions across models, controllers, and services.
- */
+// ─── Academic Class & Section Enums ───────────────────────────────────────────
+
+export const CLASS_ENUM = [
+  'NURSERY',
+  'LKG',
+  'UKG',
+  'CLASS_1',
+  'CLASS_2',
+  'CLASS_3',
+  'CLASS_4',
+  'CLASS_5',
+  'CLASS_6',
+  'CLASS_7',
+  'CLASS_8',
+  'CLASS_9',
+  'CLASS_10',
+  'CLASS_11',
+  'CLASS_12',
+];
+
+export const CLASS_LABELS = {
+  NURSERY: 'Nursery',
+  LKG: 'LKG',
+  UKG: 'UKG',
+  ...Object.fromEntries(
+    Array.from({ length: 12 }, (_, index) => [`CLASS_${index + 1}`, `Class ${index + 1}`])
+  ),
+};
+
+export const SECTION_ENUM = Array.from(
+  { length: 26 },
+  (_, index) => `SECTION_${String.fromCharCode(65 + index)}`
+);
+
+export const SECTION_LABELS = Object.fromEntries(
+  Array.from({ length: 26 }, (_, index) => {
+    const letter = String.fromCharCode(65 + index);
+    return [`SECTION_${letter}`, `Section ${letter}`];
+  })
+);
+
+export const CLASS_ORDER = Object.fromEntries(
+  CLASS_ENUM.map((name, index) => [name, index * 10])
+);
 
 // ─── User Roles ───────────────────────────────────────────────────────────────
 
 export const ROLES = {
-  SUPER_ADMIN:  'super-admin',
+  SUPER_ADMIN: 'super-admin',
   SCHOOL_ADMIN: 'school-admin',
-  DIRECTOR:     'director',
-  PRINCIPAL:    'principal',
-  TEACHER:      'teacher',
+  DIRECTOR: 'director',
+  PRINCIPAL: 'principal',
+  TEACHER: 'teacher',
   HEAD_TEACHER: 'head-teacher',
-  HOD:          'hod',
-  COORDINATOR:  'coordinator',
-  ACCOUNTANT:   'accountant',
-  LIBRARIAN:    'librarian',
-  PEON:         'peon',
-  STUDENT:      'student',
-  PARENT:       'parent',
+  HOD: 'hod',
+  COORDINATOR: 'coordinator',
+  ACCOUNTANT: 'accountant',
+  LIBRARIAN: 'librarian',
+  PEON: 'peon',
+  STUDENT: 'student',
+  PARENT: 'parent',
 };
 
 export const ADMIN_ROLES = [
@@ -96,13 +136,13 @@ export const MONTH_OPTIONS = MONTH_NAMES.map((name, index) => ({
 }));
 
 export const DAYS_OF_WEEK = [
-  { id: 'monday',    value: 'monday',    name: 'Monday',    short: 'Mon', index: 1 },
-  { id: 'tuesday',   value: 'tuesday',   name: 'Tuesday',   short: 'Tue', index: 2 },
+  { id: 'monday', value: 'monday', name: 'Monday', short: 'Mon', index: 1 },
+  { id: 'tuesday', value: 'tuesday', name: 'Tuesday', short: 'Tue', index: 2 },
   { id: 'wednesday', value: 'wednesday', name: 'Wednesday', short: 'Wed', index: 3 },
-  { id: 'thursday',  value: 'thursday',  name: 'Thursday',  short: 'Thu', index: 4 },
-  { id: 'friday',    value: 'friday',    name: 'Friday',    short: 'Fri', index: 5 },
-  { id: 'saturday',  value: 'saturday',  name: 'Saturday',  short: 'Sat', index: 6 },
-  { id: 'sunday',    value: 'sunday',    name: 'Sunday',    short: 'Sun', index: 0 },
+  { id: 'thursday', value: 'thursday', name: 'Thursday', short: 'Thu', index: 4 },
+  { id: 'friday', value: 'friday', name: 'Friday', short: 'Fri', index: 5 },
+  { id: 'saturday', value: 'saturday', name: 'Saturday', short: 'Sat', index: 6 },
+  { id: 'sunday', value: 'sunday', name: 'Sunday', short: 'Sun', index: 0 },
 ];
 
 export const DAY_NAMES = [
@@ -216,6 +256,14 @@ export const DEFAULT_PAGE_SIZE = 10;
 export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 export default {
+  CLASS_ENUM,
+  CLASS_LABELS,
+  SECTION_ENUM,
+  SECTION_LABELS,
+  CLASS_ORDER,
+  CLASS_ENUM,
+  SECTION_ENUM,
+  CLASS_ORDER,
   ROLES,
   ADMIN_ROLES,
   STAFF_ROLES,
@@ -243,4 +291,3 @@ export default {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
 };
-

@@ -9,6 +9,7 @@ import Student from '../models/Student.js';
 import Teacher from '../models/Teacher.js';
 import { generateTokens } from '../middleware/auth.js';
 import { invalidateSchoolsCache } from '../middleware/tenant.js';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import {
   classMasterGrades,
   configureSession,
@@ -92,7 +93,7 @@ export const adminLogin = handle('Unable to sign in to RGES Admin.', async (req,
 });
 
 export const getOnboardingClasses = (_req, res) =>
-  sendSuccess(res, undefined, { classes: classMasterGrades() });
+  sendSuccess(res, undefined, { classes: classMasterGrades(), classEnum: CLASS_ENUM, sectionEnum: SECTION_ENUM });
 
 export const onboardSchool = handle('Failed to onboard school.', async (req, res) => {
   requireDatabase();

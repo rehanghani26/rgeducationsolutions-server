@@ -163,10 +163,7 @@ export const resultToolExecutors = {
     const filter = { examId: resolvedExamId };
     if (className) {
       const baseClass = className.split(/\s*[-–—|]\s*/)[0].trim();
-      filter.$or = [
-        { className: new RegExp(baseClass, 'i') },
-        { classId: className },
-      ];
+      filter.className = new RegExp(baseClass.replace(/\s+/g, '[\\s_]+'), 'i');
     }
     if (section && section !== 'All' && section !== 'all') {
       filter.section = new RegExp(`^${section.replace(/section\s*/i, '').trim()}$|^${section}$`, 'i');
@@ -321,9 +318,9 @@ export const resultToolExecutors = {
       studentEmail: student.email || '',
       admissionNumber: student.admissionNumber,
       rollNumber: student.rollNumber,
-      classId: className || student.className || 'Class 10',
-      className: className || student.className || 'Class 10',
-      section: section || student.section || 'Section A',
+      className: className || student.class || student.className || 'CLASS_10',
+      sectionName: section || student.section || student.sectionName || 'SECTION_A',
+      section: section || student.section || student.sectionName || 'Section A',
       marks: enrichedMarks,
       totalMarks: totalObtained,
       totalMaxMarks: totalMax,
@@ -556,7 +553,7 @@ export const resultToolExecutors = {
       let allStudents = FallbackDb.find('students') || [];
       if (baseClass) {
         allStudents = allStudents.filter((s) =>
-          String(s.class || s.className || s.classId || '').toLowerCase().includes(baseClass.toLowerCase())
+          String(s.class || s.className || '').toLowerCase().includes(baseClass.toLowerCase())
         );
       }
       if (section && section !== 'All' && section !== 'all') {
@@ -637,8 +634,8 @@ export const resultToolExecutors = {
           studentEmail: st.email || '',
           admissionNumber: st.admissionNumber || '',
           rollNumber: st.rollNumber ?? null,
-          classId: st.className,
           className: st.className,
+          sectionName: st.sectionName || st.section,
           section: st.section,
           marks: enrichedMarks,
           totalObtained: totalObt,
@@ -676,9 +673,8 @@ export const resultToolExecutors = {
     const studentQuery = {};
     if (baseClass) {
       studentQuery.$or = [
-        { className: new RegExp(baseClass, 'i') },
+        { className: new RegExp(baseClass.replace(/\s+/g, '[\\s_]+'), 'i') },
         { class: new RegExp(baseClass, 'i') },
-        { classId: new RegExp(baseClass, 'i') },
       ];
     }
     if (section && section !== 'All' && section !== 'all') {
@@ -767,8 +763,8 @@ export const resultToolExecutors = {
         studentEmail: st.email || '',
         admissionNumber: st.admissionNumber || '',
         rollNumber: st.rollNumber ?? null,
-        classId: st.className,
         className: st.className,
+        sectionName: st.sectionName || st.section,
         section: st.section,
         marks: enrichedMarks,
         totalObtained: totalObt,

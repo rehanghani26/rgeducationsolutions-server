@@ -1,5 +1,6 @@
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from "mongoose";
+import { CLASS_ENUM } from "../constants/index.js";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const BookSchema = new mongoose.Schema({
@@ -44,16 +45,12 @@ const PublishedSyllabusSchema = new mongoose.Schema({
 
 const ClassSyllabusSchema = new mongoose.Schema(
   {
-    classId: {
+    className: {
       type: String,
+      enum: CLASS_ENUM,
       required: true,
       trim: true,
       index: true,
-    },
-    className: {
-      type: String,
-      required: true,
-      trim: true,
     },
     academicYear: {
       type: String,
@@ -82,7 +79,7 @@ const ClassSyllabusSchema = new mongoose.Schema(
   }
 );
 
-ClassSyllabusSchema.index({ schoolId: 1, classId: 1, sessionId: 1 }, {
+ClassSyllabusSchema.index({ schoolId: 1, className: 1, sessionId: 1 }, {
   unique: true, partialFilterExpression: { sessionId: { $type: 'objectId' } },
 });
 

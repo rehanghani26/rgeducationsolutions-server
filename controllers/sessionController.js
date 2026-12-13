@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { checkFallback } from '../config/db.js';
 import { FallbackDb } from '../services/dbFallback.js';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import {
   activeAcademicSession, curriculumCollections, followingSessionDates, orderedGrades, readRolloverSettings,
   saveClassOrder, saveSchoolCurriculum, saveSessionConfiguration, schoolClassOptions, schoolCurriculum, writeRolloverSettings,
@@ -42,7 +43,7 @@ export const getActiveSession = handle(async (req, res) => {
 
 export const getClassMaster = handle(async (req, res) => {
   const classes = await orderedGrades(readProcurement(req));
-  return sendSuccess(res, undefined, { classes }, 200, { classes });
+  return sendSuccess(res, undefined, { classes, classEnum: CLASS_ENUM, sectionEnum: SECTION_ENUM }, 200, { classes, classEnum: CLASS_ENUM, sectionEnum: SECTION_ENUM });
 });
 
 export const updateClassOrder = handle(async (req, res) =>

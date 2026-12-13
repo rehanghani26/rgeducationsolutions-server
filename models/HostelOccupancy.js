@@ -1,12 +1,12 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM } from '../constants/index.js';
 
 const schema = new mongoose.Schema({
   schoolId: String,
   sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession' },
-  classId: String,
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
   studentName: { type: String, required: true },
-  className: { type: String, required: true },
+  className: { type: String, enum: CLASS_ENUM, required: true },
   block: { type: String, required: true },
   room: { type: String, required: true },
   bed: { type: String, required: true },

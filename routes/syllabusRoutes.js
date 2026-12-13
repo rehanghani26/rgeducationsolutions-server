@@ -36,10 +36,10 @@ router.post('/classrooms/:roomId/subjects/:subjectId/request', requireRoleAccess
 router.post('/classrooms/:roomId/subjects/:subjectId/resolve', requireRoleAccess('syllabus', 'RESOLVE_CURRICULUM_REQUEST', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) =>
   updateClassroomSubject(req, req.params.roomId, req.params.subjectId, 'resolve')));
 router.get('/', requireSyllabusRead, handle((req) => readPublishedSyllabuses(req)));
-router.get('/:classId/draft', requireRoleAccess('syllabus', 'VIEW_SYLLABUS_DRAFT', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => readSyllabusDraft(req, req.params.classId)));
-router.get('/:classId/copy', requireRoleAccess('syllabus', 'EDIT_CURRICULUM', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => copyPublishedSyllabus(req, req.params.classId)));
-router.put('/:classId', requireRoleAccess('syllabus', 'EDIT_CURRICULUM', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => saveSyllabusDraft(req, req.params.classId)));
-router.post('/:classId/status', requireRoleAccess('syllabus', 'PUBLISH_SYLLABUS', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => changeSyllabusStatus(req, req.params.classId)));
-router.get('/:classId', requireSyllabusRead, handle((req) => readPublishedSyllabuses(req, req.params.classId)));
+router.get('/:className/draft', requireRoleAccess('syllabus', 'VIEW_SYLLABUS_DRAFT', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => readSyllabusDraft(req, req.params.className)));
+router.get('/:className/copy', requireRoleAccess('syllabus', 'EDIT_CURRICULUM', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => copyPublishedSyllabus(req, req.params.className)));
+router.put('/:className', requireRoleAccess('syllabus', 'EDIT_CURRICULUM', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => saveSyllabusDraft(req, req.params.className)));
+router.post('/:className/status', requireRoleAccess('syllabus', 'PUBLISH_SYLLABUS', 'super-admin', 'school-admin', 'principal', 'director'), handle((req) => changeSyllabusStatus(req, req.params.className)));
+router.get('/:className', requireSyllabusRead, handle((req) => readPublishedSyllabuses(req, req.params.className)));
 
 export default router;

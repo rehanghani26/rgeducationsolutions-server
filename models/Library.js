@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import tenantPlugin from '../utils/tenantPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
@@ -21,22 +22,15 @@ const LibrarySchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    classId: {
-      type: String,
-      trim: true,
-    },
     className: {
       type: String,
-      trim: true,
-      default: '',
-    },
-    sectionId: {
-      type: String,
+      enum: [...CLASS_ENUM, ''],
       trim: true,
       default: '',
     },
     sectionName: {
       type: String,
+      enum: [...SECTION_ENUM, ''],
       trim: true,
       default: '',
     },
@@ -184,7 +178,7 @@ const LibrarySchema = new mongoose.Schema(
 );
 
 LibrarySchema.plugin(tenantPlugin);
-LibrarySchema.index({ schoolId: 1, sessionId: 1, classId: 1 });
+LibrarySchema.index({ schoolId: 1, sessionId: 1, className: 1 });
 LibrarySchema.index({ schoolId: 1, status: 1, dueDate: 1 });
 LibrarySchema.index({ schoolId: 1, studentId: 1, status: 1 });
 LibrarySchema.index({ schoolId: 1, staffId: 1, status: 1 });

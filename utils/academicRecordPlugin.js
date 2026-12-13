@@ -5,11 +5,11 @@ export default function academicRecordPlugin(schema, { collection }) {
   if (!schema.path('sessionId')) {
     schema.add({ sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession', immutable: true } });
   }
-  if (!schema.path('classId') && ['fees', 'leaveRequests', 'leaves', 'issuedCertificates',
+  if (!schema.path('className') && ['fees', 'leaveRequests', 'leaves', 'issuedCertificates',
     'curriculums', 'library', 'transportAssignments', 'hostelOccupancies', 'notices', 'notifications'].includes(collection)) {
-    schema.add({ classId: { type: String } });
+    schema.add({ className: { type: String } });
   }
-  schema.index({ schoolId: 1, sessionId: 1, ...(schema.path('classId') ? { classId: 1 } : {}) });
+  schema.index({ schoolId: 1, sessionId: 1, ...(schema.path('className') ? { className: 1 } : {}) });
 
   schema.pre('validate', function () {
     const scope = getAcademicScope();

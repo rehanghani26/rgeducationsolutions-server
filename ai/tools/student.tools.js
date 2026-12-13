@@ -6,6 +6,7 @@ import { studentHostel } from '../../services/hostelService.js';
 import { getStudentLibrarySummary } from '../../services/libraryService.js';
 import { managesTransport, studentTransport } from '../../services/transportService.js';
 import { normalizeRole } from '../../middleware/rbac.js';
+import { normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
 import tenantContext from '../../utils/tenantContext.js';
 import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter } from '../../utils/studentStatus.js';
 /**
@@ -670,25 +671,23 @@ export const studentToolExecutors = {
     }
 
     if (args.class) {
-      const cls = args.class.replace(/class\s*/i, '').trim();
-      const classRegex = new RegExp(`^${cls}$|^Class\\s*${cls}$`, 'i');
+      const cls = args.class.replace(/class[\s_]*/i, '').trim();
+      const classRegex = new RegExp(`^${cls}$|^Class[\\s_]*${cls}$`, 'i');
       conditions.push({
         $or: [
           { class: classRegex },
           { className: classRegex },
-          { classId: classRegex },
         ],
       });
     }
 
     if (args.section) {
-      const sec = args.section.replace(/section\s*/i, '').trim();
-      const secRegex = new RegExp(`^${sec}$|^Section\\s*${sec}$`, 'i');
+      const sec = args.section.replace(/section[\s_]*/i, '').trim();
+      const secRegex = new RegExp(`^${sec}$|^Section[\\s_]*${sec}$`, 'i');
       conditions.push({
         $or: [
           { section: secRegex },
           { sectionName: secRegex },
-          { sectionId: secRegex },
         ],
       });
     }
@@ -801,12 +800,12 @@ export const studentToolExecutors = {
 
     const admissionNumber = `${prefix}${String(lastNum + 1).padStart(4, '0')}`;
 
+    const resolvedClass = normalizeClassName(args.class) || args.class;
+    const resolvedSection = normalizeSectionName(args.section || 'SECTION_A') || 'SECTION_A';
     const payload = {
       name: args.name.trim(),
-      class: args.class,
-      className: args.class,
-      section: args.section || 'A',
-      sectionName: args.section || 'A',
+      class: resolvedClass,
+      section: resolvedSection,
       rollNumber: args.rollNumber !== undefined ? Number(args.rollNumber) : null,
       gender: capitalize(args.gender) || 'Male',
       dob: args.dob ? new Date(args.dob) : undefined,
@@ -825,8 +824,7 @@ export const studentToolExecutors = {
       role: 'student',
     };
 
-    const sectionCode = String(args.section || 'A').replace(/^(?:section\s*|sec-)/i, '').trim();
-    const student = await createEnrolledStudent(context, { ...payload, sectionId: 'sec-' + sectionCode.toLowerCase(), sectionName: 'Section ' + sectionCode.toUpperCase() });
+    const student = await createEnrolledStudent(context, payload);
 
     await logActivity({
       userId: context.user?._id || context.user?.id,
@@ -856,7 +854,7 @@ export const studentToolExecutors = {
     const targetId = student._id || student.id;
     const updates = postedAddress(args);
     const allowed = [
-      'name', 'firstName', 'lastName', 'class', 'className', 'section', 'sectionName',
+      'name', 'firstName', 'lastName', 'class', 'section',
       'rollNumber', 'admissionNumber', 'dob', 'gender', 'bloodGroup', 'contactNumber',
       'alternatePhone', 'parentName', 'parentContact', 'parentEmail', 'email',
       'status', 'photo'
@@ -865,12 +863,9 @@ export const studentToolExecutors = {
     for (const field of allowed) {
       if (args[field] !== undefined) {
         if (field === 'class') {
-          updates.class = args.class;
-          updates.className = args.class;
+          updates.class = normalizeClassName(args.class) || args.class;
         } else if (field === 'section') {
-          updates.section = args.section;
-          updates.sectionName = args.section;
-          updates.sectionId = 'sec-' + String(args.section).replace(/^(?:section\s*|sec-)/i, '').trim().toLowerCase();
+          updates.section = normalizeSectionName(args.section) || args.section;
         } else if (field === 'bloodGroup') {
           updates.bloodGroup = String(args.bloodGroup).toUpperCase();
         } else if (field === 'rollNumber') {
@@ -879,6 +874,12 @@ export const studentToolExecutors = {
           updates[field] = args[field];
         }
       }
+    }
+    if (updates.class === undefined && args.className !== undefined) {
+      updates.class = normalizeClassName(args.className) || args.className;
+    }
+    if (updates.section === undefined && args.sectionName !== undefined) {
+      updates.section = normalizeSectionName(args.sectionName) || args.sectionName;
     }
 
     if (Object.keys(updates).length === 0) {
@@ -1328,8 +1329,8 @@ export const studentToolExecutors = {
       student: {
         id: res.student?.id || res.studentId,
         name: res.student?.name || 'Student',
-        class: res.student?.className || '—',
-        section: res.student?.sectionName || '—',
+        class: res.student?.class || res.student?.className || '—',
+        section: res.student?.section || res.student?.sectionName || '—',
         rollNumber: res.student?.rollNumber ?? '—',
         admissionNumber: res.student?.admissionNumber || '—',
       },
@@ -1555,15 +1556,13 @@ export const studentToolExecutors = {
     if (!student) return { success: false, error: 'Student not found.' };
 
     const targetId = student._id || student.id;
-    const targetClass = args.targetClass;
-    const targetSection = args.targetSection || student.section || 'A';
+    const targetClass = normalizeClassName(args.targetClass) || args.targetClass;
+    const targetSection = normalizeSectionName(args.targetSection || student.section || 'SECTION_A') || (args.targetSection || student.section || 'SECTION_A');
     const action = args.action || 'promote';
 
     const updates = {
       class: targetClass,
-      className: targetClass,
       section: targetSection,
-      sectionName: targetSection,
     };
 
     let updated;

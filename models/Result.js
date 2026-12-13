@@ -1,3 +1,4 @@
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -35,8 +36,8 @@ const ResultSchema = new mongoose.Schema({
   admissionNumber: { type: String },
   rollNumber: { type: Number },
 
-  classId: { type: mongoose.Schema.Types.Mixed },
-  className: { type: String },
+  className: { type: String, enum: [...CLASS_ENUM, '', null] },
+  sectionName: { type: String, enum: [...SECTION_ENUM, '', null] },
   section: { type: String },
 
   // Subject-wise marks
@@ -70,7 +71,7 @@ const ResultSchema = new mongoose.Schema({
 // Unique: one result per student per exam
 ResultSchema.index({ examId: 1, studentId: 1 }, { unique: true });
 ResultSchema.index({ studentId: 1, status: 1 });
-ResultSchema.index({ examId: 1, classId: 1, status: 1 });
+ResultSchema.index({ examId: 1, className: 1, status: 1 });
 
 // Helper: calculate grade from percentage
 ResultSchema.statics.calcGrade = function(pct) {

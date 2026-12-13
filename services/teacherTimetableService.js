@@ -1,4 +1,4 @@
-import { classKey, gradeByValue, sectionNamesById, standardGrade } from '../utils/academicClass.js';
+import { classKey, gradeByValue, normalizeSectionName, standardGrade } from '../utils/academicClass.js';
 import { getAcademicScope } from '../utils/academicScope.js';
 import { recordId, recordIds } from '../utils/procurementValues.js';
 import { listClassTimetables } from './masterPeriodService.js';
@@ -14,15 +14,13 @@ const orderOf = (slot) => {
 };
 
 function classroomNames(timetable, grades) {
-  const [classFromKey, sectionFromKey] = text(timetable.classSectionKey).split(/\s+[-\u2013\u2014]\s+|_(?=sec-)/i, 2);
-  const gradeName = text((sectionFromKey ? classFromKey : timetable.className || classFromKey) || timetable.classId);
-  const grade = gradeByValue(grades, timetable.classId) || gradeByValue(grades, gradeName) || standardGrade(gradeName);
-  const section = text(timetable.sectionName || sectionFromKey || timetable.sectionId);
-  const sectionCode = classKey(section).replace(/^(section\s+|sec-)/, '');
-  const sectionFromId = Object.hasOwn(sectionNamesById, timetable.sectionId) ? sectionNamesById[timetable.sectionId] : '';
+  const [classFromKey, sectionFromKey] = text(timetable.classSectionKey).split(/\s+[-\u2013\u2014]\s+/i, 2);
+  const gradeName = text(sectionFromKey ? classFromKey : timetable.className || classFromKey);
+  const grade = gradeByValue(grades, gradeName) || standardGrade(gradeName);
+  const rawSection = text(timetable.sectionName || sectionFromKey);
   return {
     className: grade?.name || gradeName,
-    sectionName: sectionFromId || sectionNamesById['sec-' + sectionCode] || section,
+    sectionName: normalizeSectionName(rawSection) || rawSection,
   };
 }
 

@@ -1,5 +1,5 @@
 import { academicGrade, getAcademicScope } from '../utils/academicScope.js';
-import { sectionNamesById } from '../utils/academicClass.js';
+import { formatClassName, formatSectionName, normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { readProcurement, writeProcurement } from '../services/procurementStore.js';
 // 2. External packages
 import mongoose from 'mongoose';
@@ -39,30 +39,21 @@ const toObjectId = (val) => {
   return null;
 };
 
-/** Class code → display name mapping */
-const CLASS_MAP = {
-  'cls-nur': 'Nursery', 'cls-lkg': 'LKG', 'cls-ukg': 'UKG',
-  'cls-1': 'Class 1',  'cls-2': 'Class 2',  'cls-3': 'Class 3',
-  'cls-4': 'Class 4',  'cls-5': 'Class 5',  'cls-6': 'Class 6',
-  'cls-7': 'Class 7',  'cls-8': 'Class 8',  'cls-9': 'Class 9',
-  'cls-10': 'Class 10','cls-11': 'Class 11','cls-12': 'Class 12',
-};
+/**
+ * Derives canonical class name from input.
+ *
+ * @param {string} val - Class name or alias.
+ * @returns {string} Canonical class name.
+ */
+const toClassName = (val) => normalizeClassName(val) || String(val || '').trim();
 
 /**
- * Derives human-readable class name from class code.
+ * Derives canonical section name from input.
  *
- * @param {string} id - Class code identifier.
- * @returns {string} Human-readable class name.
+ * @param {string} val - Section name or letter.
+ * @returns {string} Canonical section name.
  */
-const toClassName = (id) => CLASS_MAP[id] || id || '';
-
-/**
- * Derives human-readable section name from section code.
- *
- * @param {string} id - Section code identifier.
- * @returns {string} Human-readable section name.
- */
-const toSectionName = (id) => Object.hasOwn(sectionNamesById, id) ? sectionNamesById[id] : id || '';
+const toSectionName = (val) => normalizeSectionName(val) || String(val || '').trim();
 
 /**
  * Retrieves paginated classrooms with optional session, class, or section filtering.
@@ -73,12 +64,12 @@ const toSectionName = (id) => Object.hasOwn(sectionNamesById, id) ? sectionNames
  */
 export const getClassRooms = async (req, res) => {
   try {
-    const { sessionId, classId, sectionId, status, page = 1, limit = 50 } = req.query;
+    const { sessionId, className, sectionName, status, page = 1, limit = 50 } = req.query;
     const filter = {};
     if (sessionId === 'legacy') return sendSuccess(res, undefined, { classRooms: [], total: 0, page: 1, pages: 0 });
     if (sessionId || req.academicSessionId) filter.sessionId = toObjectId(sessionId || req.academicSessionId) || (sessionId || req.academicSessionId);
-    if (classId) filter.classId = classId;
-    if (sectionId) filter.sectionId = sectionId;
+    if (className) filter.className = toClassName(className);
+    if (sectionName) filter.sectionName = toSectionName(sectionName);
     if (status) filter.status = status;
 
     const skip = (Number(page) - 1) * Number(limit);
@@ -183,14 +174,13 @@ export const getClassRoomById = async (req, res) => {
  */
 export const createClassRoom = async (req, res) => {
   try {
-    let { classId } = req.body;
     const { sessionId, room, capacity } = req.body;
-    const sectionId = String(req.body.sectionId || '').trim().toLowerCase();
+    const rawClassName = req.body.className || req.body.class;
+    const rawSectionName = req.body.sectionName || req.body.section;
 
-    if (!sessionId || !classId || !sectionId) {
-      return sendBadRequest(res, 'sessionId, classId and sectionId are required');
+    if (!sessionId || !rawClassName || !rawSectionName) {
+      return sendBadRequest(res, 'sessionId, className and sectionName are required');
     }
-
 
     const store = readProcurement(req);
     const session = await store.get('academicSessions', sessionId);
@@ -198,29 +188,28 @@ export const createClassRoom = async (req, res) => {
       return sendNotFound(res, 'Academic session not found');
     }
 
-
     if (session.status === 'completed' || (!session.isCurrent && getAcademicScope())) {
       return sendBadRequest(res, 'Choose the active academic session.');
     }
     const scope = getAcademicScope();
-    const grade = scope?.grades.length ? academicGrade(scope, classId) : null;
-    if (grade) classId = grade.id;
-    const className = grade?.name || toClassName(classId);
-    const sectionName = sectionNamesById[sectionId] || String(req.body.sectionName || toSectionName(sectionId)).trim();
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(sectionId) || sectionId.length > 64 || !sectionName || sectionName.length > 64) {
-      return sendBadRequest(res, 'Enter a valid section name.');
+    const grade = scope?.grades.length ? academicGrade(scope, rawClassName) : null;
+    const className = grade?.name || normalizeClassName(rawClassName);
+    if (!className) {
+      return sendBadRequest(res, 'Select a valid class from Nursery to Class 12.');
+    }
+    const sectionName = normalizeSectionName(rawSectionName);
+    if (!sectionName) {
+      return sendBadRequest(res, 'Select a valid section from Section A to Section Z.');
     }
     const seats = capacity == null || capacity === '' ? 40 : Number(capacity);
     if (!Number.isInteger(seats) || seats < 1) return sendBadRequest(res, 'Capacity must be a positive whole number.');
-    const sec = sectionName.replace(/^Section\s*/i, '');
-    const displayName = `${className} – ${sec} (${session.sessionName})`;
+    const sec = formatSectionName(sectionName).replace(/^Section\s*/i, '');
+    const displayName = `${formatClassName(className)} – ${sec} (${session.sessionName})`;
 
     const fields = {
       sessionId,
       sessionName: session.sessionName,
-      classId,
       className,
-      sectionId,
       sectionName,
       displayName,
       room: room || '',
@@ -233,7 +222,7 @@ export const createClassRoom = async (req, res) => {
       if (!current || current.status === 'completed' || (scope && !current.isCurrent)) {
         throw Object.assign(new Error('Session is read-only.'), { statusCode: 409 });
       }
-      if (await db.one('classRooms', { sessionId, classId, sectionId })) {
+      if (await db.one('classRooms', { sessionId, className, sectionName })) {
         throw Object.assign(new Error('This class and section already exist in the session.'), { statusCode: 409 });
       }
       return db.create('classRooms', fields);
@@ -356,9 +345,7 @@ export const assignClassTeacher = async (req, res) => {
       classRoomId: classRoom._id,
       sessionId: classRoom.sessionId,
       sessionName: classRoom.sessionName,
-      classId: classRoom.classId,
       className: classRoom.className,
-      sectionId: classRoom.sectionId,
       sectionName: classRoom.sectionName,
       assignedAt: new Date(),
       isCurrent: true,
@@ -540,9 +527,7 @@ export const enrollStudents = async (req, res) => {
             sessionId: classRoom.sessionId,
             sessionName: classRoom.sessionName,
             classRoomId: classRoom._id,
-            classId: classRoom.classId,
             className: classRoom.className,
-            sectionId: classRoom.sectionId,
             sectionName: classRoom.sectionName,
             rollNumber: student.rollNumber,
             classTeacherId: classRoom.classTeacherId || null,
@@ -687,8 +672,6 @@ export const assignTimetable = async (req, res) => {
       timetable = await ClassTimetable.create({
         ...rest,
         classSectionKey: `${classRoom.className} - ${classRoom.sectionName}`,
-        classId: classRoom.classId,
-        sectionId: classRoom.sectionId,
         className: classRoom.className,
         sectionName: classRoom.sectionName,
         sessionId: classRoom.sessionId,
@@ -699,8 +682,6 @@ export const assignTimetable = async (req, res) => {
     } else if (masterPeriodId) {
       timetable = await ClassTimetable.create({
         classSectionKey: `${classRoom.className} - ${classRoom.sectionName}`,
-        classId: classRoom.classId,
-        sectionId: classRoom.sectionId,
         className: classRoom.className,
         sectionName: classRoom.sectionName,
         sessionId: classRoom.sessionId,
@@ -766,13 +747,13 @@ export const getStudentFullHistory = async (req, res) => {
     let student;
     if (isValidObjectId(studentId)) {
       student = await Student.findById(studentId)
-        .select('name admissionNumber rollNumber email gender photo status academicYear currentClassRoomId sessionId classId sectionId className sectionName promotionHistory')
+        .select('name admissionNumber rollNumber email gender photo status academicYear currentClassRoomId sessionId className sectionName promotionHistory')
         .populate('currentClassRoomId', 'displayName className sectionName classTeacherId classTeacherName sessionName room')
         .lean();
     }
     if (!student) {
       student = await Student.findOne({ admissionNumber: studentId.toUpperCase() })
-        .select('name admissionNumber rollNumber email gender photo status academicYear currentClassRoomId sessionId classId sectionId className sectionName promotionHistory')
+        .select('name admissionNumber rollNumber email gender photo status academicYear currentClassRoomId sessionId className sectionName promotionHistory')
         .populate('currentClassRoomId', 'displayName className sectionName classTeacherId classTeacherName sessionName room')
         .lean();
     }
@@ -840,10 +821,10 @@ export const promoteClassRoom = async (req, res) => {
     if (getAcademicScope()?.grades.length) {
       return sendError(res, 'Use Session Management to promote students for the next academic session.', 409);
     }
-    const { targetSessionId, targetClassId, targetSectionId, action = 'promote' } = req.body;
+    const { targetSessionId, targetClassName: rawTargetClass, targetSectionName: rawTargetSection, action = 'promote' } = req.body;
 
-    if (!targetSessionId || !targetClassId || !targetSectionId) {
-      return sendBadRequest(res, 'targetSessionId, targetClassId and targetSectionId are required');
+    if (!targetSessionId || !rawTargetClass || !rawTargetSection) {
+      return sendBadRequest(res, 'targetSessionId, targetClassName and targetSectionName are required');
     }
 
     const [sourceRoom, targetSession] = await Promise.all([
@@ -855,24 +836,25 @@ export const promoteClassRoom = async (req, res) => {
     if (!targetSession) return sendNotFound(res, 'Target session not found');
 
     const actorName = req.user?.name || 'admin';
-    const targetClassName = toClassName(targetClassId);
-    const targetSectionName = toSectionName(targetSectionId);
-    const sec = targetSectionName.replace(/^Section\s*/i, '');
-    const displayName = `${targetClassName} – ${sec} (${targetSession.sessionName})`;
+    const targetClassName = toClassName(rawTargetClass);
+    const targetSectionName = toSectionName(rawTargetSection);
+    if (!normalizeClassName(targetClassName) || !normalizeSectionName(targetSectionName)) {
+      return sendBadRequest(res, 'Choose a valid target class (Nursery to Class 12) and section (Section A to Section Z).');
+    }
+    const sec = formatSectionName(targetSectionName).replace(/^Section\s*/i, '');
+    const displayName = `${formatClassName(targetClassName)} – ${sec} (${targetSession.sessionName})`;
 
     let targetRoom = await ClassRoom.findOne({
       sessionId: targetSession._id,
-      classId: targetClassId,
-      sectionId: targetSectionId,
+      className: targetClassName,
+      sectionName: targetSectionName,
     });
 
     if (!targetRoom) {
       targetRoom = await ClassRoom.create({
         sessionId: targetSession._id,
         sessionName: targetSession.sessionName,
-        classId: targetClassId,
         className: targetClassName,
-        sectionId: targetSectionId,
         sectionName: targetSectionName,
         displayName,
         createdBy: actorName,
@@ -903,9 +885,7 @@ export const promoteClassRoom = async (req, res) => {
             sessionId: targetSession._id,
             sessionName: targetSession.sessionName,
             classRoomId: targetRoom._id,
-            classId: targetClassId,
             className: targetClassName,
-            sectionId: targetSectionId,
             sectionName: targetSectionName,
             rollNumber: student.rollNumber,
             action: action === 'passout' ? 'passout' : 'promoted',
@@ -935,12 +915,8 @@ export const promoteClassRoom = async (req, res) => {
           sessionId: action === 'passout' ? null : targetSession._id,
           academicYear: targetSession.sessionName,
           status: action === 'passout' ? 'Passout' : 'active',
-          classId: action === 'passout' ? student.classId : targetClassId,
-          className: action === 'passout' ? student.className : targetClassName,
-          sectionId: action === 'passout' ? student.sectionId : targetSectionId,
-          sectionName: action === 'passout' ? student.sectionName : targetSectionName,
-          class: targetClassName,
-          section: targetSectionName,
+          class: action === 'passout' ? (student.class || student.className) : targetClassName,
+          section: action === 'passout' ? (student.section || student.sectionName) : targetSectionName,
         });
 
         if (action !== 'passout') {

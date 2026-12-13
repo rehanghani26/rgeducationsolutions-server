@@ -75,7 +75,7 @@ export const getFees = async (req, res) => {
     sortObj[sortField] = sort.startsWith('-') ? -1 : 1;
 
     let fees = await Fee.find(filter)
-      .populate('studentId', 'name admissionNumber rollNumber classId sectionId contactNumber')
+      .populate('studentId', 'name admissionNumber rollNumber className sectionName contactNumber')
       .sort(sortObj)
       .skip(skip)
       .limit(limit);
@@ -240,7 +240,7 @@ export const collectFee = async (req, res) => {
     if (scope && targetStudentId && !targetFeeId && !enrollment) {
       throw academicError('The student has no enrollment in the selected academic session.', 409);
     }
-    const placement = enrollment ? { classId: enrollment.classId, className: enrollment.className } : {};
+    const placement = enrollment ? { className: enrollment.className } : {};
     let feeRecord = null;
 
     if (scope) {

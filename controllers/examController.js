@@ -104,7 +104,7 @@ export const createExam = async (req, res) => {
   try {
     const {
       name, term, date, endDate, status, session,
-      classIds, classNames, classTargets, subjectSchedule, subjects, classes,
+      classNames, classTargets, subjectSchedule, subjects, classes,
       totalMarks, passMarks, duration, venue, supervisor, description,
     } = req.body;
 
@@ -112,17 +112,17 @@ export const createExam = async (req, res) => {
       return sendBadRequest(res, 'Name, term, and date are required');
     }
     const scope = getAcademicScope();
-    if (scope && Array.isArray(subjectSchedule) && subjectSchedule.some((row) => row.classId)) {
-      const targets = classTargets?.length ? classTargets.map((row) => row.classId) : classIds;
-      const targetIds = new Set((targets || []).map((value) => academicGrade(scope, value).id));
-      if (subjectSchedule.some((row) => row.classId && !targetIds.has(row.classId))) {
+    if (scope && Array.isArray(subjectSchedule) && subjectSchedule.some((row) => row.className)) {
+      const targets = classTargets?.length ? classTargets.map((row) => row.className) : classNames;
+      const targetNames = new Set((targets || []).map((value) => academicGrade(scope, value).name));
+      if (subjectSchedule.some((row) => row.className && !targetNames.has(academicGrade(scope, row.className).name))) {
         return sendBadRequest(res, 'Every class-specific subject must belong to a class selected for this exam.');
       }
     }
 
     const examData = {
       name, term, date, status: status || 'upcoming',
-      endDate, session, classIds, classNames, classTargets,
+      endDate, session, classNames, classTargets,
       subjectSchedule, subjects, classes,
       totalMarks, passMarks, duration, venue, supervisor, description,
       createdBy: req.user?._id || req.user?.id,

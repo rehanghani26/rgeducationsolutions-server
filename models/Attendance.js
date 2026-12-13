@@ -1,3 +1,4 @@
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -28,17 +29,13 @@ const AttendanceSchema = new mongoose.Schema({
     enum: ['student', 'teacher'],
     default: 'student'
   },
-  classId: {
-    type: mongoose.Schema.Types.Mixed,
-  },
-  sectionId: {
-    type: mongoose.Schema.Types.Mixed,
-  },
   className: {
     type: String,
+    enum: [...CLASS_ENUM, '', null],
   },
   sectionName: {
     type: String,
+    enum: [...SECTION_ENUM, '', null],
   },
   classSection: {
     type: String,
@@ -66,9 +63,9 @@ const AttendanceSchema = new mongoose.Schema({
 });
 
 // Non-unique index for fast filtering (allows multiple sections and updates)
-AttendanceSchema.index({ date: 1, classId: 1, sectionId: 1 }, { sparse: true });
-AttendanceSchema.index({ attendanceDate: 1, classId: 1 }, { sparse: true });
-AttendanceSchema.index({ attendanceDateKey: 1, type: 1, classId: 1, sectionId: 1 }, { sparse: true });
+AttendanceSchema.index({ date: 1, className: 1, sectionName: 1 }, { sparse: true });
+AttendanceSchema.index({ attendanceDate: 1, className: 1 }, { sparse: true });
+AttendanceSchema.index({ attendanceDateKey: 1, type: 1, className: 1, sectionName: 1 }, { sparse: true });
 AttendanceSchema.index({ attendanceTakenDate: 1 });
 
 AttendanceSchema.plugin(academicRecordPlugin, { collection: 'attendance' });

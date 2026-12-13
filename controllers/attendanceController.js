@@ -3,7 +3,11 @@ import { academicError, academicGrade, getAcademicScope } from '../utils/academi
 import {
   canonicalSectionDescriptor,
   classKey,
+  formatClassName,
+  formatSectionName,
   gradeByValue,
+  normalizeClassName,
+  normalizeSectionName,
   sectionByValue,
   sectionMatches,
 } from '../utils/academicClass.js';
@@ -200,17 +204,15 @@ export function filterAttendanceMembers(record, excluded) {
   };
 }
 
-function isSameClassRecord(record, { scope, classId, className }) {
+function isSameClassRecord(record, { scope, className }) {
+  const targetCanonical = normalizeClassName(className);
   if (scope?.grades?.length) {
-    const recGrade = gradeByValue(
-      scope.grades,
-      record.classId || record.className || record.classSection
-    );
-    if (recGrade && classId) return recGrade.id === String(classId);
+    const recGrade = gradeByValue(scope.grades, record.className || record.classSection);
+    if (recGrade && targetCanonical) return recGrade.name === targetCanonical;
   }
-  if (classId && record.classId && String(record.classId) === String(classId)) return true;
-  if (className && record.className && classKey(record.className) === classKey(className))
-    return true;
+  const recCanonical = normalizeClassName(record.className || (record.classSection ? String(record.classSection).split(/\s+[–—-]\s+/)[0] : ''));
+  if (targetCanonical && recCanonical) return recCanonical === targetCanonical;
+  if (className && record.className && classKey(record.className) === classKey(className)) return true;
   if (className && record.classSection) {
     const firstPart = String(record.classSection).split(/\s+[–—-]\s+/)[0];
     if (classKey(firstPart) === classKey(className)) return true;
@@ -337,10 +339,8 @@ export function parseDateRange({ date, startDate, endDate, month, year }) {
 
 function buildMongoFilter(query, scope = getAcademicScope()) {
   const {
-    classId,
     className,
     class: classParam,
-    sectionId,
     sectionName,
     section: sectionParam,
     date,
@@ -381,38 +381,38 @@ function buildMongoFilter(query, scope = getAcademicScope()) {
     filter.type = new RegExp(`^${escapeRegex(type)}$`, 'i');
   }
 
-  const cls = classParam || className || classId;
+  const cls = classParam || className;
   if (cls && cls !== 'all') {
     const matchedGrade = scope?.grades?.length ? gradeByValue(scope.grades, cls) : null;
+    const canonicalClass = matchedGrade?.name || normalizeClassName(cls);
     const classOr = [
       { className: new RegExp(`^${escapeRegex(cls)}$`, 'i') },
       { classSection: new RegExp(`^${escapeRegex(cls)}(?:\\s|$|-)`, 'i') },
-      { classId: cls },
     ];
-    if (matchedGrade) {
+    if (canonicalClass) {
+      const label = formatClassName(canonicalClass);
       classOr.push(
-        { classId: matchedGrade.id },
-        { className: new RegExp(`^${escapeRegex(matchedGrade.name)}$`, 'i') }
+        { className: canonicalClass },
+        { className: new RegExp(`^${escapeRegex(label)}$`, 'i') },
+        { classSection: new RegExp(`^${escapeRegex(label)}(?:\\s|$|-)`, 'i') }
       );
-      if (matchedGrade.code) classOr.push({ classId: matchedGrade.code });
     }
     filter.$and = filter.$and || [];
     filter.$and.push({ $or: classOr });
   }
 
-  const sec = sectionParam || sectionName || sectionId;
+  const sec = sectionParam || sectionName;
   if (sec && sec !== 'all') {
     const resolvedSec = sectionByValue(sec);
     const secOr = [
       { sectionName: new RegExp(`^${escapeRegex(sec)}$`, 'i') },
       { classSection: new RegExp(`-\\s*${escapeRegex(sec)}$`, 'i') },
-      { sectionId: sec },
     ];
     if (resolvedSec) {
       secOr.push(
-        { sectionId: resolvedSec.id },
-        { sectionName: new RegExp(`^${escapeRegex(resolvedSec.name)}$`, 'i') },
-        { classSection: new RegExp(`-\\s*${escapeRegex(resolvedSec.name)}$`, 'i') }
+        { sectionName: resolvedSec.name },
+        { sectionName: new RegExp(`^${escapeRegex(resolvedSec.label)}$`, 'i') },
+        { classSection: new RegExp(`-\\s*${escapeRegex(resolvedSec.label)}$`, 'i') }
       );
     }
     filter.$and = filter.$and || [];
@@ -437,10 +437,8 @@ function buildMongoFilter(query, scope = getAcademicScope()) {
 
 function filterFallbackList(list, query, timeZone = 'Asia/Kolkata', scope = getAcademicScope()) {
   const {
-    classId,
     className,
     class: classParam,
-    sectionId,
     sectionName,
     section: sectionParam,
     date,
@@ -453,8 +451,8 @@ function filterFallbackList(list, query, timeZone = 'Asia/Kolkata', scope = getA
   } = query;
 
   const dateRange = parseDateRange({ date, startDate, endDate, month, year });
-  const cls = (classParam || className || classId || '').trim();
-  const sec = (sectionParam || sectionName || sectionId || '').trim();
+  const cls = (classParam || className || '').trim();
+  const sec = (sectionParam || sectionName || '').trim();
   const matchedGrade =
     cls && cls !== 'all' && scope?.grades?.length ? gradeByValue(scope.grades, cls) : null;
 
@@ -479,18 +477,16 @@ function filterFallbackList(list, query, timeZone = 'Asia/Kolkata', scope = getA
 
     if (cls && cls !== 'all') {
       if (matchedGrade) {
-        if (
-          !isSameClassRecord(a, { scope, classId: matchedGrade.id, className: matchedGrade.name })
-        ) {
+        if (!isSameClassRecord(a, { scope, className: matchedGrade.name })) {
           return false;
         }
       } else {
-        const aCls = (
-          a.className ||
-          (a.classSection ? a.classSection.split(' - ')[0] : '') ||
-          String(a.classId || '')
-        ).toLowerCase();
-        if (aCls !== cls.toLowerCase() && !aCls.includes(cls.toLowerCase())) {
+        const canonicalTarget = normalizeClassName(cls);
+        const rawCls = a.className || (a.classSection ? a.classSection.split(' - ')[0] : '');
+        const canonicalRec = normalizeClassName(rawCls);
+        if (canonicalTarget && canonicalRec) {
+          if (canonicalTarget !== canonicalRec) return false;
+        } else if (rawCls.toLowerCase() !== cls.toLowerCase() && !rawCls.toLowerCase().includes(cls.toLowerCase())) {
           return false;
         }
       }
@@ -505,8 +501,7 @@ function filterFallbackList(list, query, timeZone = 'Asia/Kolkata', scope = getA
           a.sectionName ||
           (a.classSection && a.classSection.includes(' - ')
             ? a.classSection.split(' - ')[1]
-            : '') ||
-          String(a.sectionId || '')
+            : '')
         ).toLowerCase();
         if (aSec !== sec.toLowerCase()) return false;
       }
@@ -564,7 +559,7 @@ function extractAvailableFilters(records = [], scope = null, timeZone = 'Asia/Ko
 
 async function findDuplicateAttendance(
   req,
-  { dayKey, timeZone, type, classId, className, sectionId, sectionName, scope, excludeId = null }
+  { dayKey, timeZone, type, className, sectionName, scope, excludeId = null }
 ) {
   let candidates = [];
   if (checkFallback()) {
@@ -585,15 +580,15 @@ async function findDuplicateAttendance(
       if (type === 'teacher') {
         return isSameDepartmentRecord(rec, sectionName);
       }
-      if (!isSameClassRecord(rec, { scope, classId, className })) return false;
-      return sectionMatches(sectionId || sectionName, rec);
+      if (!isSameClassRecord(rec, { scope, className })) return false;
+      return sectionMatches(sectionName, rec);
     }) || null
   );
 }
 
 async function validateAndFormatMembers(
   req,
-  { rawList, type, scope, classId, resolvedSection, sectionName }
+  { rawList, type, scope, className, resolvedSection, sectionName }
 ) {
   if (!Array.isArray(rawList) || rawList.length === 0) {
     throw academicError('Attendance member list is required.');
@@ -680,13 +675,13 @@ async function validateAndFormatMembers(
     for (const member of formatted) {
       const enrollment = await findScopedEnrollment(req, member.studentId);
       const enrollmentGrade = enrollment
-        ? gradeByValue(scope.grades, enrollment.classId || enrollment.className)
+        ? gradeByValue(scope.grades, enrollment.className)
         : null;
       const sameClass = Boolean(
         enrollment &&
         enrollment.status !== 'completed' &&
         enrollment.promotionStatus !== 'passout' &&
-        (String(enrollment.classId) === String(classId) || enrollmentGrade?.id === classId)
+        (enrollment.className === className || enrollmentGrade?.name === className)
       );
       if (!sameClass || !sectionMatches(resolvedSection || sectionName, enrollment)) {
         throw academicError(
@@ -726,7 +721,7 @@ async function validateAndFormatMembers(
 }
 
 async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
-  let { classId, className, sectionId, sectionName, classSection } = body || {};
+  let { className, sectionName, classSection } = body || {};
   const { date, attendanceDate, attendanceTakenDate, takenBy, students, records, attendance } =
     body || {};
   const type = String(body?.type || 'student')
@@ -736,10 +731,6 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
   if (!['student', 'teacher'].includes(type)) {
     throw academicError('Attendance type must be student or teacher.');
   }
-
-  if (typeof classId === 'string' && /^CLASS_ID$/i.test(classId.trim())) classId = undefined;
-  if (typeof sectionId === 'string' && /^SECTION_ID$/i.test(sectionId.trim()))
-    sectionId = undefined;
 
   const rawList = students || attendance || records || [];
   if (!Array.isArray(rawList) || !rawList.length) {
@@ -773,40 +764,36 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
 
   let resolvedSection = null;
   if (type === 'teacher') {
-    classId = undefined;
-    sectionId = undefined;
     className = 'Teaching Staff';
     sectionName =
       String(sectionName || body?.department || 'All Departments').trim() || 'All Departments';
     classSection = `Staff - ${sectionName}`;
   } else {
     if (scope) {
-      const grade = academicGrade(scope, classId || className || classSection);
-      classId = grade.id;
+      const grade = academicGrade(scope, className || classSection);
       className = grade.name;
     } else {
-      className = String(className || classId || '').trim();
-      if (!className) {
-        throw academicError('Please select a class for student attendance.');
+      const canonicalClass = normalizeClassName(className || classSection);
+      if (!canonicalClass) {
+        throw academicError('Please select a valid class from Nursery to Class 12.');
       }
-      classId = classId ? String(classId).trim() : undefined;
+      className = canonicalClass;
     }
 
-    const secDesc = canonicalSectionDescriptor(sectionId, sectionName, classSection);
+    const secDesc = canonicalSectionDescriptor(sectionName, classSection);
     resolvedSection = secDesc.resolved;
-    sectionId = secDesc.sectionId;
-    sectionName = secDesc.sectionName;
-    if (!sectionId && !sectionName) {
-      throw academicError('Please select a section for student attendance.');
+    sectionName = resolvedSection?.name || normalizeSectionName(secDesc.sectionName);
+    if (!sectionName) {
+      throw academicError('Please select a valid section from Section A to Section Z.');
     }
-    classSection = className && sectionName ? `${className} - ${sectionName}` : classSection;
+    classSection = `${formatClassName(className)} - ${formatSectionName(sectionName)}`;
   }
 
   const formattedStudents = await validateAndFormatMembers(req, {
     rawList,
     type,
     scope,
-    classId,
+    className,
     resolvedSection,
     sectionName,
   });
@@ -815,9 +802,7 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
     dayKey,
     timeZone,
     type,
-    classId,
     className,
-    sectionId,
     sectionName,
     scope,
     excludeId,
@@ -826,7 +811,7 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
     const dupLabel =
       type === 'teacher'
         ? `Teacher & staff attendance for ${sectionName} on ${dayKey}`
-        : `Attendance for ${className} - ${sectionName || sectionId} on ${dayKey}`;
+        : `Attendance for ${formatClassName(className)} - ${formatSectionName(sectionName)} on ${dayKey}`;
     throw academicError(
       `${dupLabel} has already been recorded. You cannot take attendance for the same ${type === 'teacher' ? 'department' : 'class and section'} twice in a day.`,
       409
@@ -863,9 +848,7 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
       attendanceDateKey: dayKey,
       attendanceTakenDate: takenAt,
       type,
-      classId: classId || undefined,
-      sectionId: sectionId || undefined,
-      className,
+      className: type === 'teacher' ? undefined : className,
       sectionName,
       classSection,
       takenBy: takenByObj,
@@ -888,26 +871,24 @@ async function prepareAttendanceRequest(req, body, { excludeId = null } = {}) {
 
 async function buildDynamicClassSections(req, scope) {
   const byKey = new Map();
-  const addEntry = ({ classId, className, sectionId, sectionName, count = 0 }) => {
-    const grade = scope?.grades?.length ? gradeByValue(scope.grades, classId || className) : null;
-    const cId = grade ? grade.id : String(classId || className || '').trim();
-    const cName = grade ? grade.name : String(className || classId || '').trim();
-    const sec = sectionByValue(sectionId || sectionName);
-    const sId = sec ? sec.id : String(sectionId || sectionName || '').trim();
-    const sName = sec ? sec.name : String(sectionName || sectionId || '').trim();
-    if (!cId || !cName || !sId || !sName) return;
-    const key = `${cId}::${sId}`;
+  const addEntry = ({ className, sectionName, count = 0 }) => {
+    const grade = scope?.grades?.length ? gradeByValue(scope.grades, className) : null;
+    const cName = grade ? grade.name : normalizeClassName(className);
+    const sec = sectionByValue(sectionName);
+    const sName = sec ? sec.name : null;
+    if (!cName || !sName) return;
+    const key = `${cName}::${sName}`;
     const prev = byKey.get(key);
     if (prev) {
       prev.studentCount += count;
     } else {
       byKey.set(key, {
         key,
-        classId: cId,
         className: cName,
-        sectionId: sId,
         sectionName: sName,
-        classSection: `${cName} - ${sName}`,
+        classLabel: formatClassName(cName),
+        sectionLabel: formatSectionName(sName),
+        classSection: `${formatClassName(cName)} - ${formatSectionName(sName)}`,
         studentCount: count,
       });
     }
@@ -921,9 +902,7 @@ async function buildDynamicClassSections(req, scope) {
     ]);
     rooms.forEach((room) =>
       addEntry({
-        classId: room.classId,
         className: room.className,
-        sectionId: room.sectionId,
         sectionName: room.sectionName,
         count: 0,
       })
@@ -931,9 +910,7 @@ async function buildDynamicClassSections(req, scope) {
     enrollments.forEach((row) => {
       if (row.status === 'completed' || row.promotionStatus === 'passout') return;
       addEntry({
-        classId: row.classId,
         className: row.className,
-        sectionId: row.sectionId,
         sectionName: row.sectionName,
         count: 1,
       });
@@ -950,33 +927,29 @@ async function buildDynamicClassSections(req, scope) {
       : await Promise.all([
           ClassRoom.find({ status: 'active' }).lean(),
           Student.find({ status: { $nin: ['inactive', 'Passout', ...unavailableStudentStatuses] } })
-            .select('classId className class sectionId sectionName section')
+            .select('className class sectionName section')
             .lean(),
         ]);
     rooms.forEach((room) =>
       addEntry({
-        classId: room.classId,
         className: room.className,
-        sectionId: room.sectionId,
         sectionName: room.sectionName,
         count: 0,
       })
     );
     students.forEach((s) =>
       addEntry({
-        classId: s.classId,
         className: s.className || s.class,
-        sectionId: s.sectionId,
         sectionName: s.sectionName || s.section,
         count: 1,
       })
     );
   }
 
-  const gradeOrder = new Map((scope?.grades || []).map((g, idx) => [g.id, idx]));
+  const gradeOrder = new Map((scope?.grades || []).map((g, idx) => [g.name, idx]));
   return Array.from(byKey.values()).sort((a, b) => {
-    const ga = gradeOrder.has(a.classId) ? gradeOrder.get(a.classId) : Number.MAX_SAFE_INTEGER;
-    const gb = gradeOrder.has(b.classId) ? gradeOrder.get(b.classId) : Number.MAX_SAFE_INTEGER;
+    const ga = gradeOrder.has(a.className) ? gradeOrder.get(a.className) : Number.MAX_SAFE_INTEGER;
+    const gb = gradeOrder.has(b.className) ? gradeOrder.get(b.className) : Number.MAX_SAFE_INTEGER;
     if (ga !== gb) return ga - gb;
     return a.className.localeCompare(b.className) || a.sectionName.localeCompare(b.sectionName);
   });
@@ -1025,7 +998,6 @@ export const getAttendanceRecords = async (req, res) => {
     if (hasExactDayWindow) {
       const [allMatching, filtersPool] = await Promise.all([
         Attendance.find(filter)
-          .populate('classId', 'name code')
           .sort({ attendanceDate: -1, date: -1, attendanceTakenDate: -1, createdAt: -1 })
           .lean(),
         Attendance.find(
@@ -1053,7 +1025,6 @@ export const getAttendanceRecords = async (req, res) => {
     } else {
       const [rawRecords, rawTotal, filtersPool] = await Promise.all([
         Attendance.find(filter)
-          .populate('classId', 'name code')
           .sort({ attendanceDate: -1, date: -1, attendanceTakenDate: -1, createdAt: -1 })
           .skip(skip)
           .limit(limit)
@@ -1146,8 +1117,8 @@ export const getAttendanceStatusOverview = async (req, res) => {
       classSections = configured.map((item) => {
         const matched = dayRecords.find(
           (rec) =>
-            isSameClassRecord(rec, { scope, classId: item.classId, className: item.className }) &&
-            sectionMatches(item.sectionId, rec)
+            isSameClassRecord(rec, { scope, className: item.className }) &&
+            sectionMatches(item.sectionName, rec)
         );
         const counts = matched ? extractRecordCounts(matched) : null;
         return {
@@ -1167,17 +1138,16 @@ export const getAttendanceStatusOverview = async (req, res) => {
         };
       });
 
-      const reqClass = req.query.classId || req.query.className || req.query.class;
-      const reqSec = req.query.sectionId || req.query.sectionName || req.query.section;
+      const reqClass = req.query.className || req.query.class;
+      const reqSec = req.query.sectionName || req.query.section;
       if (reqClass && reqSec && reqClass !== 'all' && reqSec !== 'all') {
         const grade = scope?.grades?.length ? gradeByValue(scope.grades, reqClass) : null;
-        const cId = grade ? grade.id : reqClass;
-        const cName = grade ? grade.name : reqClass;
+        const cName = grade ? grade.name : normalizeClassName(reqClass) || reqClass;
         const secDesc = canonicalSectionDescriptor(reqSec, reqSec);
         existingRecord =
           dayRecords.find(
             (rec) =>
-              isSameClassRecord(rec, { scope, classId: cId, className: cName }) &&
+              isSameClassRecord(rec, { scope, className: cName }) &&
               sectionMatches(secDesc.resolved || reqSec, rec)
           ) || null;
       }
@@ -1261,7 +1231,7 @@ export const getAttendanceById = async (req, res) => {
       record = FallbackDb.findById('attendance', id);
     } else {
       if (isValidObjectId(id)) {
-        record = await Attendance.findById(id).populate('classId', 'name code');
+        record = await Attendance.findById(id);
       }
       if (!record) {
         record = FallbackDb.findById('attendance', id);
@@ -1352,9 +1322,7 @@ export const updateAttendance = async (req, res) => {
         existingRecord.attendanceDateKey ||
         existingRecord.attendanceDate ||
         existingRecord.date,
-      classId: req.body?.classId ?? existingRecord.classId,
       className: req.body?.className ?? existingRecord.className,
-      sectionId: req.body?.sectionId ?? existingRecord.sectionId,
       sectionName: req.body?.sectionName ?? existingRecord.sectionName,
       classSection: req.body?.classSection ?? existingRecord.classSection,
     };
@@ -1377,8 +1345,8 @@ export const updateAttendance = async (req, res) => {
       .filter((member) => excluded.has(attendanceMemberId(member)));
     if (hiddenMembers.length) {
       if (recordDayKey(prior, (await resolveSchoolClock(req)).timeZone) !== dayKey ||
-          String(prior.classId || prior.className) !== String(attendancePayload.classId || attendancePayload.className) ||
-          !sectionMatches(prior.sectionId || prior.sectionName, attendancePayload)) {
+          normalizeClassName(prior.className) !== normalizeClassName(attendancePayload.className) ||
+          !sectionMatches(prior.sectionName, attendancePayload)) {
         throw academicError('This register contains historical attendance. Keep its date and class placement.', 409);
       }
       attendancePayload.students = [...formattedStudents, ...hiddenMembers];
@@ -1431,8 +1399,8 @@ export const getAttendanceStats = async (req, res) => {
     const scope = getAcademicScope();
     const { timeZone, todayDay } = await resolveSchoolClock(req);
     const isTeacher = String(req.query.type || '').toLowerCase() === 'teacher';
-    const cls = req.query.class || req.query.className || req.query.classId;
-    const sec = req.query.section || req.query.sectionName || req.query.sectionId;
+    const cls = req.query.class || req.query.className;
+    const sec = req.query.section || req.query.sectionName;
 
     let totalMembersCount = 0;
     let totalClassesCount = 0;
@@ -1460,9 +1428,10 @@ export const getAttendanceStats = async (req, res) => {
           if (s.status === 'inactive' || s.status === 'Passout') return false;
           if (cls && cls !== 'all') {
             if (grade) {
-              if (String(s.classId) !== grade.id && classKey(s.className) !== classKey(grade.name))
+              const sCls = s.class || s.className;
+              if (sCls !== grade.name && classKey(sCls) !== classKey(grade.name))
                 return false;
-            } else if (classKey(s.className || s.class) !== classKey(cls)) {
+            } else if (normalizeClassName(s.class || s.className) !== normalizeClassName(cls) && classKey(s.class || s.className) !== classKey(cls)) {
               return false;
             }
           }
@@ -1489,10 +1458,11 @@ export const getAttendanceStats = async (req, res) => {
       } else {
         const stFilter = { status: { $nin: ['inactive', 'Passout', ...unavailableStudentStatuses] } };
         if (cls && cls !== 'all') {
+          const canonicalCls = normalizeClassName(cls);
           stFilter.$or = [
             { class: new RegExp(`^${escapeRegex(cls)}$`, 'i') },
             { className: new RegExp(`^${escapeRegex(cls)}$`, 'i') },
-            { classId: cls },
+            ...(canonicalCls ? [{ className: canonicalCls }, { class: formatClassName(canonicalCls) }] : []),
           ];
         }
         if (sec && sec !== 'all') {
@@ -1503,7 +1473,7 @@ export const getAttendanceStats = async (req, res) => {
               { section: new RegExp(`^${escapeRegex(sec)}$`, 'i') },
               { sectionName: new RegExp(`^${escapeRegex(sec)}$`, 'i') },
               ...(resolvedSec
-                ? [{ sectionId: resolvedSec.id }, { sectionName: resolvedSec.name }]
+                ? [{ sectionName: resolvedSec.name }, { section: resolvedSec.label }]
                 : []),
             ],
           });
@@ -1518,9 +1488,8 @@ export const getAttendanceStats = async (req, res) => {
       const matchingSections = configuredSections.filter((cs) => {
         if (hasClassFilter) {
           const matchesCls = clsGrade
-            ? String(cs.classId) === clsGrade.id ||
-              classKey(cs.className) === classKey(clsGrade.name)
-            : classKey(cs.className) === classKey(cls) || String(cs.classId) === String(cls);
+            ? cs.className === clsGrade.name
+            : cs.className === (normalizeClassName(cls) || cls);
           if (!matchesCls) return false;
         }
         if (hasSectionFilter && !sectionMatches(sec, cs)) return false;
@@ -1597,7 +1566,7 @@ export const getAttendanceStats = async (req, res) => {
       todayLeave += c.leave;
       const cKey = isTeacher
         ? classKey(r.sectionName || 'All Departments')
-        : `${r.classId || r.className}::${r.sectionId || r.sectionName}`;
+        : `${r.className}::${r.sectionName}`;
       if (cKey) todayMarkedClasses.add(cKey);
     });
 

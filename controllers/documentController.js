@@ -97,7 +97,6 @@ const resolveRecipient = async (recipientType, recipientId) => {
         idSnapshot: student.admissionNumber || student.id || student._id,
         additionalSnapshot: {
           class: student.class || student.className || '',
-          className: student.className || student.class || '',
           section: student.section || student.sectionName || '',
           rollNumber: student.rollNumber || '',
           academicYear: student.academicYear || '2025-2026',
@@ -161,9 +160,8 @@ const resolveRecipient = async (recipientType, recipientId) => {
       nameSnapshot: student.name,
       idSnapshot: student.admissionNumber,
       additionalSnapshot: {
-        class: student.class,
-        className: student.className,
-        section: student.section,
+        class: student.class || student.className,
+        section: student.section || student.sectionName,
         rollNumber: student.rollNumber,
         academicYear: student.academicYear,
         bloodGroup: student.bloodGroup,
@@ -222,7 +220,7 @@ async function certificatePlacement(req, recipientType, recipientId) {
   if (String(recipientType).toLowerCase() === 'student') {
     const enrollment = await findScopedEnrollment(req, recipientId);
     if (!enrollment) throw academicError('The recipient has no enrollment in the selected academic session.', 409);
-    fields.classId = enrollment.classId;
+    fields.className = enrollment.className;
   }
   return fields;
 }

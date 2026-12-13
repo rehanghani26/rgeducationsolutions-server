@@ -169,7 +169,7 @@ async function resolveStudentForAi(args, context) {
     const grade = args.class ? gradeByValue(scope.grades, args.class) : null;
     const resolvedSec = args.section ? sectionByValue(args.section) : null;
     const pool = roster.filter((s) => {
-      if (grade && String(s.classId) !== grade.id && classKey(s.className) !== classKey(grade.name)) return false;
+      if (grade && classKey(s.class || s.className) !== classKey(grade.name)) return false;
       if (resolvedSec && !sectionMatches(resolvedSec, s)) return false;
       return true;
     });
@@ -388,11 +388,11 @@ export const attendanceToolDefinitions = [
         },
         class: {
           type: "string",
-          description: 'Optional class name or ID (e.g. "Class 1", "Class 10").',
+          description: 'Optional class name (e.g. "CLASS_1", "Class 10").',
         },
         section: {
           type: "string",
-          description: 'Optional section name or ID (e.g. "Section A", "A", "sec-a").',
+          description: 'Optional section name (e.g. "SECTION_A", "Section A", "A").',
         },
         department: {
           type: "string",
@@ -637,7 +637,7 @@ export const attendanceToolExecutors = {
         const grade = scope?.grades?.length ? gradeByValue(scope.grades, args.class) : null;
         sections = sections.filter((s) =>
           grade
-            ? String(s.classId) === grade.id || classKey(s.className) === classKey(grade.name)
+            ? classKey(s.className) === classKey(grade.name)
             : classKey(s.className) === classKey(args.class)
         );
       }
@@ -696,8 +696,8 @@ export const attendanceToolExecutors = {
       type: type === "all" ? "all" : type === "teacher" ? "teacher" : "student",
       limit: 200,
     };
-    if (args.class || args.classId) query.class = args.class || args.classId;
-    if (args.section || args.sectionId) query.section = args.section || args.sectionId;
+    if (args.class) query.class = args.class;
+    if (args.section) query.section = args.section;
     if (type === "teacher" && args.department) query.section = args.department;
 
     const [recResult, statusResult] = await Promise.all([
@@ -860,7 +860,7 @@ export const attendanceToolExecutors = {
       ...(args.endDate ? { endDate: args.endDate } : {}),
       ...(args.month ? { month: String(args.month) } : {}),
       ...(args.year ? { year: String(args.year) } : {}),
-      ...(args.class || args.classId ? { class: args.class || args.classId } : {}),
+      ...(args.class ? { class: args.class } : {}),
       ...(args.section ? { section: args.section } : {}),
       ...(type === "teacher" && args.department ? { section: args.department } : {}),
     };
@@ -1052,8 +1052,8 @@ export const attendanceToolExecutors = {
         if (s.status === "inactive" || s.status === "Passout") return false;
         if (args.class) {
           if (grade) {
-            if (String(s.classId) !== grade.id && classKey(s.className) !== classKey(grade.name)) return false;
-          } else if (classKey(s.className || s.class) !== classKey(args.class)) {
+            if (classKey(s.class || s.className) !== classKey(grade.name)) return false;
+          } else if (classKey(s.class || s.className) !== classKey(args.class)) {
             return false;
           }
         }
@@ -1225,9 +1225,7 @@ export const attendanceToolExecutors = {
     }
 
     // Load active roster + approved leaves
-    let resolvedClassId = args.class;
     let resolvedClassName = args.class;
-    let resolvedSectionId = args.section;
     let resolvedSectionName = args.section;
     let rosterMembers = [];
 
@@ -1237,21 +1235,19 @@ export const attendanceToolExecutors = {
         return { success: false, error: `Class "${args.class}" does not match any grade in the current academic session.` };
       }
       if (grade) {
-        resolvedClassId = grade.id;
         resolvedClassName = grade.name;
       }
       const secDesc = sectionByValue(args.section);
       if (!secDesc) {
         return { success: false, error: `Section "${args.section}" is not valid.` };
       }
-      resolvedSectionId = secDesc.id;
       resolvedSectionName = secDesc.name;
 
       let studentsList = [];
       if (scope) {
         studentsList = (await scopedStudentRoster(req, { personal: false })).filter((s) => {
           if (s.status === "inactive" || s.status === "Passout") return false;
-          if (grade && String(s.classId) !== grade.id && classKey(s.className) !== classKey(grade.name)) return false;
+          if (grade && classKey(s.class || s.className) !== classKey(grade.name)) return false;
           if (!sectionMatches(secDesc, s)) return false;
           return true;
         });
@@ -1418,8 +1414,6 @@ export const attendanceToolExecutors = {
       type,
       ...(type === "student"
         ? {
-            classId: resolvedClassId,
-            sectionId: resolvedSectionId,
             className: resolvedClassName,
             sectionName: resolvedSectionName,
           }

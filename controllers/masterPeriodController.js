@@ -1,7 +1,7 @@
 import {
   defaultMasterPeriod, listClassTimetables, listMasterPeriods, removeMasterPeriod, saveMasterPeriod, setDefaultMasterPeriod, writePeriodRecords,
 } from '../services/masterPeriodService.js';
-import { classKey, gradeByValue, sectionNamesById } from '../utils/academicClass.js';
+import { classKey, gradeByValue, normalizeSectionName } from '../utils/academicClass.js';
 import { academicFields, academicGrade, getAcademicScope } from '../utils/academicScope.js';
 import { procurementError, recordId, recordIds, sendProcurementError } from '../utils/procurementValues.js';
 import { sendCreated, sendSuccess } from '../utils/responseUtil.js';
@@ -48,14 +48,13 @@ const matchesType = (timetable, type) => (timetable.scheduleType || 'regular') =
 const normalizeClassKey = (key) => classKey(key).replace(/\s+[-\u2013\u2014]\s+/g, ' - ');
 
 function timetableTarget(row, grades) {
-  const [classFromKey, sectionFromKey] = classKey(row.classSectionKey).split(/\s+[-\u2013\u2014]\s+|_(?=sec-)/, 2);
-  const grade = gradeByValue(grades, row.classId) || gradeByValue(grades, row.className) || gradeByValue(grades, classFromKey);
-  const sectionName = Object.hasOwn(sectionNamesById, row.sectionId) ? sectionNamesById[row.sectionId]
-    : row.sectionName || sectionFromKey || row.sectionId;
+  const [classFromKey, sectionFromKey] = classKey(row.classSectionKey).split(/\s+[-\u2013\u2014]\s+/, 2);
+  const grade = gradeByValue(grades, row.className) || gradeByValue(grades, classFromKey);
+  const rawSection = row.sectionName || sectionFromKey || '';
+  const sectionName = normalizeSectionName(rawSection) || rawSection;
   return {
-    classId: String(grade?.id || row.classId || ''),
     className: classKey(grade?.name || row.className || classFromKey),
-    section: classKey(sectionName).replace(/^(section\s+|sec-)/, ''),
+    section: classKey(sectionName).replace(/^section\s+/, ''),
   };
 }
 
@@ -63,54 +62,57 @@ function sameTimetableSection(record, target, grades) {
   if (normalizeClassKey(record.classSectionKey) === normalizeClassKey(target.classSectionKey)) return true;
   const existing = timetableTarget(record, grades);
   const desired = timetableTarget(target, grades);
-  const sameClass = (existing.classId && existing.classId === desired.classId) ||
-    (existing.className && existing.className === desired.className);
-  return sameClass && desired.section && existing.section === desired.section;
+  return existing.className && existing.className === desired.className && desired.section && existing.section === desired.section;
 }
 
 export const getClassTimetable = handle(async (req, res) => {
-  const { classSection, classId, className, scheduleType = 'regular' } = req.query;
+  const { classSection, className, scheduleType = 'regular' } = req.query;
   const target = className || classSection;
   const exactSection = Boolean(classSection && /\s[-\u2013\u2014]\s/.test(classSection));
   const timetables = await listClassTimetables(req, scheduleType);
 
-  if (!target && !classId) return sendData(res, { timetables });
+  if (!target) return sendData(res, { timetables });
   const timetable = timetables.find((item) => item.classSectionKey === target ||
-    (!exactSection && (item.className === target || (classId && String(item.classId) === String(classId)))));
+    (!exactSection && item.className === target));
   return sendData(res, { timetable: timetable || null, timetables });
 });
 
-async function saveTimetables(req, sectionIds) {
+async function saveTimetables(req, sectionNames) {
   const {
-    classSectionKey, classId = '', sectionId = '', className, sectionName = '',
+    classSectionKey, className = '', sectionName = '',
     scheduleType = 'regular', masterPeriodId, allocations = [], timetableId, createOnly,
   } = req.body || {};
-  const target = className || classSectionKey || classId;
-  if (!timetableId && !target) throw procurementError('className or classId is required.');
-  if (sectionIds && timetableId) throw procurementError('Edit saved timetables individually.');
-  if (sectionIds && !['regular', 'exam'].includes(scheduleType)) throw procurementError('Choose a regular or exam schedule.');
+  const target = className || classSectionKey;
+  if (!timetableId && !target) throw procurementError('className is required.');
+  if (sectionNames && timetableId) throw procurementError('Edit saved timetables individually.');
+  if (sectionNames && !['regular', 'exam'].includes(scheduleType)) throw procurementError('Choose a regular or exam schedule.');
   if (!Array.isArray(allocations)) throw procurementError('Provide a list of period allocations.');
   const scope = getAcademicScope();
-  const grade = sectionIds && scope ? academicGrade(scope, classId || target) : null;
+  const grade = sectionNames && scope ? academicGrade(scope, target) : null;
   const gradeName = grade?.name || className || target;
-  const create = Boolean(sectionIds) || createOnly === true;
+  const create = Boolean(sectionNames) || createOnly === true;
 
   return writePeriodRecords(req, ['classTimetables', 'masterPeriods', 'classRooms'], async (store, session) => {
     const rooms = scope ? await store.find('classRooms', session) : [];
-    const findRoom = (id, section) => rooms.find((room) =>
-      room.classId === id && room.sectionId === section && room.status !== 'archived');
-    const destinations = sectionIds ? sectionIds.map((id) => {
-      const gradeId = grade?.id || classId;
-      const name = findRoom(gradeId, id)?.sectionName || (Object.hasOwn(sectionNamesById, id) && sectionNamesById[id]);
-      if (!name) throw procurementError('Choose a section configured for this class and session.');
-      return { classId: gradeId, className: gradeName, sectionId: id, sectionName: name, classSectionKey: gradeName + ' - ' + name };
-    }) : [{ classSectionKey: classSectionKey || target, classId, className: target, sectionId, sectionName }];
+    const findRoom = (clsName, secName) => rooms.find((room) =>
+      room.className === clsName && room.sectionName === secName && room.status !== 'archived');
+    const destinations = sectionNames ? sectionNames.map((rawSection) => {
+      const canonicalSec = normalizeSectionName(rawSection);
+      if (!canonicalSec) throw procurementError('Choose a valid section from Section A to Section Z.');
+      const room = findRoom(gradeName, canonicalSec);
+      const name = room?.sectionName || canonicalSec;
+      return { className: gradeName, sectionName: name, classSectionKey: gradeName + ' - ' + name };
+    }) : [{
+      classSectionKey: classSectionKey || (sectionName ? `${target} - ${normalizeSectionName(sectionName) || sectionName}` : target),
+      className: grade?.name || className || target.split(/\s+[-\u2013\u2014]\s+/)[0],
+      sectionName: normalizeSectionName(sectionName) || sectionName,
+    }];
     const entries = (await store.find('classTimetables', session)).filter((item) => matchesType(item, scheduleType));
     const matches = destinations.map((destination) => {
       const existing = timetableId
         ? entries.find((item) => recordIds(item).includes(String(timetableId)))
         : entries.find((item) => item.classSectionKey === destination.classSectionKey ||
-          (destination.classId && destination.sectionId && String(item.classId) === String(destination.classId) && item.sectionId === destination.sectionId) ||
+          (destination.className && destination.sectionName && item.className === destination.className && item.sectionName === destination.sectionName) ||
           (create && sameTimetableSection(item, destination, scope?.grades || [])));
       if (timetableId && !existing) throw procurementError('This timetable is no longer available.', 404);
       if (create && existing) {
@@ -133,10 +135,10 @@ async function saveTimetables(req, sectionIds) {
     for (const { destination, existing: saved } of matches) {
       const fields = { masterPeriodId: linkedId, allocations };
       if (!timetableId) Object.assign(fields, {
-        ...destination, classId: destination.classId || saved?.classId || '', scheduleType,
+        ...destination, className: destination.className || saved?.className || '', scheduleType,
       });
       if (scope) Object.assign(fields, academicFields(scope, 'classTimetables', fields, { creating: !saved }));
-      const room = scheduleType === 'regular' && findRoom(fields.classId || saved?.classId, fields.sectionId || saved?.sectionId);
+      const room = scheduleType === 'regular' && findRoom(fields.className || saved?.className, fields.sectionName || saved?.sectionName);
       const link = room && (!room.timetableId || (saved && String(room.timetableId) === String(recordId(saved))));
       if (link) fields.classRoomId = recordId(room);
       const timetable = saved ? await store.update('classTimetables', recordId(saved), fields)
@@ -154,13 +156,16 @@ export const saveClassTimetable = handle(async (req, res) => {
 });
 
 export const createSectionTimetables = handle(async (req, res) => {
-  const { sectionIds } = req.body || {};
-  if (!Array.isArray(sectionIds) || sectionIds.length === 0 ||
-      sectionIds.some((id) => typeof id !== 'string' || id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))) {
+  const rawSections = req.body?.sectionNames;
+  if (!Array.isArray(rawSections) || rawSections.length === 0) {
     throw procurementError('Choose one or more available sections.');
   }
-  if (new Set(sectionIds).size !== sectionIds.length) throw procurementError('Choose each section once.');
-  const timetables = await saveTimetables(req, sectionIds);
+  const sectionNames = rawSections.map((val) => normalizeSectionName(val));
+  if (sectionNames.some((val) => !val)) {
+    throw procurementError('Choose valid sections from Section A to Section Z.');
+  }
+  if (new Set(sectionNames).size !== sectionNames.length) throw procurementError('Choose each section once.');
+  const timetables = await saveTimetables(req, sectionNames);
   return sendCreated(res, 'Section timetables created.', { timetables }, { timetables });
 });
 
@@ -171,7 +176,7 @@ export const deleteClassTimetable = handle(async (req, res) => {
     const exact = entries.find((entry) => recordIds(entry).includes(id));
     if (!exact && req.query.byId === 'true') throw procurementError('This timetable is no longer available.', 404);
     const targets = exact ? [exact] : entries.filter((entry) =>
-      [entry.classSectionKey, entry.className, String(entry.classId)].includes(id));
+      [entry.classSectionKey, entry.className].includes(id));
     if (!targets.length) return;
     const ids = new Set(targets.map((entry) => String(recordId(entry))));
     const rooms = session.sessionId ? await store.find('classRooms', session) : [];

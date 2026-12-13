@@ -75,12 +75,10 @@ export const isAllSections = (value) => {
 
 const enrichFallbackStudent = (student) => {
   if (!student) return null;
-  const classRecord = student.classId ? FallbackDb.findById("classes", student.classId) : null;
-  const sectionRecord = student.sectionId ? FallbackDb.findById("sections", student.sectionId) : null;
   return {
     ...student,
-    className: student.className || student.class || classRecord?.name || student.classId,
-    sectionName: student.sectionName || student.section || sectionRecord?.name || student.sectionId,
+    className: student.className || student.class || '',
+    sectionName: student.sectionName || student.section || '',
   };
 };
 
@@ -164,17 +162,16 @@ export const matchesLearnerScope = (record, student) => {
   if (!record || !student) return false;
 
   const classMatches = matchesAny(
-    [record.className, record.class, record.classId],
-    [student.className, student.class, student.classId, student.classDetails?.name]
+    [record.className, record.class],
+    [student.class, student.className, student.classDetails?.name]
   );
 
-  const recordSectionValues = [record.sectionName, record.section, record.sectionId];
+  const recordSectionValues = [record.sectionName, record.section];
   const sectionMatches =
     recordSectionValues.some(isAllSections) ||
     matchesAny(recordSectionValues, [
-      student.sectionName,
       student.section,
-      student.sectionId,
+      student.sectionName,
       student.sectionDetails?.name,
     ]);
 
@@ -188,13 +185,13 @@ const teacherClassScopeMatch = (record, teacher) => {
   if (!assignedClasses.length) return false;
 
   const classMatches = matchesAny(
-    [record.className, record.class, record.classId],
+    [record.className, record.class],
     assignedClasses
   );
   const sectionMatches =
     !assignedSections.length ||
-    [record.sectionName, record.section, record.sectionId].some(isAllSections) ||
-    matchesAny([record.sectionName, record.section, record.sectionId], assignedSections);
+    [record.sectionName, record.section].some(isAllSections) ||
+    matchesAny([record.sectionName, record.section], assignedSections);
 
   return classMatches && sectionMatches;
 };
@@ -241,27 +238,20 @@ export const filterRecordsForUser = async (req, records, { hideDraftForLearners 
 
 const classSectionMongoFilterForStudent = (student) => {
   if (!student) return { _id: null };
-  const classValues = compact([student.className, student.class, student.classId]);
-  const sectionValues = compact([student.sectionName, student.section, student.sectionId]);
+  const classValues = compact([student.className, student.class]);
+  const sectionValues = compact([student.sectionName, student.section]);
 
   if (!classValues.length) return { _id: null };
 
   return {
     $and: [
-      {
-        $or: [
-          { className: { $in: classValues } },
-          { classId: { $in: classValues } },
-        ],
-      },
+      { className: { $in: classValues } },
       {
         $or: [
           { sectionName: { $in: sectionValues } },
-          { sectionId: { $in: sectionValues } },
           { sectionName: { $in: ["All Sections", "All", ""] } },
           { sectionName: { $exists: false } },
-          { sectionId: null },
-          { sectionId: { $exists: false } },
+          { sectionName: null },
         ],
       },
     ],
@@ -295,12 +285,7 @@ export const buildScopedMongoFilter = async (
     const assignedClasses = teacher?.classesAssigned || teacher?.assignedClasses || [];
     const assignedSections = teacher?.sectionsAssigned || teacher?.assignedSections || [];
     if (assignedClasses.length) {
-      const classClause = {
-        $or: [
-          { className: { $in: assignedClasses } },
-          { classId: { $in: assignedClasses } },
-        ],
-      };
+      const classClause = { className: { $in: assignedClasses } };
       if (assignedSections.length) {
         or.push({
           $and: [
@@ -308,10 +293,9 @@ export const buildScopedMongoFilter = async (
             {
               $or: [
                 { sectionName: { $in: assignedSections } },
-                { sectionId: { $in: assignedSections } },
                 { sectionName: { $in: ["All Sections", "All", ""] } },
                 { sectionName: { $exists: false } },
-                { sectionId: null },
+                { sectionName: null },
               ],
             },
           ],

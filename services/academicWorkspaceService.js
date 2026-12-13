@@ -12,8 +12,8 @@ import { readProcurement } from './procurementStore.js';
 
 const teacherName = (teacher) => teacher?.name || [teacher?.firstName, teacher?.lastName].filter(Boolean).join(' ');
 const versioned = (row) => Boolean(row.classRoomId && row.subjectId);
-const roomSummary = ({ _id, id, classId, className, sectionId, sectionName, classTeacherId, classTeacherName, timetableId, studentCount, status }) => ({
-  id: idOf(_id || id), classId, className, sectionId, sectionName, classTeacherId: idOf(classTeacherId),
+const roomSummary = ({ _id, id, className, sectionName, classTeacherId, classTeacherName, timetableId, studentCount, status }) => ({
+  id: idOf(_id || id), className, sectionName, classTeacherId: idOf(classTeacherId),
   classTeacherName, timetableId: idOf(timetableId), studentCount: studentCount || 0, status,
 });
 
@@ -55,16 +55,16 @@ export async function readAcademicWorkspace(req) {
   )));
   return {
     manage, readOnly: scope.readOnly, teacherId, sessionName: scope.session.sessionName,
-    classMaster: classMaster.map(({ id, name, code, sortOrder, virtual }) => ({ id, name, code, sortOrder, virtual })),
+    classMaster: classMaster.map(({ name, label, sortOrder }) => ({ name, label, sortOrder })),
     rooms: visibleRooms.map((room) => ({
       ...roomSummary(room),
       ...(manage && { openRequests: activeCourses.filter((course) =>
         idOf(course.classRoomId) === idOf(room) && course.changeRequest?.note && !course.changeRequest.resolvedAt).length }),
     })),
-    classes: manage ? scope.grades.map(({ id, name, code }) => {
-      const plan = plans.find((row) => idOf(row.classId) === id);
+    classes: manage ? scope.grades.map(({ name, label }) => {
+      const plan = plans.find((row) => row.className === name);
       return {
-        id, name, code, status: plan?.status || (plan ? 'legacy' : 'unplanned'),
+        name, label, status: plan?.status || (plan ? 'legacy' : 'unplanned'),
         version: plan?.published?.version || 0, subjectCount: plan?.published?.subjects?.length || 0,
       };
     }) : [],
@@ -91,9 +91,9 @@ async function classroomTimetable(store, scope, room) {
   const linked = await store.get('classTimetables', room.timetableId);
   const matches = (timetable) => timetable && idOf(timetable.sessionId) === scope.sessionId &&
     timetable.scheduleType !== 'exam' && (idOf(timetable.classRoomId) === idOf(room) ||
-      (!timetable.classRoomId && timetable.classId === room.classId && timetable.sectionId === room.sectionId));
+      (!timetable.classRoomId && timetable.className === room.className && timetable.sectionName === room.sectionName));
   if (matches(linked)) return linked.allocations || [];
-  const match = { sessionId: scope.sessionId, classId: room.classId, sectionId: room.sectionId };
+  const match = { sessionId: scope.sessionId, className: room.className, sectionName: room.sectionName };
   const timetables = (await store.find('classTimetables', match)).filter(matches);
   const exact = timetables.find((row) => idOf(row.classRoomId) === idOf(room));
   return (exact || (timetables.length === 1 ? timetables[0] : null))?.allocations || [];
@@ -124,7 +124,7 @@ export async function readClassroomAcademics(req, roomId) {
   const [teacher, courses, plan, teachers, timetable] = await Promise.all([
     manage ? null : teacherForAccount(store, req),
     store.find('curriculums', { sessionId: scope.sessionId, classRoomId: roomId }),
-    store.one('syllabus', { sessionId: scope.sessionId, classId: room.classId }),
+    store.one('syllabus', { sessionId: scope.sessionId, className: room.className }),
     store.find('teachers'), classroomTimetable(store, scope, room),
   ]);
   const teacherId = idOf(teacher);
@@ -208,7 +208,7 @@ export async function updateClassroomSubject(req, roomId, subjectId, action) {
     const teacher = manage ? null : await teacherForAccount(store, req);
     requireAcademicAccess(manage || (teacher && idOf(course?.teacherId) === idOf(teacher)));
     checkRevision(course, revision);
-    const plan = await store.one('syllabus', { sessionId: scope.sessionId, classId: room.classId });
+    const plan = await store.one('syllabus', { sessionId: scope.sessionId, className: room.className });
     const subject = plan?.published?.subjects?.find((row) => row.subjectId === subjectId);
     if (!subject || plan.published.version !== req.body.syllabusVersion) {
       throw academicError('The published syllabus changed. Reload this classroom and try again.', 409);
@@ -234,7 +234,7 @@ export async function updateClassroomSubject(req, roomId, subjectId, action) {
     const data = { ...changes, revision: revision + 1 };
     if (course) return store.update('curriculums', idOf(course), data);
     return store.create('curriculums', {
-      ...data, sessionId: scope.sessionId, classId: room.classId, className: room.className,
+      ...data, sessionId: scope.sessionId, className: room.className,
       sectionName: room.sectionName, classRoomId: roomId, subjectId,
     });
   });
@@ -254,12 +254,12 @@ export async function readPersonalAcademics(req) {
   const match = { sessionId: scope.sessionId, studentId: student.id };
   const enrollment = await store.one('studentSessionHistories', match);
   if (!enrollment) return response;
-  const grade = scope.grades.find(({ id }) => id === idOf(enrollment.classId));
+  const grade = scope.grades.find(({ name }) => name === enrollment.className);
   const room = enrollment.classRoomId ? await store.get('classRooms', enrollment.classRoomId) : null;
-  const classroom = room && idOf(room.sessionId) === scope.sessionId && room.classId === enrollment.classId
-    && room.sectionId === enrollment.sectionId ? room : null;
+  const classroom = room && idOf(room.sessionId) === scope.sessionId && room.className === enrollment.className
+    && room.sectionName === enrollment.sectionName ? room : null;
   const [plan, courses, timetable, results] = await Promise.all([
-    grade ? store.one('syllabus', { sessionId: scope.sessionId, classId: grade.id }) : null,
+    grade ? store.one('syllabus', { sessionId: scope.sessionId, className: grade.name }) : null,
     classroom ? store.find('curriculums', { sessionId: scope.sessionId, classRoomId: idOf(classroom) }) : [],
     classroomTimetable(store, scope, classroom),
     store.find('results', { ...match, status: 'published' }),

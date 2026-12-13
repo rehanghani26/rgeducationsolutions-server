@@ -12,10 +12,10 @@ import {
 
 export async function findClassSyllabus(store, scope, grade) {
   const match = { sessionId: scope.sessionId };
-  const record = await store.one('syllabus', { ...match, classId: grade.id });
+  const record = await store.one('syllabus', { ...match, className: grade.name });
   if (record) return record;
   const matches = (await store.find('syllabus', match)).filter((row) =>
-    gradeByValue(scope.grades, row.classId || row.className)?.id === grade.id);
+    gradeByValue(scope.grades, row.className)?.name === grade.name);
   if (matches.length > 1) throw academicError('Multiple older syllabus records match this class. Review them before editing.', 409);
   return matches[0] || null;
 }
@@ -24,7 +24,6 @@ export function publishedSyllabus(record) {
   if (!record?.published) return null;
   const { version, description, subjects, publishedAt } = record.published;
   return {
-    classId: record.classId,
     className: record.className,
     academicYear: record.academicYear,
     version, description, subjects, publishedAt,
@@ -49,40 +48,40 @@ function draftSubjects(record, catalog) {
   });
 }
 
-export async function readSyllabusDraft(req, classId) {
+export async function readSyllabusDraft(req, className) {
   requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "VIEW_SYLLABUS_DRAFT"));
   const scope = academicsScope();
-  const grade = academicGrade(scope, classId);
+  const grade = academicGrade(scope, className);
   const store = readProcurement(req);
   const [record, subjects, books] = await Promise.all([
     findClassSyllabus(store, scope, grade), store.find('subjects'), store.find('books'),
   ]);
   return {
-    draft: { ...(record || {}), classId: grade.id, className: grade.name, subjects: draftSubjects(record, subjects) },
+    draft: { ...(record || {}), className: grade.name, subjects: draftSubjects(record, subjects) },
     subjects: subjects.map(({ _id, id, name, code }) => ({ id: idOf(_id || id), name, code })),
     books: books.map(({ _id, id, title, author, isbn }) => ({ id: idOf(_id || id), title, author, isbn })),
   };
 }
 
-export async function readPublishedSyllabuses(req, classId) {
+export async function readPublishedSyllabuses(req, className) {
   const role = roleOf(req);
   const personal = ['student', 'parent'].includes(role);
   requireAcademicAccess(allowsRoleAccess(req.roleAccess, 'syllabus'));
   const scope = academicsScope();
   const store = readProcurement(req);
-  let gradeIds = new Set(scope.grades.map(({ id }) => id));
+  let gradeNames = new Set(scope.grades.map(({ name }) => name));
   if (personal) {
     const students = await linkedStudents(store, req);
     const enrollments = await Promise.all(students.map((student) => store.one('studentSessionHistories', {
       sessionId: scope.sessionId, studentId: idOf(student),
     })));
-    gradeIds = new Set(enrollments.filter(Boolean).map(({ classId: enrolledClass }) => idOf(enrolledClass)));
+    gradeNames = new Set(enrollments.filter(Boolean).map(({ className: enrolledClass }) => enrolledClass));
   }
-  const grade = classId ? academicGrade(scope, classId) : null;
-  if (grade) requireAcademicAccess(gradeIds.has(grade.id));
+  const grade = className ? academicGrade(scope, className) : null;
+  if (grade) requireAcademicAccess(gradeNames.has(grade.name));
   const rows = await store.find('syllabus', { sessionId: scope.sessionId });
-  const published = rows.filter((row) => gradeIds.has(idOf(row.classId))).map(publishedSyllabus).filter(Boolean);
-  return grade ? { syllabus: published.find((row) => idOf(row.classId) === grade.id) || null } : { syllabuses: published };
+  const published = rows.filter((row) => gradeNames.has(row.className)).map(publishedSyllabus).filter(Boolean);
+  return grade ? { syllabus: published.find((row) => row.className === grade.name) || null } : { syllabuses: published };
 }
 
 function requireList(value, limit, label) {
@@ -135,17 +134,17 @@ function normalizeSubjects(input, catalog, books) {
   });
 }
 
-export async function saveSyllabusDraft(req, classId) {
+export async function saveSyllabusDraft(req, className) {
   requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "EDIT_CURRICULUM"));
   const scope = academicsScope();
-  const grade = academicGrade(scope, classId);
+  const grade = academicGrade(scope, className);
   const { revision, description, subjects } = req.body;
   return writeAcademics(req, scope, ['syllabus', 'subjects', 'books'], async (store) => {
     const record = await findClassSyllabus(store, scope, grade);
     checkRevision(record, revision);
     const normalized = normalizeSubjects(subjects, await store.find('subjects'), await store.find('books'));
     const data = {
-      classId: grade.id, className: grade.name, academicYear: scope.session.sessionName,
+      className: grade.name, academicYear: scope.session.sessionName,
       description: cleanText(description).slice(0, 1000), subjects: normalized,
       status: 'draft', reviewNote: '', revision: revision + 1,
     };
@@ -155,10 +154,10 @@ export async function saveSyllabusDraft(req, classId) {
   });
 }
 
-export async function changeSyllabusStatus(req, classId) {
+export async function changeSyllabusStatus(req, className) {
   requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "PUBLISH_SYLLABUS"));
   const scope = academicsScope();
-  const grade = academicGrade(scope, classId);
+  const grade = academicGrade(scope, className);
   const { action, revision, note } = req.body;
   return writeAcademics(req, scope, ['syllabus', 'subjects', 'books'], async (store) => {
     const record = await findClassSyllabus(store, scope, grade);
@@ -186,10 +185,10 @@ export async function changeSyllabusStatus(req, classId) {
   });
 }
 
-export async function copyPublishedSyllabus(req, classId) {
+export async function copyPublishedSyllabus(req, className) {
   requireAcademicAccess(allowsRoleAccess(req.roleAccess, "syllabus", "EDIT_CURRICULUM"));
   const scope = academicsScope();
-  const grade = academicGrade(scope, classId);
+  const grade = academicGrade(scope, className);
   const sourceId = cleanText(req.query.sourceSessionId);
   const context = tenantContext.getStore();
   const source = await tenantContext.run({ ...context, academicScope: null }, async () => {
@@ -198,7 +197,7 @@ export async function copyPublishedSyllabus(req, classId) {
     if (!session || session.status !== 'completed' || sourceId === scope.sessionId) {
       throw academicError('Choose a completed session to copy from.');
     }
-    return store.one('syllabus', { sessionId: sourceId, classId: grade.id });
+    return store.one('syllabus', { sessionId: sourceId, className: grade.name });
   });
   if (!source?.published) throw academicError('This class has no published syllabus in that session.', 404);
   return { description: source.published.description, subjects: source.published.subjects };

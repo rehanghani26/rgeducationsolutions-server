@@ -80,18 +80,23 @@ export const getStats = async (req, res) => {
         if (!student) {
           return sendNotFound(res, "Student profile not found");
         }
-        const classDetails = FallbackDb.findById("classes", student.classId);
-        const sectionDetails = FallbackDb.findById("sections", student.sectionId);
+        const className = student.className || student.class || "";
+        const sectionName = student.sectionName || student.section || "";
         let classTeacherName = "—";
-        if (sectionDetails?.classTeacher) {
-          const ct = FallbackDb.findById("teachers", sectionDetails.classTeacher);
+        const room = (FallbackDb.find("classRooms") || []).find(
+          (r) => r.className === className && r.sectionName === sectionName
+        );
+        if (room?.classTeacherName) {
+          classTeacherName = room.classTeacherName;
+        } else if (room?.classTeacherId) {
+          const ct = FallbackDb.findById("teachers", room.classTeacherId);
           if (ct) classTeacherName = ct.name;
         }
 
         // Attendance rate
         const allAttendance = FallbackDb.find("attendance") || [];
         const classAttendance = allAttendance.filter(
-          (a) => a.classId === student.classId
+          (a) => a.className === className
         );
         let presentCount = 0;
         let absentCount = 0;
@@ -129,8 +134,8 @@ export const getStats = async (req, res) => {
           studentName: student.name,
           rollNumber: student.rollNumber,
           admissionNumber: student.admissionNumber,
-          className: classDetails?.name || "—",
-          sectionName: sectionDetails?.name || "—",
+          className: className || "—",
+          sectionName: sectionName || "—",
           classTeacher: classTeacherName,
           attendanceRate,
           daysPresent: presentCount,
@@ -163,7 +168,7 @@ export const getStats = async (req, res) => {
           classTeacher: teacher.id,
         });
         const classTeacherOf = section
-          ? `${FallbackDb.findById("classes", section.classId)?.name || ""} - ${section.name}`
+          ? `${section.className || ""} - ${section.name}`
           : "No";
 
         stats = {
@@ -246,25 +251,23 @@ export const getStats = async (req, res) => {
       // MongoDB mode
       if (role === "student") {
         let student = await Student.findOne({ user: id })
-          .populate("classId")
-          .populate("sectionId");
+          .populate("currentClassRoomId", "classTeacherName classTeacherId className sectionName");
         if (!student && profileId) {
           student = await Student.findById(profileId)
-            .populate("classId")
-            .populate("sectionId");
+            .populate("currentClassRoomId", "classTeacherName classTeacherId className sectionName");
         }
         if (!student) {
           return sendNotFound(res, "Student profile not found");
         }
 
-        let classTeacherName = "—";
-        if (student.sectionId && student.sectionId.classTeacher) {
-          const ct = await Teacher.findById(student.sectionId.classTeacher);
+        let classTeacherName = student.currentClassRoomId?.classTeacherName || "—";
+        if (classTeacherName === "—" && student.currentClassRoomId?.classTeacherId) {
+          const ct = await Teacher.findById(student.currentClassRoomId.classTeacherId);
           if (ct) classTeacherName = ct.name;
         }
 
         const attendanceLogs = await Attendance.find({
-          classId: student.classId,
+          className: student.class || student.className,
         });
         let presentCount = 0;
         let absentCount = 0;
@@ -308,8 +311,8 @@ export const getStats = async (req, res) => {
           studentName: student.name,
           rollNumber: student.rollNumber,
           admissionNumber: student.admissionNumber,
-          className: student.classId?.name || "—",
-          sectionName: student.sectionId?.name || "—",
+          className: student.className || student.class || "—",
+          sectionName: student.sectionName || student.section || "—",
           classTeacher: classTeacherName,
           attendanceRate,
           daysPresent: presentCount,
@@ -345,9 +348,9 @@ export const getStats = async (req, res) => {
           const SectionModel = mongoose.model("Section");
           const section = await SectionModel.findOne({
             classTeacher: teacher._id,
-          }).populate("classId");
+          });
           if (section) {
-            classTeacherOf = `${section.classId?.name || ""} - ${section.name}`;
+            classTeacherOf = `${section.className || ""} - ${section.name}`;
           }
         } catch (e) {
           console.warn("Section model check failed", e);
@@ -710,13 +713,11 @@ export const getStudentsAnalytics = async (req, res) => {
 
       const recentDocs = await Student.find(studentVisibilityFilter)
         .sort({ createdAt: -1 })
-        .limit(6)
-        .populate("classId")
-        .populate("sectionId");
+        .limit(6);
 
       recentlyAdmittedStudents = recentDocs.map((s) => {
-        const rawCls = s.classId?.name || s.class || s.className;
-        const rawSec = s.sectionId?.name || s.section || s.sectionName;
+        const rawCls = s.className || s.class;
+        const rawSec = s.sectionName || s.section;
         return {
           id: s._id,
           name:
@@ -738,12 +739,10 @@ export const getStudentsAnalytics = async (req, res) => {
       });
 
       const allStudents = await Student.find(studentVisibilityFilter)
-        .populate("classId", "name")
-        .select("class className classId");
+        .select("class className");
       const classMap = {};
       allStudents.forEach((s) => {
-        const clsName =
-          s.classId?.name || s.class || s.className || "Unassigned";
+        const clsName = s.className || s.class || "Unassigned";
         if (clsName && clsName !== "null" && clsName !== "undefined") {
           classMap[clsName] = (classMap[clsName] || 0) + 1;
         }
@@ -787,7 +786,7 @@ export const getStudentsAnalytics = async (req, res) => {
         const classAttMap = {};
 
         attendanceLogs.forEach((att) => {
-          const clsName = att.classId?.name || "General";
+          const clsName = att.className || "General";
           if (!classAttMap[clsName]) {
             classAttMap[clsName] = { present: 0, total: 0 };
           }
