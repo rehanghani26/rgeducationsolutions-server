@@ -42,8 +42,8 @@ export const timetableToolExecutors = {
     if (!args.class) return { success: false, error: 'Class name is required.' };
 
     const norm = (value) => String(value || '').trim().toLowerCase();
-    const grade = (value) => norm(value).replace(/^class\s+/, '');
-    const section = (value) => norm(value).replace(/^(section\s+|sec-)/, '');
+    const grade = (value) => norm(value).replace(/^class[\s_]+/, '');
+    const section = (value) => norm(value).replace(/^section[\s_]+/, '');
     const matches = (await listClassTimetables(context)).filter((row) =>
       grade(row.className) === grade(args.class) && (!args.section || section(row.sectionName) === section(args.section)));
     if (!matches.length) return { success: false, error: 'No matching class timetable.' };

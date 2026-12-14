@@ -50,8 +50,8 @@ try {
     schoolId: schoolA,
     name: 'Aarav Verma',
     admissionNumber: 'ADM-101',
-    className: 'Class 10',
-    sectionName: 'A',
+    className: 'CLASS_10',
+    sectionName: 'SECTION_A',
     status: 'active',
   });
   FallbackDb.create('studentSessionHistories', {
@@ -59,9 +59,8 @@ try {
     sessionId: session1Id,
     studentId: 'stu-1',
     studentName: 'Aarav Verma',
-    classId: 'cls-10',
-    className: 'Class 10',
-    sectionName: 'A',
+    className: 'CLASS_10',
+    sectionName: 'SECTION_A',
     status: 'active',
   });
   FallbackDb.create('users', {

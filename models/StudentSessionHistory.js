@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 /**
@@ -50,26 +51,20 @@ const StudentSessionHistorySchema = new mongoose.Schema(
       ref: 'ClassRoom',
       default: null,
     },
-    classId: {
-      type: String,
-      trim: true,
-      default: '',
-    }, // e.g. "cls-10"
     className: {
       type: String,
+      enum: CLASS_ENUM,
+      required: true,
       trim: true,
-      default: '',
+      index: true,
     }, // e.g. "Class 10"
-    sectionId: {
-      type: String,
-      trim: true,
-      default: '',
-    },
     sectionName: {
       type: String,
+      enum: SECTION_ENUM,
+      required: true,
       trim: true,
-      default: '',
-    },
+      index: true,
+    }, // e.g. "Section A"
     rollNumber: {
       type: Number,
       default: null,
@@ -135,6 +130,6 @@ StudentSessionHistorySchema.index(
   { unique: true }
 );
 
-StudentSessionHistorySchema.index({ schoolId: 1, sessionId: 1, classId: 1, sectionId: 1 });
+StudentSessionHistorySchema.index({ schoolId: 1, sessionId: 1, className: 1, sectionName: 1 });
 const StudentSessionHistory = mongoose.models.StudentSessionHistory || mongoose.model('StudentSessionHistory', StudentSessionHistorySchema);
 export default createDynamicModelProxy('StudentSessionHistory', StudentSessionHistory);

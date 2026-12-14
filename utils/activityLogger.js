@@ -39,7 +39,7 @@ export const logActivity = async ({
   ipAddress,
   userAgent,
   metadata,
-}) => {
+}, { session } = {}) => {
   const activeTenant = tenantContext.getSchoolId();
   const resolvedSchoolId =
     (schoolId && schoolId !== 'GLOBAL')
@@ -58,6 +58,11 @@ export const logActivity = async ({
     metadata,
     timestamp: new Date(),
   };
+
+  if (session) {
+    await new AuditLog(entry).save({ session });
+    return;
+  }
 
   try {
     if (checkFallback()) {

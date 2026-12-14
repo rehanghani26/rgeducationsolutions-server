@@ -11,6 +11,7 @@
  */
 
 import { AIProvider } from './base.provider.js';
+import { trackProviderUsage } from '../../services/platformUsageService.js';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const DEFAULT_MODEL = 'gemini-2.0-flash';
@@ -85,14 +86,16 @@ export class GeminiProvider extends AIProvider {
       requestBody.tools = [{ functionDeclarations }];
     }
 
-    const url = buildGeminiUrl(modelName, this.apiKey);
-    let res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(requestBody),
+    const requestModel = (model) => trackProviderUsage('ai', this.name, model, async () => {
+      const response = await fetch(buildGeminiUrl(model, this.apiKey), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      });
+      const body = response.ok ? await response.json() : null;
+      return { response, body, status: response.status, usageMetadata: body?.usageMetadata };
     });
+    let { response: res, body: data } = await requestModel(modelName);
 
     if (!res.ok && (res.status === 404 || res.status === 400)) {
       const fallbackGeminiModels = [
@@ -104,14 +107,10 @@ export class GeminiProvider extends AIProvider {
       for (const fallbackModel of fallbackGeminiModels) {
         if (fallbackModel === modelName) continue;
         try {
-          const fallbackUrl = buildGeminiUrl(fallbackModel, this.apiKey);
-          const fallbackRes = await fetch(fallbackUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-          });
-          if (fallbackRes.ok) {
-            res = fallbackRes;
+          const fallback = await requestModel(fallbackModel);
+          if (fallback.response.ok) {
+            res = fallback.response;
+            data = fallback.body;
             break;
           }
         } catch {}
@@ -128,7 +127,6 @@ export class GeminiProvider extends AIProvider {
       throw error;
     }
 
-    const data = await res.json();
     const candidate = data.candidates?.[0];
     const parts = candidate?.content?.parts || [];
 

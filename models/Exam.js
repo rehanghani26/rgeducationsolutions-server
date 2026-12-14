@@ -1,3 +1,4 @@
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from "mongoose";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -5,7 +6,7 @@ import { createDynamicModelProxy } from "../utils/tenantContext.js";
 const SubjectScheduleSchema = new mongoose.Schema(
   {
     subjectId: { type: mongoose.Schema.Types.ObjectId, ref: "Subject" },
-    classId: String,
+    className: { type: String, enum: [...CLASS_ENUM, '', null] },
     subjectName: { type: String, required: true },
     subjectCode: { type: String },
     bookName: { type: String },
@@ -51,14 +52,11 @@ const ExamSchema = new mongoose.Schema(
       default: "upcoming",
     },
     // classes assigned to this exam
-    classIds: [{ type: mongoose.Schema.Types.Mixed }],
-    classNames: [{ type: String }],
+    classNames: [{ type: String, enum: CLASS_ENUM }],
     classTargets: [{
       _id: false,
-      classId: String,
-      className: String,
-      sectionId: String,
-      sectionName: String,
+      className: { type: String, enum: CLASS_ENUM },
+      sectionName: { type: String, enum: [...SECTION_ENUM, 'ALL_SECTIONS', 'All Sections', ''] },
     }],
     // subject schedule with marks config
     subjectSchedule: [SubjectScheduleSchema],

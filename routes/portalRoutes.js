@@ -8,19 +8,41 @@ import { checkFallback } from '../config/db.js';
 
 // 4. Models
 import PortalInquiry from '../models/PortalInquiry.js';
+import School from '../models/School.js';
 import Setting from '../models/Setting.js';
 
 // 5. Middleware
 import { protect } from '../middleware/auth.js';
-import { requireRoleAccess } from '../middleware/rbac.js';
+import { requireRoleAccess, sendModuleDisabled } from '../middleware/rbac.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { isSchoolHeld, isSchoolModuleEnabled, sendSchoolHold } from '../services/schoolAccessService.js';
 
 // 7. Utilities
 import { sendBadRequest, sendCreated, sendError, sendSuccess } from '../utils/responseUtil.js';
+import tenantContext from '../utils/tenantContext.js';
 
 const router = express.Router();
+
+async function requirePublicPortalAccess(req, res, next) {
+  try {
+    let school = req.schoolAccess;
+    if (!school) {
+      const schools = checkFallback() ? FallbackDb.find('schools').slice(0, 2) :
+        await School.find().select('schoolId schoolName status disabledModules').limit(2).lean();
+      if (schools.length > 1) return sendBadRequest(res, 'Choose a school to open its portal.');
+      [school] = schools;
+    }
+    if (isSchoolHeld(school)) return sendSchoolHold(res, school);
+    if (!isSchoolModuleEnabled(school, 'portal')) return sendModuleDisabled(res);
+    if (!school) return next();
+    const schoolId = school.schoolId || school._id;
+    return tenantContext.run({ schoolId, schoolAccess: school }, next);
+  } catch {
+    return sendError(res, 'Unable to verify portal access.', 503);
+  }
+}
 
 // Fallback in-memory inquiries if fallback mode active
 let fallbackInquiries = [];
@@ -511,7 +533,7 @@ const getPortalSettings = async () => {
 };
 
 // 1. Public Endpoint to get portal content
-router.get('/public', async (req, res) => {
+router.get('/public', requirePublicPortalAccess, async (req, res) => {
   try {
     const portal = await getPortalSettings();
     return sendSuccess(res, undefined, null, 200, { portal });
@@ -566,7 +588,7 @@ router.put(
 );
 
 // 2. Public Endpoint for visitors to submit inquiry
-router.post('/inquiry', async (req, res) => {
+router.post('/inquiry', requirePublicPortalAccess, async (req, res) => {
   try {
     const { name, email, phone, studentName, gradeApplyingFor, subject, message } = req.body;
 

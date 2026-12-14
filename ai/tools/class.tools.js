@@ -1,6 +1,6 @@
 import { scopedStudentRoster } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
-import { gradeByValue } from '../../utils/academicClass.js';
+import { formatClassName, gradeByValue, normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
 /**
  * @file class.tools.js
  * @description AI Tool definitions and executors for Classes, Sections, and Subjects.
@@ -25,8 +25,7 @@ export const classToolDefinitions = [
     parameters: {
       type: 'object',
       properties: {
-        classId: { type: 'string', description: 'Filter sections by class ID.' },
-        className: { type: 'string', description: 'Filter sections by class name.' },
+        className: { type: 'string', description: 'Filter sections by class name (e.g. "CLASS_5" or "Class 5").' },
       },
     },
   },
@@ -55,7 +54,7 @@ export const classToolExecutors = {
 
   async getClasses(args, context) {
     const scope = getAcademicScope();
-    if (scope) return { success: true, count: scope.grades.length, classes: scope.grades.map(({ id, name, code }) => ({ id, name, code })) };
+    if (scope) return { success: true, count: scope.grades.length, classes: scope.grades.map(({ name, label }) => ({ name, label: label || formatClassName(name) })) };
     let list = [];
     if (checkFallback()) {
       list = FallbackDb.find('classes') || [];
@@ -68,8 +67,7 @@ export const classToolExecutors = {
       count: list.length,
       classes: list.map((c) => ({
         id: c._id || c.id,
-        name: c.displayName || `${c.className} - ${c.sectionName}`,
-        code: c.classCode || c.code || '-',
+        name: c.displayName || `${formatClassName(c.className || c.name)} - ${c.sectionName || ''}`,
         capacity: c.capacity || '-',
       })),
     };
@@ -77,22 +75,18 @@ export const classToolExecutors = {
 
   async getSections(args, context) {
     let list = [];
+    const targetClass = args.className ? normalizeClassName(args.className) || args.className : '';
     if (checkFallback()) {
       list = FallbackDb.find('sections') || [];
-      if (args.className) {
+      if (targetClass) {
         list = list.filter((s) =>
-          (s.className || '').toLowerCase().includes(args.className.toLowerCase())
+          (s.className || '').toLowerCase() === targetClass.toLowerCase()
         );
       }
     } else {
       const filter = {};
-      if (args.classId) filter.classId = args.classId;
-      list = await Section.find(filter).populate('classId', 'name');
-      if (args.className) {
-        list = list.filter((s) =>
-          (s.classId?.name || '').toLowerCase().includes(args.className.toLowerCase())
-        );
-      }
+      if (targetClass) filter.className = targetClass;
+      list = await Section.find(filter);
     }
 
     return {
@@ -101,7 +95,7 @@ export const classToolExecutors = {
       sections: list.map((s) => ({
         id: s._id || s.id,
         name: s.name,
-        className: s.classId?.name || s.className || '-',
+        className: s.className || '-',
         capacity: s.capacity || '-',
       })),
     };
@@ -133,12 +127,13 @@ export const classToolExecutors = {
     const scope = getAcademicScope();
     if (scope) {
       const grade = gradeByValue(scope.grades, args.class);
-      const students = (await scopedStudentRoster(context)).filter((student) => grade && String(student.classId) === grade.id &&
-        (!args.section || String(student.section || '').replace(/section\s*/i, '').trim().toLowerCase() === String(args.section).replace(/section\s*/i, '').trim().toLowerCase()));
+      const targetSec = args.section ? normalizeSectionName(args.section) : null;
+      const students = (await scopedStudentRoster(context)).filter((student) => grade && (student.class || student.className) === grade.name &&
+        (!targetSec || (normalizeSectionName(student.section || student.sectionName) || student.section) === targetSec));
       return {
-        success: true, class: args.class, section: args.section || 'All sections', count: students.length,
-        ...(!args.countOnly && { students: students.slice(0, 50).map(({ _id, id, name, rollNumber, admissionNumber, section, status }) =>
-          ({ id: _id || id, name, rollNumber, admissionNumber, section, status })) }),
+        success: true, class: grade?.name || args.class, section: targetSec || args.section || 'All sections', count: students.length,
+        ...(!args.countOnly && { students: students.slice(0, 50).map(({ _id, id, name, rollNumber, admissionNumber, sectionName, section, status }) =>
+          ({ id: _id || id, name, rollNumber, admissionNumber, section: sectionName || section, status })) }),
       };
     }
 

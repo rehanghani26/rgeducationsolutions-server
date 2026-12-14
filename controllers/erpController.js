@@ -1,9 +1,9 @@
 import { normalizePortalAddress } from '../utils/address.js';
 import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
-import { invalidateSchoolsCache } from '../middleware/tenant.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { getSchool, writeProcurement } from '../services/procurementStore.js';
 import { orderedGrades } from '../services/academicSessionService.js';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import { standardGrade } from '../utils/academicClass.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
@@ -77,7 +77,7 @@ export const getClasses = async (req, res) => {
     } else {
       list = await ClassRoom.find().sort({ className: 1, sectionName: 1 });
     }
-    return res.json({ success: true, classes: list });
+    return res.json({ success: true, classes: list, classEnum: CLASS_ENUM });
   } catch (err) {
     return sendError(res, 'Server error', 500, err);
   }
@@ -94,9 +94,9 @@ export const getSections = async (req, res) => {
     if (checkFallback()) {
       list = FallbackDb.find('sections');
     } else {
-      list = await Section.find().populate('classId');
+      list = await Section.find();
     }
-    return res.json({ success: true, sections: list });
+    return res.json({ success: true, sections: list, sectionEnum: SECTION_ENUM });
   } catch (err) {
     return sendError(res, 'Server error', 500, err);
   }
@@ -130,22 +130,21 @@ export const getSubjects = async (req, res) => {
 export const createClass = async (req, res) => {
   try {
     const { room, capacity, sortOrder } = req.body;
-    const name = String(req.body.name || '').trim();
-    const code = String(req.body.code || '').trim();
-    if (!name || !code) return sendBadRequest(res, 'Class name and registry code are required.');
-    const standard = standardGrade(code) || standardGrade(name);
-    const order = sortOrder === undefined || sortOrder === '' ? standard?.sortOrder : Number(sortOrder);
+    const rawName = String(req.body.className || req.body.name || '').trim();
+    const standard = standardGrade(rawName);
+    if (!standard) return sendBadRequest(res, 'Select a valid class from Nursery to Class 12.');
+    const name = standard.name;
+    const order = sortOrder === undefined || sortOrder === '' ? standard.sortOrder : Number(sortOrder);
     if (!Number.isInteger(order) || order < 0) return sendBadRequest(res, 'Enter a class order value.');
     const grade = await writeProcurement(req, ['classes'], async (store) => {
       await store.lockAcademicSettings();
+      const existing = await store.one('classes', { name });
+      if (existing) throw academicError('This class already exists.', 409);
       const grades = await orderedGrades(store);
-      if (grades.some((entry) => !entry.virtual && (
-        entry.code.toLowerCase() === code.toLowerCase() || entry.name.toLowerCase() === name.toLowerCase()
-      ))) throw academicError('A class with this name or code already exists.', 409);
-      if (grades.some((entry) => entry.sortOrder === order && !(entry.virtual && entry.code === standard?.code))) {
+      if (grades.some((entry) => entry.name !== name && entry.sortOrder === order)) {
         throw academicError('This position is already used by another class.', 409);
       }
-      return store.create('classes', { name, code, room, capacity: Number(capacity) || 40, sortOrder: order });
+      return store.create('classes', { name, room, capacity: Number(capacity) || 40, sortOrder: order });
     });
     return res.status(201).json({ success: true, message: 'Class created successfully.', class: grade });
   } catch (error) {
@@ -545,7 +544,6 @@ export const uploadProfileImage = async (req, res) => {
       settings = await Setting.findOneAndUpdate(filter, { $set: imageData }, { new: true, upsert: true });
       if (type === 'logo' && schoolId) {
         await School.updateOne({ schoolId }, { $set: { schoolLogo: result.key } });
-        invalidateSchoolsCache();
       }
     }
 

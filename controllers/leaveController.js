@@ -1,7 +1,10 @@
 import { allowsRoleAccess } from '../services/roleAccessService.js';
 import { readProcurement } from '../services/procurementStore.js';
 import { idOf, teacherForAccount } from '../services/academicsAccess.js';
-import { findScopedEnrollment, unavailableStudentIds } from '../services/studentEnrollmentService.js';
+import {
+  findScopedEnrollment,
+  unavailableStudentIds,
+} from '../services/studentEnrollmentService.js';
 import { isStudentUnavailable } from '../utils/studentStatus.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 // 2. External packages
@@ -40,7 +43,7 @@ import {
   sendBadRequest,
   sendNotFound,
   sendForbidden,
-  sendError
+  sendError,
 } from '../utils/responseUtil.js';
 
 /**
@@ -69,9 +72,11 @@ export const getApplicantLeaveProfile = async (req, res) => {
       };
     }
 
-    if (!isOwnApplicant(req, applicant) &&
-        (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') ||
-         !await canReviewApplicant(req, applicant))) {
+    if (
+      !isOwnApplicant(req, applicant) &&
+      (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') ||
+        !(await canReviewApplicant(req, applicant)))
+    ) {
       return sendForbidden(res, 'Your role cannot view this applicant?s leave records.');
     }
 
@@ -83,7 +88,8 @@ export const getApplicantLeaveProfile = async (req, res) => {
         (l) =>
           String(l.applicantId) === String(applicant.applicantId) ||
           String(l.applicantId) === String(id) ||
-          (applicant.admissionNumber && String(l.admissionNumber) === String(applicant.admissionNumber)) ||
+          (applicant.admissionNumber &&
+            String(l.admissionNumber) === String(applicant.admissionNumber)) ||
           (applicant.employeeId && String(l.employeeId) === String(applicant.employeeId)) ||
           (applicant.user && String(l.user) === String(applicant.user))
       );
@@ -92,11 +98,15 @@ export const getApplicantLeaveProfile = async (req, res) => {
       if (isValidObjectId(id)) {
         orConditions.push({ applicantId: id });
       }
-      if (applicant.admissionNumber) orConditions.push({ admissionNumber: applicant.admissionNumber });
+      if (applicant.admissionNumber)
+        orConditions.push({ admissionNumber: applicant.admissionNumber });
       if (applicant.employeeId) orConditions.push({ employeeId: applicant.employeeId });
       if (applicant.user) orConditions.push({ user: applicant.user });
 
-      records = await LeaveRequest.find({ $or: orConditions }).sort({ startDate: -1, createdAt: -1 });
+      records = await LeaveRequest.find({ $or: orConditions }).sort({
+        startDate: -1,
+        createdAt: -1,
+      });
     }
 
     // Calculate dynamic stats
@@ -192,13 +202,18 @@ export const getMyLeaves = async (req, res) => {
     if (checkFallback()) {
       const all = FallbackDb.find('leaveRequests') || [];
       records = all.filter(
-        (l) => String(l.user) === String(userId) || (profileId && String(l.applicantId) === String(profileId))
+        (l) =>
+          String(l.user) === String(userId) ||
+          (profileId && String(l.applicantId) === String(profileId))
       );
     } else {
       const orConditions = [{ user: userId }];
       if (profileId) orConditions.push({ applicantId: profileId });
 
-      records = await LeaveRequest.find({ $or: orConditions }).sort({ startDate: -1, createdAt: -1 });
+      records = await LeaveRequest.find({ $or: orConditions }).sort({
+        startDate: -1,
+        createdAt: -1,
+      });
     }
 
     const payload = { leaves: records };
@@ -230,12 +245,16 @@ export const getAllLeaves = async (req, res) => {
     const staffFilter = scope === 'staff_and_teachers';
 
     if (checkFallback()) {
-      let list = FallbackDb.find('leaveRequests').filter((leave) =>
-        leave.schoolId === req.schoolId &&
-        !(leave.applicantModel === 'Student' && excluded.includes(String(leave.applicantId))) &&
-        (scope === 'all' || (studentFilter && leave.applicantModel === 'Student' &&
-          (scope === 'all_students' || roomIds.includes(idOf(leave.classRoomId)))) ||
-          (staffFilter && leave.applicantModel !== 'Student')));
+      let list = FallbackDb.find('leaveRequests').filter(
+        (leave) =>
+          leave.schoolId === req.schoolId &&
+          !(leave.applicantModel === 'Student' && excluded.includes(String(leave.applicantId))) &&
+          (scope === 'all' ||
+            (studentFilter &&
+              leave.applicantModel === 'Student' &&
+              (scope === 'all_students' || roomIds.includes(idOf(leave.classRoomId)))) ||
+            (staffFilter && leave.applicantModel !== 'Student'))
+      );
 
       if (role && role !== 'all') {
         list = list.filter((l) => l.applicantRole === role);
@@ -272,7 +291,9 @@ export const getAllLeaves = async (req, res) => {
         );
       }
 
-      list.sort((a, b) => new Date(b.createdAt || b.startDate) - new Date(a.createdAt || a.startDate));
+      list.sort(
+        (a, b) => new Date(b.createdAt || b.startDate) - new Date(a.createdAt || a.startDate)
+      );
       const total = list.length;
       const data = list.slice(skip, skip + limit);
 
@@ -285,17 +306,21 @@ export const getAllLeaves = async (req, res) => {
     }
 
     const filter = {};
-    if (excluded.length) filter.$nor = [{ applicantModel: 'Student', applicantId: { $in: excluded } }];
+    if (excluded.length)
+      filter.$nor = [{ applicantModel: 'Student', applicantId: { $in: excluded } }];
     if (studentFilter) filter.applicantModel = 'Student';
     if (staffFilter) filter.applicantModel = { $ne: 'Student' };
     if (scope === 'class_students') {
-      filter.classRoomId = { $in: classRoomId ? roomIds.filter((id) => id === classRoomId) : roomIds };
+      filter.classRoomId = {
+        $in: classRoomId ? roomIds.filter((id) => id === classRoomId) : roomIds,
+      };
     } else if (!scope || scope === 'none') {
       filter._id = { $in: [] };
     }
     if (role && role !== 'all') filter.applicantRole = role;
     if (status && status !== 'all') filter.status = status;
-    if (scope !== 'class_students' && classRoomId && isValidObjectId(classRoomId)) filter.classRoomId = classRoomId;
+    if (scope !== 'class_students' && classRoomId && isValidObjectId(classRoomId))
+      filter.classRoomId = classRoomId;
     if (className) filter.className = className;
 
     if (date) {
@@ -316,10 +341,7 @@ export const getAllLeaves = async (req, res) => {
     }
 
     const [leaves, total] = await Promise.all([
-      LeaveRequest.find(filter)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit),
+      LeaveRequest.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
       LeaveRequest.countDocuments(filter),
     ]);
 
@@ -364,15 +386,17 @@ export const requestLeave = async (req, res) => {
     if (!applicant) {
       return sendNotFound(res, 'Target applicant identity could not be resolved.');
     }
-    if (applicant.applicantModel === 'Student' &&
-        isStudentUnavailable(await readProcurement(req).get('students', applicant.applicantId))) {
+    if (
+      applicant.applicantModel === 'Student' &&
+      isStudentUnavailable(await readProcurement(req).get('students', applicant.applicantId))
+    ) {
       return sendBadRequest(res, 'Leave can be requested for students on the current roster.');
     }
 
     const workflow = req.roleAccess?.workflowSettings;
     const allowed = isOwnApplicant(req, applicant)
       ? workflow?.canApplyLeaveSelf !== false
-      : workflow?.canApplyLeaveOnBehalf && await canReviewApplicant(req, applicant);
+      : workflow?.canApplyLeaveOnBehalf && (await canReviewApplicant(req, applicant));
     if (!allowed) return sendForbidden(res, 'Your role cannot submit leave for this applicant.');
 
     const calc = calculateLeaveDays(startDate, endDate, Boolean(isHalfDay));
@@ -388,10 +412,11 @@ export const requestLeave = async (req, res) => {
       );
     }
 
-
     const scope = getAcademicScope();
-    const studentEnrollment = scope && applicant.applicantModel === 'Student'
-      ? await findScopedEnrollment(req, applicant.applicantId) : null;
+    const studentEnrollment =
+      scope && applicant.applicantModel === 'Student'
+        ? await findScopedEnrollment(req, applicant.applicantId)
+        : null;
     if (scope && applicant.applicantModel === 'Student' && !studentEnrollment) {
       throw academicError('The applicant has no enrollment in the selected academic session.', 409);
     }
@@ -408,7 +433,6 @@ export const requestLeave = async (req, res) => {
       rollNumber: applicant.rollNumber || '',
       employeeId: applicant.employeeId || '',
       classRoomId: studentEnrollment?.classRoomId || applicant.classRoomId || null,
-      classId: studentEnrollment?.classId,
       className: applicant.className || '',
       sectionName: applicant.sectionName || '',
       classSection: applicant.classSection || '',
@@ -479,8 +503,10 @@ export const reviewLeave = async (req, res) => {
     }
 
     const action = status === 'approved' ? 'APPROVE_LEAVE' : 'REJECT_LEAVE';
-    if (!allowsRoleAccess(req.roleAccess, 'leave', action) ||
-        !req.roleAccess.workflowSettings?.canApproveLeaves) {
+    if (
+      !allowsRoleAccess(req.roleAccess, 'leave', action) ||
+      !req.roleAccess.workflowSettings?.canApproveLeaves
+    ) {
       return sendForbidden(res, 'Your role cannot review leave requests.');
     }
 
@@ -496,7 +522,7 @@ export const reviewLeave = async (req, res) => {
         return sendBadRequest(res, `Cannot review. Leave is already marked as ${leave.status}.`);
       }
 
-      if (isOwnApplicant(req, leave) || !await canReviewApplicant(req, leave)) {
+      if (isOwnApplicant(req, leave) || !(await canReviewApplicant(req, leave))) {
         return sendForbidden(res, 'This leave request is outside your review scope.');
       }
 
@@ -529,7 +555,7 @@ export const reviewLeave = async (req, res) => {
         return sendBadRequest(res, `Cannot review. Leave is already marked as ${leave.status}.`);
       }
 
-      if (isOwnApplicant(req, leave) || !await canReviewApplicant(req, leave)) {
+      if (isOwnApplicant(req, leave) || !(await canReviewApplicant(req, leave))) {
         return sendForbidden(res, 'This leave request is outside your review scope.');
       }
 
@@ -601,8 +627,11 @@ export const cancelLeave = async (req, res) => {
       if (!leave) {
         return sendNotFound(res, 'Leave request not found.');
       }
-      if (!isOwnApplicant(req, leave) &&
-          (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') || !await canReviewApplicant(req, leave))) {
+      if (
+        !isOwnApplicant(req, leave) &&
+        (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') ||
+          !(await canReviewApplicant(req, leave)))
+      ) {
         return sendForbidden(res, 'Your role cannot cancel this leave request.');
       }
       if (leave.status === 'cancelled') {
@@ -621,8 +650,11 @@ export const cancelLeave = async (req, res) => {
       if (!leave) {
         return sendNotFound(res, 'Leave request not found.');
       }
-      if (!isOwnApplicant(req, leave) &&
-          (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') || !await canReviewApplicant(req, leave))) {
+      if (
+        !isOwnApplicant(req, leave) &&
+        (!allowsRoleAccess(req.roleAccess, 'leave', 'VIEW_ALL_LEAVES') ||
+          !(await canReviewApplicant(req, leave)))
+      ) {
         return sendForbidden(res, 'Your role cannot cancel this leave request.');
       }
       if (leave.status === 'cancelled') {
@@ -746,7 +778,8 @@ export const getActiveLeavesOnDate = async (req, res) => {
   } catch (error) {
     return sendError(res, 'Server error', 500, error);
   }
-};function isOwnApplicant(req, applicant) {
+};
+function isOwnApplicant(req, applicant) {
   const inputs = [idOf(req.user), idOf(req.user?.profileId)].filter(Boolean);
   return inputs.some((id) => id === idOf(applicant.user) || id === idOf(applicant.applicantId));
 }
@@ -761,7 +794,9 @@ async function canReviewApplicant(req, applicant) {
 
   const store = readProcurement(req);
   const teacher = await teacherForAccount(store, req);
-  const enrollment = applicant.classRoomId ? null : await findScopedEnrollment(req, applicant.applicantId);
+  const enrollment = applicant.classRoomId
+    ? null
+    : await findScopedEnrollment(req, applicant.applicantId);
   const classroomId = idOf(applicant.classRoomId || enrollment?.classRoomId);
   if (!teacher || !classroomId) return false;
   const room = await store.get('classRooms', classroomId);

@@ -35,9 +35,9 @@ import { reconcileDueNoticesForSchool, resolveEffectiveStatus } from './noticeSe
 const attendanceFields =
   'date attendanceDate attendanceTakenDate createdAt updatedAt type students attendance records';
 const studentFields =
-  'name firstName lastName user admissionNumber rollNumber className classId class sectionName sectionId section sessionId academicYear currentClassRoomId gender status isLegacyStudent admissionDate joiningDate createdAt';
+  'name firstName lastName user admissionNumber rollNumber className class sectionName section sessionId academicYear currentClassRoomId gender status isLegacyStudent admissionDate joiningDate createdAt';
 const examFields =
-  'name title term date status classIds classNames classes subjectSchedule.examDate';
+  'name title term date status classNames classes subjectSchedule.examDate';
 
 function schoolRecords(schoolId) {
   return (collection) =>
@@ -51,11 +51,10 @@ function dateRange(from, through) {
 }
 
 function classValues(student) {
-  const code = recordId(student.classId);
   const name = student.className || student.class;
-  const numeric = String(name || code).match(/^(?:(?:class|grade|cls)[-\s]*)?(\d{1,2})$/i)?.[1];
-  const aliases = numeric ? [numeric, 'Class ' + numeric, 'cls-' + numeric] : [];
-  return [...new Set([student.classId, code, name, ...aliases].filter(Boolean))];
+  const numeric = String(name || '').match(/^(?:(?:class|grade)[-\s]*)?(\d{1,2})$/i)?.[1];
+  const aliases = numeric ? [numeric, 'Class ' + numeric] : [];
+  return [...new Set([name, ...aliases].filter(Boolean))];
 }
 
 function attendanceQuery(schoolId, from, today) {
@@ -163,7 +162,7 @@ export async function loadStudentOverview(user, schoolId, now = new Date()) {
     notices = records('notices').filter((item) => visibleNotice(item, ['student']));
   } else {
     const values = classValues(student);
-    const placement = [{ classId: { $in: values } }, { className: { $in: values } }];
+    const placement = [{ className: { $in: values } }];
     const objectId = new mongoose.Types.ObjectId(learnerId);
     const matchingAttendance = [
       'students.studentId',
@@ -190,7 +189,7 @@ export async function loadStudentOverview(user, schoolId, now = new Date()) {
         $or: placement,
       })
         .select(
-          'title subject dueDate status classId className sectionId sectionName submissions.student submissions.studentId'
+          'title subject dueDate status className sectionName submissions.student submissions.studentId'
         )
         .lean(),
       Result.find({ schoolId, studentId: learnerId, status: 'published' })
@@ -218,7 +217,7 @@ export async function loadStudentOverview(user, schoolId, now = new Date()) {
         ],
       })
         .select(
-          'allocations classId className sectionId sectionName classRoomId sessionId scheduleType updatedAt'
+          'allocations className sectionName classRoomId sessionId scheduleType updatedAt'
         )
         .lean(),
       noticesQuery(schoolId, ['student']),

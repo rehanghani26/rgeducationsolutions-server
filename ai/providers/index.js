@@ -5,6 +5,16 @@ import { GeminiProvider } from "./gemini.provider.js";
 // Singleton instances
 let _primaryProvider = null;
 let _fallbackProvider = null;
+const _namedProviders = new Map();
+
+export function getProviderByName(name) {
+  const key = String(name || "").trim().toLowerCase();
+  if (!key || key === "auto") return getProvider();
+  if (!_namedProviders.has(key)) {
+    _namedProviders.set(key, createProvider(key));
+  }
+  return _namedProviders.get(key);
+}
 
 export function getProvider() {
   if (!_primaryProvider) {
@@ -63,4 +73,5 @@ function createProvider(name) {
 export function resetProviders() {
   _primaryProvider = null;
   _fallbackProvider = null;
+  _namedProviders.clear();
 }

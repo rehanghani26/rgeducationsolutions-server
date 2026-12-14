@@ -56,7 +56,6 @@ export async function notifyLeaveApplied({ schoolId, sessionId = null, actor = n
       const classTeacher = await resolveClassTeacherRecipient(settings.schoolId, {
         sessionId: sessionId || leave.sessionId,
         classRoomId: leave.classRoomId,
-        classId: leave.classId,
         className: leave.className,
         sectionName: leave.sectionName,
       });
@@ -215,7 +214,6 @@ export async function notifyLeaveReviewed({
         const ct = await resolveClassTeacherRecipient(settings.schoolId, {
           sessionId: sessionId || leave.sessionId,
           classRoomId: leave.classRoomId,
-          classId: leave.classId,
           className: leave.className,
           sectionName: leave.sectionName,
         });
@@ -289,7 +287,6 @@ export async function notifyLeaveCancelled({
       const ct = await resolveClassTeacherRecipient(settings.schoolId, {
         sessionId: sessionId || leave.sessionId,
         classRoomId: leave.classRoomId,
-        classId: leave.classId,
         className: leave.className,
         sectionName: leave.sectionName,
       });

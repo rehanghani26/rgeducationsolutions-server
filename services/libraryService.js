@@ -834,8 +834,8 @@ export async function searchBorrowers(req) {
       const enrollment = activeEnrollMap.get(sId);
       if (currentSessionId && activeEnrollMap.size > 0 && !enrollment) continue;
 
-      const className = enrollment?.className || s.className || '';
-      const sectionName = enrollment?.sectionName || s.sectionName || '';
+      const className = enrollment?.className || s.class || s.className || '';
+      const sectionName = enrollment?.sectionName || s.section || s.sectionName || '';
       if (
         search &&
         ![s.name, s.admissionNumber, s.rollNumber, className, sectionName, s.phone]
@@ -1038,9 +1038,7 @@ export async function issueBook(req) {
           borrowerName: student.name,
           borrowerCode: student.admissionNumber || '',
           borrowerRole: 'student',
-          classId: enrollment?.classId || student.classId || '',
           className: enrollment?.className || student.className || '',
-          sectionId: enrollment?.sectionId || student.sectionId || '',
           sectionName: enrollment?.sectionName || student.sectionName || '',
         };
       }

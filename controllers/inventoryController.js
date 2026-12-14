@@ -1,6 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { generateS3Key, getPresignedUrl, uploadToS3 } from '../config/s3.js';
 import { createStockItems, moveStock, removeStockItem, updateStockItem } from '../services/inventoryStockService.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
 import { postPurchase } from '../services/purchaseService.js';
@@ -23,7 +21,6 @@ import {
 } from '../utils/procurementValues.js';
 import { sendBadRequest, sendCreated, sendError, sendSuccess } from '../utils/responseUtil.js';
 
-const INVENTORY_UPLOAD_DIR = fileURLToPath(new URL('../uploads/inventory/', import.meta.url));
 
 const inventoryFields = ['name', 'sku', 'category', 'location', 'brand', 'barcode', 'storageBin'];
 const statuses = ['in-stock', 'low-stock', 'out-of-stock', 'discontinued'];
@@ -41,23 +38,30 @@ function vendorSummary(vendor) {
   return { _id: recordId(vendor), name, contactPerson, phone, email, category, vendorCode, status };
 }
 
+async function resolveAttachment(file) {
+  if (!file?.key) return file;
+  return { ...file, url: await getPresignedUrl(file.key) };
+}
+
 async function inventoryView(store, items) {
   const vendors = await store.byIds('vendors', items.map((item) => item.vendorId).filter(Boolean));
   const byId = new Map(vendors.flatMap((vendor) => [
     [String(recordId(vendor)), vendorSummary(vendor)],
     ...(vendor.id ? [[String(vendor.id), vendorSummary(vendor)]] : []),
   ]));
-  return items.map((item) => {
+  return Promise.all(items.map(async (item) => {
     const vendor = byId.get(String(item.vendorId));
     return {
       ...item,
+      invoiceAttachment: await resolveAttachment(item.invoiceAttachment),
+      additionalAttachments: await Promise.all((item.additionalAttachments || []).map(resolveAttachment)),
       vendorId: vendor || item.vendorId,
       status: stockStatus(item),
       unitCost: roundMoney(inventoryUnitCost(item)),
       stockValue: inventoryValue(item),
       legacyBundle: legacyBundle(item),
     };
-  });
+  }));
 }
 
 function inventoryFilter(status) {
@@ -320,28 +324,18 @@ export const uploadInventoryAttachments = async (req, res) => {
       return sendBadRequest(res, 'No file(s) provided for upload.');
     }
 
-    if (!fs.existsSync(INVENTORY_UPLOAD_DIR)) {
-      fs.mkdirSync(INVENTORY_UPLOAD_DIR, { recursive: true });
-    }
-
-    const files = uploadedFiles.map((file) => {
-      const ext = path.extname(file.originalname || '');
-      const safeBase = path
-        .basename(file.originalname || 'file', ext)
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .slice(0, 40);
-      const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e6)}-${safeBase}${ext}`;
-      const destPath = path.join(INVENTORY_UPLOAD_DIR, uniqueName);
-      fs.writeFileSync(destPath, file.buffer);
-
+    const files = await Promise.all(uploadedFiles.map(async (file) => {
+      const key = generateS3Key('school-erp/inventory', file.originalname);
+      await uploadToS3({ buffer: file.buffer, key, contentType: file.mimetype });
       return {
-        filename: uniqueName,
+        key,
+        filename: file.originalname,
         originalName: file.originalname,
-        url: `/uploads/inventory/${uniqueName}`,
+        url: await getPresignedUrl(key),
         mimeType: file.mimetype,
         size: file.size,
       };
-    });
+    }));
 
     return sendCreated(res, 'Attachment(s) uploaded successfully', { files });
   } catch (error) {

@@ -1,4 +1,4 @@
-import { gradeByValue } from './academicClass.js';
+import { gradeByValue, normalizeSectionName } from './academicClass.js';
 import tenantContext from './tenantContext.js';
 
 // Collections with records that belong to one academic session.
@@ -35,8 +35,13 @@ export function academicError(message, statusCode = 400) {
 }
 
 export function academicGrade(scope, value) {
-  const grade = gradeByValue(scope.grades, value) ||
-    gradeByValue(scope.grades, String(value || '').split(/_sec-|\s+[–—-]\s+/)[0]);
+  const raw =
+    value && typeof value === 'object'
+      ? value.className || value.name || value.class || ''
+      : value;
+  const grade =
+    gradeByValue(scope.grades, raw) ||
+    gradeByValue(scope.grades, String(raw || '').split(/\s+[–—-]\s+/)[0]);
   if (!grade) throw academicError('Choose a class from the school class range.');
   return grade;
 }
@@ -52,33 +57,43 @@ export function academicFields(scope, collection, input, { creating = false } = 
     fields.academicYear = scope.session.sessionName;
   }
   if (kind === 'exam') {
-    const ids = input.classTargets?.length ? input.classTargets.map((target) => target.classId)
-      : input.classIds?.length ? input.classIds : input.classNames?.length ? input.classNames : input.classes;
-    if (ids?.length) {
-      const grades = [...new Map(ids.map((value) => {
-        const grade = academicGrade(scope, value);
-        return [grade.id, grade];
-      })).values()];
-      fields.classIds = grades.map((grade) => grade.id);
+    const names = input.classTargets?.length
+      ? input.classTargets.map((target) => target.className)
+      : input.classNames?.length
+        ? input.classNames
+        : input.classes;
+    if (names?.length) {
+      const grades = [
+        ...new Map(
+          names.map((value) => {
+            const grade = academicGrade(scope, value);
+            return [grade.name, grade];
+          })
+        ).values(),
+      ];
       fields.classNames = grades.map((grade) => grade.name);
       if (input.classTargets?.length) {
         fields.classTargets = input.classTargets.map((target) => {
-          const grade = academicGrade(scope, target.classId);
-          return { classId: grade.id, className: grade.name, sectionId: target.sectionId, sectionName: target.sectionName };
+          const grade = academicGrade(scope, target.className);
+          const sectionName =
+            normalizeSectionName(target.sectionName) ||
+            (target.sectionName && /^all/i.test(String(target.sectionName).trim()) ? 'All Sections' : target.sectionName || '');
+          return { className: grade.name, sectionName };
         });
       }
-    } else if (creating || ids) throw academicError('Select at least one exam class.');
+    } else if (creating || names) {
+      throw academicError('Select at least one exam class.');
+    }
     if (creating) fields.session = scope.session.sessionName;
     return fields;
   }
 
   if (kind === 'school' || (kind === 'attendance' && input.type === 'teacher')) return fields;
-  const value = input.classId || input.className || input.class || input.classSectionKey || input.classSection;
+  const value = input.className || input.class || input.classSectionKey || input.classSection;
   const schoolWide = value && /^(all|all classes|all staff|general|teacher|teachers)$/i.test(String(value));
   if (value && !schoolWide) {
     const grade = academicGrade(scope, value);
-    fields.classId = grade.id;
-    if ('className' in input && !input.classSectionKey) fields.className = grade.name;
+    fields.className = grade.name;
   } else if (creating && (kind === 'class' || kind === 'attendance')) {
     throw academicError('A class is required for this academic record.');
   }

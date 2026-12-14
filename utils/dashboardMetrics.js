@@ -1,4 +1,5 @@
 import { isLegacyStudent } from './studentUtil.js';
+import { formatClassName, formatSectionName } from './academicClass.js';
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata',
@@ -49,16 +50,16 @@ const placementKey = (value, prefix) =>
     .replace(/[^a-z0-9]/g, '');
 
 export function matchesStudentPlacement(record, student, { allSections = true } = {}) {
-  const classPrefix = /^(class|grade|cls)[\s-]*/i;
-  const sectionPrefix = /^(section|sec)[\s-]*/i;
-  const classKeys = [student.classId, student.class, student.className]
+  const classPrefix = /^(class|grade)[\s-]*/i;
+  const sectionPrefix = /^(section)[\s-]*/i;
+  const classKeys = [student.class, student.className]
     .map((value) => placementKey(value, classPrefix))
     .filter(Boolean);
-  const inClass = [record.classId, record.class, record.className].some((value) =>
+  const inClass = [record.class, record.className].some((value) =>
     classKeys.includes(placementKey(value, classPrefix))
   );
   if (!inClass) return false;
-  const sectionValues = [record.sectionId, record.section, record.sectionName]
+  const sectionValues = [record.section, record.sectionName]
     .map((value) => placementKey(value, sectionPrefix))
     .filter(Boolean);
   if (
@@ -67,7 +68,7 @@ export function matchesStudentPlacement(record, student, { allSections = true } 
       sectionValues.every((value) => ['all', 'allsections', 'any', 'anysection'].includes(value)))
   )
     return true;
-  return [student.sectionId, student.section, student.sectionName].some((value) =>
+  return [student.section, student.sectionName].some((value) =>
     sectionValues.includes(placementKey(value, sectionPrefix))
   );
 }
@@ -319,14 +320,13 @@ export function upcomingExams(exams, today, student) {
     .flatMap((exam) => {
       if (exam.status === 'completed') return [];
       const placement = [
-        ...(exam.classIds || []),
         ...(exam.classNames || []),
         ...(exam.classes || []),
       ].filter(Boolean);
       if (
         student &&
         placement.length &&
-        !placement.some((entry) => matchesStudentPlacement({ classId: entry }, student))
+        !placement.some((entry) => matchesStudentPlacement({ className: entry }, student))
       )
         return [];
       const scheduled = (exam.subjectSchedule || [])
@@ -402,8 +402,8 @@ export function studentOverview(
     date: today,
     student: {
       name: student.name || [student.firstName, student.lastName].filter(Boolean).join(' '),
-      className: student.className || student.class || String(student.classId || ''),
-      sectionName: student.sectionName || student.section || String(student.sectionId || ''),
+      className: student.className || student.class || '',
+      sectionName: student.sectionName || student.section || '',
       admissionNumber: student.admissionNumber,
       rollNumber: student.rollNumber,
       session: student.academicYear,
@@ -501,13 +501,13 @@ export function campusStudentMetrics(students, attendance, today) {
     if (['passout', 'graduated'].includes(status)) completed++;
     const isLegacy = isLegacyStudent(student.isLegacyStudent);
     if (isLegacy) legacy++;
-    const className = student.className || student.class || String(student.classId || '');
-    const sectionName = student.sectionName || student.section || String(student.sectionId || '');
-    const cls = placementKey(className, /^(class|grade|cls)[\s-]*/i);
-    const sec = placementKey(sectionName, /^(section|sec)[\s-]*/i);
+    const className = student.className || student.class || '';
+    const sectionName = student.sectionName || student.section || '';
+    const cls = placementKey(className, /^(class|grade|cls)[\s_-]*/i);
+    const sec = placementKey(sectionName, /^(section|sec)[\s_-]*/i);
     if (cls && !['na', 'null', 'undefined', 'unassigned'].includes(cls)) {
       const entry = classes.get(cls) || {
-        name: /^\d+$/.test(cls) ? 'Class ' + cls : className,
+        name: formatClassName(className) || (/^\d+$/.test(cls) ? 'Class ' + cls : className),
         count: 0,
       };
       entry.count++;
@@ -515,7 +515,8 @@ export function campusStudentMetrics(students, attendance, today) {
       if (sec && !['na', 'null', 'undefined', 'all', 'allsections', 'unassigned'].includes(sec)) {
         const sectionKey = cls + ':' + sec;
         const label =
-          /^[a-z\d]+$/.test(sec) && sec.length <= 2 ? 'Section ' + sec.toUpperCase() : sectionName;
+          formatSectionName(sectionName) ||
+          (/^[a-z\d]+$/.test(sec) && sec.length <= 2 ? 'Section ' + sec.toUpperCase() : sectionName);
         const section = sections.get(sectionKey) || { name: entry.name + ' · ' + label, count: 0 };
         section.count++;
         sections.set(sectionKey, section);

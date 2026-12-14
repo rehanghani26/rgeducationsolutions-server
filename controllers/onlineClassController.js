@@ -14,6 +14,7 @@ import { FallbackDb } from '../services/dbFallback.js';
 // 7. Utilities
 import { parsePagination, buildSearchFilter, paginateResult } from '../utils/paginateQuery.js';
 import { logActivity, getRecordActivity } from '../utils/activityLogger.js';
+import { normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { dateOnly, isValidObjectId } from '../utils/commonUtil.js';
 import {
   buildScopedMongoFilter,
@@ -182,10 +183,14 @@ const buildPayload = async (req, data, { partial = false } = {}) => {
     set('title', data.title);
     set('subject', data.subject);
     set('agenda', data.agenda ?? data.description);
-    if (data.className !== undefined || data.class !== undefined) set('className', data.className || data.class);
-    if (data.sectionName !== undefined || data.section !== undefined) set('sectionName', data.sectionName || data.section || 'All Sections');
-    set('classId', data.classId);
-    set('sectionId', data.sectionId);
+    if (data.className !== undefined || data.class !== undefined) {
+      const rawClass = data.className || data.class;
+      set('className', normalizeClassName(rawClass) || rawClass);
+    }
+    if (data.sectionName !== undefined || data.section !== undefined) {
+      const rawSec = data.sectionName || data.section;
+      set('sectionName', normalizeSectionName(rawSec) || 'ALL_SECTIONS');
+    }
     set('teacher', data.teacher);
     set('teacherUser', data.teacherUser);
     set('teacherName', data.teacherName);
@@ -208,10 +213,8 @@ const buildPayload = async (req, data, { partial = false } = {}) => {
     title: data.title,
     subject: data.subject,
     agenda: data.agenda || data.description || '',
-    classId: data.classId || null,
-    className: data.className || data.class || '',
-    sectionId: data.sectionId || null,
-    sectionName: data.sectionName || data.section || 'All Sections',
+    className: normalizeClassName(data.className || data.class) || data.className || data.class || '',
+    sectionName: normalizeSectionName(data.sectionName || data.section) || 'ALL_SECTIONS',
     teacher: data.teacher || getRecordId(teacher) || null,
     teacherUser: data.teacherUser || (isTeacherRole(role) ? userId : null),
     teacherName: data.teacherName || teacher?.name || req.user?.name || 'Faculty',

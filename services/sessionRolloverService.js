@@ -15,7 +15,7 @@ import { FallbackDb } from './dbFallback.js';
 
 const rolloverCollections = [...curriculumCollections, 'sessionRollovers', 'studentSessionHistories', 'students', 'classRooms'];
 const recordId = (record) => String(rawRecordId(record) || '');
-const placementsKey = (classId, sectionId) => String(classId) + '/' + String(sectionId);
+const placementsKey = (className, sectionName) => String(className) + '/' + String(sectionName);
 const same = (a, b) => String(a ?? '') === String(b ?? '');
 const mongoUnavailable = () => checkFallback() && Boolean(process.env.MONGODB_URI?.trim());
 const scheduleMessage = 'Edit the upcoming session dates so it starts the day after the current session ends.';
@@ -53,7 +53,7 @@ async function prepareSuccessor(store, source, settings, now) {
 
 async function buildPlan(store, source, target, curriculum) {
   const catalog = await curriculumGrades(store, curriculum);
-  if (!curriculum || catalog.length !== curriculum.classIds.length) {
+  if (!curriculum || catalog.length !== curriculum.classNames.length) {
     throw procurementError('A saved curriculum class is missing from the Class Master.', 409);
   }
   const enrollments = await store.find('studentSessionHistories', { sessionId: recordId(source), status: 'active' });
@@ -67,7 +67,7 @@ async function buildPlan(store, source, target, curriculum) {
   ).map((student) => ({ studentId: recordId(student), name: student.name, reason: 'Missing enrollment in the closing session' }));
   for (const enrollment of targetEnrollments) {
     const studentId = String(enrollment.studentId);
-    if (enrollment.status === 'active' && !sourceIds.has(studentId) && !gradeByValue(catalog, enrollment.classId)) {
+    if (enrollment.status === 'active' && !sourceIds.has(studentId) && !gradeByValue(catalog, enrollment.className)) {
       issues.push({ studentId, name: enrollment.studentName, reason: 'The incoming enrollment is outside the school class range' });
     }
   }
@@ -75,13 +75,13 @@ async function buildPlan(store, source, target, curriculum) {
   for (const enrollment of enrollments) {
     const student = activeById.get(String(enrollment.studentId));
     if (!student) continue;
-    const grade = gradeByValue(catalog, enrollment.classId);
+    const grade = gradeByValue(catalog, enrollment.className);
     const destination = grade && catalog[catalog.indexOf(grade) + 1];
     const existing = existingById.get(recordId(student));
     let reason = '';
-    if (!grade || !enrollment.sectionId) reason = 'Closing class or section is missing from the configured curriculum';
-    else if (existing && (!destination || !same(existing.classId, destination.id) ||
-      !same(existing.sectionId, enrollment.sectionId) || existing.status !== 'active')) {
+    if (!grade || !enrollment.sectionName) reason = 'Closing class or section is missing from the configured curriculum';
+    else if (existing && (!destination || !same(existing.className, destination.name) ||
+      !same(existing.sectionName, enrollment.sectionName) || existing.status !== 'active')) {
       reason = 'An incompatible enrollment already exists in the incoming session';
     }
     if (reason) issues.push({ studentId: recordId(student), name: student.name, reason });
@@ -91,10 +91,8 @@ async function buildPlan(store, source, target, curriculum) {
   const rows = entries.map(({ student, enrollment, grade, destination }) => ({
     studentId: recordId(student),
     name: student.name,
-    fromClassId: grade.id,
     fromClass: grade.name,
-    sectionId: enrollment.sectionId,
-    toClassId: destination?.id || null,
+    sectionName: enrollment.sectionName,
     toClass: destination?.name || 'Passout',
     action: destination ? 'promoted' : 'passout',
   }));
@@ -108,11 +106,11 @@ async function commitPlan(store, source, target, plan, now, actor) {
   const sourceSessionId = recordId(source);
   const targetSessionId = recordId(target);
   const rooms = new Map((await store.find('classRooms', { sessionId: targetSessionId })).map((room) =>
-    [placementsKey(room.classId, room.sectionId), room]
+    [placementsKey(room.className, room.sectionName), room]
   ));
   const rollNumbers = new Map();
   for (const enrollment of plan.targetEnrollments) {
-    const key = placementsKey(enrollment.classId, enrollment.sectionId);
+    const key = placementsKey(enrollment.className, enrollment.sectionName);
     rollNumbers.set(key, Math.max(rollNumbers.get(key) || 0, enrollment.rollNumber || 0));
   }
 
@@ -139,20 +137,20 @@ async function commitPlan(store, source, target, plan, now, actor) {
     if (!destination) {
       await store.update('students', studentId, {
         status: 'Passout',
-        classId: grade.id, class: grade.name, className: grade.name, sessionId: sourceSessionId,
+        class: grade.name, sessionId: sourceSessionId,
         academicYear: source.sessionName, currentClassRoomId: null,
-        passout: { classId: grade.id, sessionId: sourceSessionId, date: now },
+        passout: { class: grade.name, sessionId: sourceSessionId, date: now },
         promotionHistory: [...(student.promotionHistory || []), history],
       });
       passoutCount += 1;
       continue;
     }
 
-    const key = placementsKey(destination.id, enrollment.sectionId);
+    const key = placementsKey(destination.name, enrollment.sectionName);
     const placement = {
       sessionId: targetSessionId, sessionName: target.sessionName,
-      classId: destination.id, className: destination.name,
-      sectionId: enrollment.sectionId, sectionName: enrollment.sectionName || enrollment.sectionId,
+      className: destination.name,
+      sectionName: enrollment.sectionName,
     };
     let room = rooms.get(key);
     if (!room) {
@@ -176,7 +174,7 @@ async function commitPlan(store, source, target, plan, now, actor) {
       await store.create('studentSessionHistories', enrollmentFields);
     }
     await store.update('students', studentId, {
-      ...placement,
+      sessionId: placement.sessionId,
       class: destination.name, section: placement.sectionName,
       currentClassRoomId: classRoomId, academicYear: target.sessionName, rollNumber,
       promotionHistory: [...(student.promotionHistory || []), { ...history, classRoomId }],

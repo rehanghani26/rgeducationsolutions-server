@@ -1,14 +1,11 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const ClassSchema = new mongoose.Schema({
   name: {
     type: String,
-    required: true,
-    trim: true
-  },
-  code: {
-    type: String,
+    enum: CLASS_ENUM,
     required: true,
     trim: true
   },
@@ -24,7 +21,6 @@ const ClassSchema = new mongoose.Schema({
   timestamps: true
 });
 
-ClassSchema.index({ schoolId: 1, code: 1 }, { unique: true });
 ClassSchema.index({ schoolId: 1, name: 1 }, { unique: true });
 
 const Class = mongoose.models.Class || mongoose.model('Class', ClassSchema);

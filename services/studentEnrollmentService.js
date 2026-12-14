@@ -16,14 +16,14 @@ const statusCollections = [...enrollmentCollections, 'hostelAllocations', 'hoste
   'transportAllocations', 'transportAssignments', 'transportRoutes', 'transportEvents', 'transportRuns'];
 
 export function studentPlacement(scope, fields) {
-  const grade = academicGrade(scope, fields.classId || fields.className || fields.class);
-  if (!fields.sectionId) throw academicError('Choose the student’s section.');
+  const grade = academicGrade(scope, fields.class || fields.className);
+  const section = sectionByValue(fields.section || fields.sectionName);
+  if (!section) throw academicError('Choose the student’s section.');
   return {
-    classId: grade.id, className: grade.name, class: grade.name,
-    section: fields.sectionName || fields.section || fields.sectionId,
-    sectionName: fields.sectionName || fields.section || fields.sectionId,
-    sectionId: String(fields.sectionId),
-    sessionId: scope.sessionId, academicYear: scope.session.sessionName,
+    class: grade.name,
+    section: section.name,
+    sessionId: scope.sessionId,
+    academicYear: scope.session.sessionName,
   };
 }
 
@@ -32,19 +32,19 @@ async function confirmActiveSession(store, scope) {
   const session = await store.get('academicSessions', scope.sessionId);
   if (!session?.isCurrent) throw academicError('The active academic session changed. Reload the page.', 409);
   const { classRange, classes } = await schoolClassOptions(store);
-  if (!classRange || classes.length !== classRange.classIds.length
-    || classes.map((grade) => grade.id).join(',') !== scope.grades.map((grade) => grade.id).join(',')) {
+  if (!classRange || classes.length !== classRange.classNames.length
+    || classes.map((grade) => grade.name).join(',') !== scope.grades.map((grade) => grade.name).join(',')) {
     throw academicError('The curriculum changed. Reload the page.', 409);
   }
 }
 
 async function savePlacement(store, scope, student, placement, actor, existing) {
   const studentId = idOf(student);
-  const { sessionId, classId, className, sectionId, sectionName } = placement;
+  const { sessionId, class: className, section: sectionName } = placement;
   const sessionName = scope.session.sessionName;
-  let room = await store.one('classRooms', { sessionId, classId, sectionId });
+  let room = await store.one('classRooms', { sessionId, className, sectionName });
   if (!room) {
-    room = await store.create('classRooms', { sessionId, sessionName, classId, className, sectionId, sectionName, createdBy: actor });
+    room = await store.create('classRooms', { sessionId, sessionName, className, sectionName, createdBy: actor });
   }
   const classRoomId = idOf(room);
   if (existing?.classRoomId && String(existing.classRoomId) !== classRoomId) {
@@ -56,15 +56,15 @@ async function savePlacement(store, scope, student, placement, actor, existing) 
   }
   const students = [...new Set([...(room.students || []).map(String), studentId])];
   await store.update('classRooms', classRoomId, { students, studentCount: students.length });
-  const unchanged = existing && String(existing.classId) === classId && String(existing.sectionId) === sectionId;
+  const unchanged = existing && existing.className === className && existing.sectionName === sectionName;
   let rollNumber = unchanged ? existing.rollNumber : null;
   if (!rollNumber) {
-    const classmates = await store.find('students', { sessionId, classId, sectionId });
+    const classmates = await store.find('students', { sessionId, class: className, section: sectionName });
     rollNumber = Math.max(0, ...classmates.filter((member) => idOf(member) !== studentId).map((member) => Number(member.rollNumber) || 0)) + 1;
   }
   const snapshot = {
     studentId, studentName: student.name, admissionNumber: student.admissionNumber,
-    sessionId, sessionName, classId, className, sectionId, sectionName, classRoomId, rollNumber,
+    sessionId, sessionName, className, sectionName, classRoomId, rollNumber,
   };
   if (existing) {
     await store.update('studentSessionHistories', idOf(existing), snapshot);
@@ -111,16 +111,17 @@ export async function updateEnrolledStudent(req, id, changes) {
       throw academicError('Use Change Status on the student profile.', 409);
     }
     const current = await store.one('studentSessionHistories', { studentId: idOf(student), sessionId: scope.sessionId });
-    if (!current || current.status !== 'active') {
+    const inActiveSession = !current && !scope.readOnly && String(student.sessionId || '') === String(scope.sessionId) && isStudentVisible(student);
+    if ((!current && !inActiveSession) || (current && current.status !== 'active')) {
       throw academicError('This student has no active enrollment in the selected session.', 409);
     }
     const placement = studentPlacement(scope, {
-      classId: changes.classId || changes.className || changes.class || current.classId,
-      sectionId: changes.sectionId || current.sectionId,
-      sectionName: changes.sectionName || changes.section || current.sectionName,
+      class: changes.class || changes.className || current?.className || student.class || student.className,
+      section: changes.section || changes.sectionName || current?.sectionName || student.section || student.sectionName,
     });
-    const enrollment = await savePlacement(store, scope, { ...student, ...changes }, placement, req.user?.name || 'Administrator', current);
-    return store.update('students', idOf(student), { ...changes, ...placement, ...enrollment });
+    const { className: _ignoredClassName, sectionName: _ignoredSectionName, ...cleanChanges } = changes;
+    const enrollment = await savePlacement(store, scope, { ...student, ...cleanChanges }, placement, req.user?.name || 'Administrator', current);
+    return store.update('students', idOf(student), { ...cleanChanges, ...placement, ...enrollment });
   });
 }
 
@@ -136,30 +137,35 @@ export async function scopedStudentRoster(req, { personal = true, unavailableSta
   const enrollments = scope.legacy ? [] : await store.find('studentSessionHistories', { sessionId: scope.sessionId });
   const byStudent = new Map(enrollments.map((record) => [String(record.studentId), record]));
   const showOnHold = includeOnHold && !scope.readOnly;
+  const activeScopeMatch = !scope.readOnly
+    ? { $or: [{ _id: { $in: [...byStudent.keys()] } }, { sessionId: scope.sessionId }] }
+    : { _id: { $in: [...byStudent.keys()] } };
   const enrolledFilter = {
-    ...(scope.legacy ? { sessionId: null } : { _id: { $in: [...byStudent.keys()] } }),
+    ...(scope.legacy ? { sessionId: null } : activeScopeMatch),
     ...(!scope.readOnly || scope.legacy ? studentVisibilityFilter : {}),
   };
   let students = checkFallback()
     ? (await store.find('students')).filter((student) =>
       (showOnHold && student.status === 'hold') ||
       ((scope.readOnly && !scope.legacy || isStudentVisible(student)) &&
-        (scope.legacy ? !student.sessionId : byStudent.has(idOf(student)))))
+        (scope.legacy
+          ? !student.sessionId
+          : (byStudent.has(idOf(student)) || (!scope.readOnly && String(student.sessionId || '') === String(scope.sessionId))))))
     : await Student.find({
       schoolId: scope.schoolId,
       ...(showOnHold ? { $or: [enrolledFilter, { status: 'hold' }] } : enrolledFilter),
-    }).select('-password -tempPassword -otp -refreshToken').lean();
+    }).sort({ createdAt: -1 }).select('-password -tempPassword -otp -refreshToken').lean();
   if (personal && req.user?.role === 'student') {
     const id = String(req.user.profileId || req.user._id || req.user.id);
     students = students.filter((student) => idOf(student) === id || String(student.user || '') === id);
   }
   return students.map((student) => {
-    const { password, tempPassword, otp, refreshToken, statusHistory, ...profile } = student;
+    const { password, tempPassword, otp, refreshToken, statusHistory, className: _cn, sectionName: _sn, ...profile } = student;
     const enrollment = byStudent.get(idOf(student));
     if (!enrollment) return profile;
-    const { classId, className, sectionId, sectionName, rollNumber, sessionId, sessionName, promotionStatus } = enrollment;
+    const { className, sectionName, rollNumber, sessionId, sessionName, promotionStatus } = enrollment;
     return {
-      ...profile, classId, className, class: className, sectionId, sectionName, section: sectionName,
+      ...profile, class: className, section: sectionName,
       rollNumber, sessionId, academicYear: sessionName, currentClassRoomId: enrollment.classRoomId,
       status: promotionStatus === 'passout' ? 'Passout' : scope.readOnly ? 'active' : profile.status,
     };
@@ -241,7 +247,7 @@ async function releaseStudentServices(store, scope, student, status, actor, acto
   }
 }
 
-export async function changeStudentStatus(req, studentId, { status, expectedVersion, comment = '', classId, sectionId }) {
+export async function changeStudentStatus(req, studentId, { status, expectedVersion, comment = '', class: rawClass, className, section: rawSection, sectionName }) {
   if (!['active', 'hold', 'transferred'].includes(status)) throw academicError('Choose Regular, Hold, or Transfer.');
   if (!Number.isInteger(expectedVersion) || expectedVersion < 0) throw academicError('Reload the student profile before changing status.');
   if (typeof comment !== 'string' || comment.length > 1000) throw academicError('Enter a comment of up to 1,000 characters.');
@@ -276,11 +282,12 @@ export async function changeStudentStatus(req, studentId, { status, expectedVers
     const now = new Date();
     let placementChanges = {};
     if (status === 'active' && scope?.grades.length) {
-      const section = sectionByValue(sectionId || enrollment?.sectionId);
-      if (!section || !(classId || enrollment?.classId)) {
+      const targetClass = rawClass || className || enrollment?.className;
+      const section = sectionByValue(rawSection || sectionName || enrollment?.sectionName);
+      if (!section || !targetClass) {
         throw academicError('Choose a class and section for the student in the active session.');
       }
-      const placement = studentPlacement(scope, { classId: classId || enrollment.classId, sectionId: section.id, sectionName: section.name });
+      const placement = studentPlacement(scope, { class: targetClass, section: section.name });
       const result = await savePlacement(store, scope, student, placement, actor, enrollment);
       if (enrollment) {
         await store.update('studentSessionHistories', idOf(enrollment), {

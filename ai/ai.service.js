@@ -3,7 +3,7 @@
  * @description Core AI Service — the agentic loop.
  */
 
-import { getProvider, getFallbackProvider } from './providers/index.js';
+import { getProvider, getFallbackProvider, getProviderByName } from './providers/index.js';
 import { getAllToolDefinitions } from './tool.registry.js';
 import { executeTool } from './tool.executor.js';
 import { parseTextToolCalls } from './tool.parser.js';
@@ -34,6 +34,7 @@ export async function processAiChat({
   roleAccess,
   schoolId,
   academicSessionId,
+  aiSettings,
   ip,
 }) {
   if (!userMessage?.trim()) {
@@ -85,8 +86,10 @@ export async function processAiChat({
 
   const toolCallLog = [];
 
+  const preferredProvider = aiSettings?.provider && aiSettings.provider !== "auto" ? aiSettings.provider : null;
+
   // Run the agentic loop
-  let response = await callProviderWithFallback(messages, toolDefinitions);
+  let response = await callProviderWithFallback(messages, toolDefinitions, preferredProvider);
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
     // If provider returned text, check if the text contains explicit tool calls (for reasoning/text-only models)
@@ -144,7 +147,7 @@ export async function processAiChat({
     }
 
     // Re-query the model with the tool results
-    response = await callProviderWithFallback(messages, toolDefinitions);
+    response = await callProviderWithFallback(messages, toolDefinitions, preferredProvider);
   }
 
   // If the model ended on tool calls due to max iterations, request a final summary
@@ -154,7 +157,7 @@ export async function processAiChat({
         role: "user",
         content: "Please summarize the actions taken and the final status based on the tool results above.",
       });
-      const summaryResp = await callProviderWithFallback(messages, []);
+      const summaryResp = await callProviderWithFallback(messages, [], preferredProvider);
       if (summaryResp.type === "text" && summaryResp.text) {
         response = summaryResp;
       }
@@ -260,8 +263,14 @@ export async function processAiChat({
  * Call the primary provider. If it fails and a fallback is configured,
  * try the fallback (only for safe calls — before any write tools execute).
  */
-async function callProviderWithFallback(messages, tools) {
-  const provider = getProvider();
+async function callProviderWithFallback(messages, tools, preferredProvider = null) {
+  let provider;
+  try {
+    provider = preferredProvider ? getProviderByName(preferredProvider) : getProvider();
+  } catch (initError) {
+    console.warn(`[AI] Preferred provider "${preferredProvider}" unavailable: ${initError.message}`);
+    provider = getProvider();
+  }
 
   try {
     return await provider.generateWithTools(messages, tools);

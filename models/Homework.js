@@ -1,3 +1,4 @@
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -42,10 +43,8 @@ const HomeworkSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     subject: { type: String, required: true, trim: true },
     instructions: { type: String, required: true, trim: true },
-    classId: { type: mongoose.Schema.Types.Mixed, default: null },
-    className: { type: String, required: true, trim: true },
-    sectionId: { type: mongoose.Schema.Types.Mixed, default: null },
-    sectionName: { type: String, default: 'All Sections', trim: true },
+    className: { type: String, enum: CLASS_ENUM, required: true, trim: true },
+    sectionName: { type: String, enum: [...SECTION_ENUM, 'ALL_SECTIONS', 'All Sections'], default: 'ALL_SECTIONS', trim: true },
     assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Teacher' },
     assignedByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     teacherName: { type: String, required: true, trim: true },

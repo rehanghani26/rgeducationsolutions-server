@@ -1,11 +1,13 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { formatClassName, formatSectionName } from '../utils/academicClass.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 /**
  * ClassRoom — a session-scoped instantiation of a Class + Section.
  *
- * One ClassRoom document exists per (sessionId × classId × sectionId).
+ * One ClassRoom document exists per (sessionId × className × sectionName).
  * It owns:
  *   • the class teacher assignment for that session
  *   • the enrolled student list for that session
@@ -27,27 +29,19 @@ const ClassRoomSchema = new mongoose.Schema(
     }, // e.g. "2025-26" — denormalized for fast reads
 
     // ── Class & Section identity ──────────────────────────────────────────────
-    classId: {
-      type: String,
-      required: true,
-      trim: true,
-      index: true,
-    }, // e.g. "cls-10"
     className: {
       type: String,
-      required: true,
-      trim: true,
-    }, // e.g. "Class 10"
-    sectionId: {
-      type: String,
+      enum: CLASS_ENUM,
       required: true,
       trim: true,
       index: true,
-    }, // e.g. "sec-a"
+    }, // e.g. "Class 10"
     sectionName: {
       type: String,
+      enum: SECTION_ENUM,
       required: true,
       trim: true,
+      index: true,
     }, // e.g. "Section A"
     displayName: {
       type: String,
@@ -117,15 +111,16 @@ const ClassRoomSchema = new mongoose.Schema(
 
 // ── Unique: one class-section per session ─────────────────────────────────────
 ClassRoomSchema.index(
-  { schoolId: 1, sessionId: 1, classId: 1, sectionId: 1 },
+  { schoolId: 1, sessionId: 1, className: 1, sectionName: 1 },
   { unique: true }
 );
 
 // ── Auto-set displayName before save ─────────────────────────────────────────
 ClassRoomSchema.pre('save', function (next) {
   if (!this.displayName) {
-    const sec = this.sectionName.replace(/^Section\s*/i, '');
-    this.displayName = `${this.className} – ${sec} (${this.sessionName})`;
+    const cls = formatClassName(this.className);
+    const sec = formatSectionName(this.sectionName).replace(/^Section\s*/i, '');
+    this.displayName = `${cls} – ${sec} (${this.sessionName})`;
   }
   // Keep studentCount in sync
   this.studentCount = Array.isArray(this.students) ? this.students.length : 0;

@@ -33,31 +33,31 @@ test('student status controls portal access, rosters, logistics and reinstatemen
   const teacher = { ...admin, id: 'status-teacher', role: 'teacher' };
   for (const account of [admin, teacher, otherAdmin]) FallbackDb.create('users', account);
   const sessionId = 'status-session';
-  const classId = 'status-grade';
-  const sectionId = 'sec-a';
+  const className = 'CLASS_5';
+  const sectionName = 'SECTION_A';
   const roomId = 'status-room';
   const studentId = 'status-student';
   const student = {
     id: studentId, schoolId, role: 'student', name: 'Sample Student', admissionNumber: 'STATUS-001',
-    password: 'test-password', status: 'active', classId, className: 'Class 5', sectionId,
-    sectionName: 'Section A', sessionId, currentClassRoomId: roomId, rollNumber: 1,
+    password: 'test-password', status: 'active', class: className,
+    section: sectionName, sessionId, currentClassRoomId: roomId, rollNumber: 1,
   };
   const peerId = 'peer-student';
   FallbackDb.create('students', student);
   FallbackDb.create('students', { ...student, id: peerId, name: 'Peer', admissionNumber: 'STATUS-002', rollNumber: 2 });
   FallbackDb.create('students', { ...student, id: 'foreign-student', schoolId: otherAdmin.schoolId });
-  FallbackDb.create('classes', { id: classId, schoolId, name: 'Class 5' });
-  FallbackDb.create('schoolCurricula', { schoolId, classIds: [classId] });
+  FallbackDb.create('classes', { id: 'class-5-rec', schoolId, name: className });
+  FallbackDb.create('schoolCurricula', { schoolId, startClassName: className, endClassName: className, classNames: [className] });
   FallbackDb.create('academicSessions', {
     id: sessionId, schoolId, isCurrent: true, sessionName: '2026–27', startDate: '2026-04-01', endDate: '2027-03-31',
   });
   FallbackDb.create('classRooms', {
-    id: roomId, schoolId, sessionId, classId, sectionId, students: [studentId, peerId], studentCount: 2,
+    id: roomId, schoolId, sessionId, className, sectionName, students: [studentId, peerId], studentCount: 2,
   });
   for (const id of [studentId, peerId]) {
     FallbackDb.create('studentSessionHistories', {
-      schoolId, studentId: id, sessionId, classRoomId: roomId, classId, className: 'Class 5',
-      sectionId, sectionName: 'Section A', status: 'active', rollNumber: id === studentId ? 1 : 2,
+      schoolId, studentId: id, sessionId, classRoomId: roomId, className,
+      sectionName, status: 'active', rollNumber: id === studentId ? 1 : 2,
     });
   }
   FallbackDb.create('hostelAllocations', { id: 'bed', schoolId, studentId, active: true, status: 'assigned' });
@@ -66,12 +66,12 @@ test('student status controls portal access, rosters, logistics and reinstatemen
   FallbackDb.create('transportAssignments', { id: 'old-seat', schoolId, studentId, sessionId });
   FallbackDb.create('transportRoutes', { id: 'route', schoolId, studentRefs: [{ studentId }, { studentId: peerId }] });
   FallbackDb.create('attendance', {
-    id: 'attendance-record', schoolId, sessionId, classId, sectionId,
+    id: 'attendance-record', schoolId, sessionId, className, sectionName,
     date: '2026-09-15', type: 'student', total: 2, present: 1, absent: 1,
     students: [{ studentId, status: 'present' }, { studentId: peerId, status: 'absent' }],
   });
-  FallbackDb.create('fees', { schoolId, sessionId, studentId, classId, amountPaid: 500 });
-  FallbackDb.create('results', { schoolId, sessionId, studentId, classId, status: 'published', isPassed: true });
+  FallbackDb.create('fees', { schoolId, sessionId, studentId, className, amountPaid: 500 });
+  FallbackDb.create('results', { schoolId, sessionId, studentId, className, status: 'published', isPassed: true });
 
   const app = express();
   app.use(express.json(), cookieParser());
@@ -160,7 +160,7 @@ test('student status controls portal access, rosters, logistics and reinstatemen
   assert.equal((await change('active', 3, {}, admin, studentId, `?sessionId=${sessionId}`)).status, 409);
   assert.equal((await request(`/students/${studentId}`)).body.student.needsPlacement, true);
   assert.equal((await change('active', 3)).status, 400);
-  assert.equal((await change('active', 3, { classId, sectionId })).status, 200);
+  assert.equal((await change('active', 3, { class: className, section: sectionName })).status, 200);
   assert.equal(FallbackDb.findById('students', studentId).sessionId, 'next-session');
   assert.equal(FallbackDb.findOne('studentSessionHistories', { schoolId, studentId, sessionId }).status, 'completed');
   assert.equal((await login()).status, 200);

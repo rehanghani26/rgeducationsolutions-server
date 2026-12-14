@@ -33,7 +33,7 @@ async function assignmentStudent(req, store) {
   if (!enrollment || enrollment.status !== 'active') throw academicError('Select a student enrolled in this session.');
   return {
     sessionId: scope.sessionId, schoolId: scope.schoolId, studentId: enrollment.studentId,
-    studentName: enrollment.studentName, classId: enrollment.classId, className: enrollment.className,
+    studentName: enrollment.studentName, className: enrollment.className,
   };
 }
 
@@ -95,12 +95,12 @@ export const getAcademicReports = handle(async (req, res) => {
   const excluded = new Set(unavailable);
   const fees = feeRows.filter((row) => !excluded.has(String(row.studentId)));
   const results = resultRows.filter((row) => !excluded.has(String(row.studentId)));
-  const byClass = new Map(scope.grades.map((grade) => [grade.id, {
-    classId: grade.id, className: grade.name, students: 0, passout: 0,
+  const byClass = new Map(scope.grades.map((grade) => [grade.name, {
+    className: grade.name, students: 0, passout: 0,
     present: 0, attendanceTotal: 0, amountPaid: 0, graded: 0, passed: 0,
   }]));
   const count = (row, field, value) => {
-    const group = byClass.get(String(row.classId));
+    const group = byClass.get(String(row.className));
     if (group) group[field] += Number(value) || 0;
   };
   for (const student of roster || []) {

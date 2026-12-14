@@ -1,6 +1,7 @@
 import { checkFallback } from '../config/db.js';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import Setting from '../models/Setting.js';
-import { classKey, gradeByValue, standardGrade, standardGrades } from '../utils/academicClass.js';
+import { classKey, gradeByValue, normalizeClassName, standardGrade, standardGrades } from '../utils/academicClass.js';
 import { addSessionDays, defaultSessionEnd, sessionDay, shiftedSessionEnd, validSessionDay } from '../utils/academicDates.js';
 import { procurementError, recordId as rawRecordId, recordIds } from '../utils/procurementValues.js';
 import { FallbackDb } from './dbFallback.js';
@@ -18,32 +19,30 @@ export async function orderedGrades(store) {
 }
 
 export function classMasterGrades(classes = []) {
+  const seen = new Set();
   const master = classes
-    .filter((grade) => !['passout', 'pass out', 'graduated', 'cls-passout'].some((value) =>
-      classKey(grade.name) === value || classKey(grade.code) === value
-    ))
+    .filter((grade) => !['passout', 'pass out', 'cls-passout', 'graduated'].some((value) => classKey(grade.name) === value))
     .map((grade) => {
-      const standard = standardGrade(grade.code) || standardGrade(grade.name);
+      const standard = standardGrade(grade.name);
+      if (!standard || seen.has(standard.name)) return null;
+      seen.add(standard.name);
       return {
-        id: recordId(grade),
-        name: grade.name,
-        code: grade.code,
-        sortOrder: grade.sortOrder ?? standard?.sortOrder ?? null,
-        aliases: standard ? [standard.code, standard.name, standard.code.replace(/^cls-(?=\d)/, '')] : [],
+        name: standard.name,
+        label: standard.label,
+        sortOrder: grade.sortOrder ?? standard.sortOrder,
       };
-    });
-  const missing = standardGrades
-    .filter((grade) => !gradeByValue(master, grade.code))
-    .map((grade) => ({ ...grade, id: grade.code, virtual: true }));
+    })
+    .filter(Boolean);
+  const missing = standardGrades.filter((grade) => !gradeByValue(master, grade.name));
   return [...master, ...missing].sort((a, b) =>
-    (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || String(a.id).localeCompare(String(b.id))
+    (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) || a.name.localeCompare(b.name)
   );
 }
 
 export async function curriculumGrades(store, curriculum) {
-  if (!curriculum?.classIds?.length) return [];
+  if (!curriculum?.classNames?.length) return [];
   const master = await orderedGrades(store);
-  return curriculum.classIds.map((id) => gradeByValue(master, id)).filter(Boolean);
+  return curriculum.classNames.map((name) => gradeByValue(master, name)).filter(Boolean);
 }
 
 export async function saveClassOrder(req) {
@@ -51,15 +50,18 @@ export async function saveClassOrder(req) {
   if (req.body?.sortOrder === '' || req.body?.sortOrder == null || !Number.isInteger(order) || order < 0) {
     throw procurementError('Enter a non-negative whole number for class order.');
   }
+  const target = standardGrade(req.params.id);
+  if (!target) throw procurementError('Class Master entry not found.', 404);
   return writeProcurement(req, ['classes'], async (store) => {
     await store.lockAcademicSettings();
-    const grade = await store.get('classes', req.params.id);
-    if (!grade) throw procurementError('Class Master entry not found.', 404);
     const catalog = await orderedGrades(store);
-    if (catalog.some((item) => item.id !== recordId(grade) && item.sortOrder === order)) {
+    if (catalog.some((item) => item.name !== target.name && item.sortOrder === order)) {
       throw procurementError('This position is already used by another class.', 409);
     }
-    return store.update('classes', recordId(grade), { sortOrder: order });
+    const existing = await store.one('classes', { name: target.name });
+    return existing
+      ? store.update('classes', recordId(existing), { sortOrder: order })
+      : store.create('classes', { name: target.name, sortOrder: order });
   });
 }
 
@@ -67,24 +69,65 @@ export async function activeAcademicSession(store) {
   return store.one('academicSessions', { isCurrent: true });
 }
 
-function curriculumRange(classIds) {
-  return { startClassId: classIds[0], endClassId: classIds.at(-1), classIds };
+function curriculumRange(classNames) {
+  return { startClassName: classNames[0], endClassName: classNames.at(-1), classNames };
+}
+
+function normalizeRangeNames(record, rawClasses = []) {
+  const list = record?.classNames?.length ? record.classNames : record?.classIds;
+  const byId = new Map(
+    rawClasses
+      .flatMap((c) => [
+        [String(c._id || ''), c.name],
+        [String(c.id || ''), c.name],
+      ])
+      .filter(([id, name]) => id && name)
+  );
+  if (Array.isArray(list) && list.length) {
+    const resolved = [];
+    const seen = new Set();
+    for (const item of list) {
+      const candidate = byId.get(String(item || '').trim()) || item;
+      const lower = classKey(candidate);
+      if (!lower || ['passout', 'pass out', 'cls-passout', 'graduated'].includes(lower)) continue;
+      const canonical = normalizeClassName(candidate);
+      if (canonical && CLASS_ENUM.includes(canonical) && !seen.has(canonical)) {
+        seen.add(canonical);
+        resolved.push(canonical);
+      }
+    }
+    if (resolved.length) return resolved;
+  }
+  const startRaw = byId.get(String(record?.startClassId || '').trim()) || record?.startClassName || record?.startClassId;
+  const endRaw = byId.get(String(record?.endClassId || '').trim()) || record?.endClassName || record?.endClassId;
+  const start = normalizeClassName(startRaw);
+  const end = normalizeClassName(endRaw);
+  if (start && end) {
+    const i1 = CLASS_ENUM.indexOf(start);
+    const i2 = CLASS_ENUM.indexOf(end);
+    if (i1 >= 0 && i2 >= i1) return CLASS_ENUM.slice(i1, i2 + 1);
+  }
+  return [];
 }
 
 export async function schoolCurriculum(store, { persist = false } = {}) {
+  const rawClasses = await store.find('classes');
   const saved = await store.one('schoolCurricula', {});
-  if (saved) return curriculumRange(saved.classIds);
+  const savedNames = normalizeRangeNames(saved, rawClasses);
+  if (savedNames.length) return curriculumRange(savedNames);
 
-  // An existing current curriculum is already in use. Without one, inherit
-  // the previous configuration only when every confirmed range agrees.
   const configured = (await store.find('academicSessions'))
-    .filter((session) => session.setupConfirmedAt && session.classIds?.length);
+    .filter((session) => session.setupConfirmedAt && (session.classNames?.length || session.classIds?.length));
   const current = configured.find((session) => session.isCurrent);
   const first = configured[0];
-  const shared = first && configured.every((session) => String(session.classIds) === String(first.classIds));
+  const firstNames = normalizeRangeNames(first, rawClasses);
+  const shared = first && configured.every((session) =>
+    String(normalizeRangeNames(session, rawClasses)) === String(firstNames));
   const source = current || (shared ? first : null);
   if (!source) return null;
-  const range = curriculumRange(source.classIds.map(String));
+  const sourceNames = normalizeRangeNames(source, rawClasses);
+  if (!sourceNames.length) return null;
+  const range = curriculumRange(sourceNames);
   if (persist) await store.create('schoolCurricula', range);
   return range;
 }
@@ -92,13 +135,13 @@ export async function schoolCurriculum(store, { persist = false } = {}) {
 export async function schoolClassOptions(store) {
   const classRange = await schoolCurriculum(store);
   const classes = await curriculumGrades(store, classRange);
-  return { classRange, classes };
+  return { classRange, classes, classEnum: CLASS_ENUM, sectionEnum: SECTION_ENUM };
 }
 
-async function materializeRange(store, startClassId, endClassId) {
+async function materializeRange(store, startClassName, endClassName) {
   const grades = (await orderedGrades(store)).filter((grade) => grade.sortOrder !== null);
-  const start = gradeByValue(grades, startClassId);
-  const end = gradeByValue(grades, endClassId);
+  const start = gradeByValue(grades, startClassName);
+  const end = gradeByValue(grades, endClassName);
   const startIndex = grades.indexOf(start);
   const endIndex = grades.indexOf(end);
   if (startIndex < 0 || endIndex < startIndex) {
@@ -108,39 +151,30 @@ async function materializeRange(store, startClassId, endClassId) {
   if (new Set(range.map((grade) => grade.sortOrder)).size !== range.length) {
     throw procurementError('Assign distinct class order values to the grades in this range.');
   }
-  const classIds = [];
-  for (const grade of range) {
-    if (grade.virtual) {
-      const created = await store.create('classes', {
-        name: grade.name, code: grade.code, sortOrder: grade.sortOrder,
-      });
-      classIds.push(recordId(created));
-    } else {
-      classIds.push(grade.id);
-    }
-  }
-  return curriculumRange(classIds);
+  return curriculumRange(range.map((grade) => grade.name));
 }
 
-export async function initializeSchoolCurriculum(store, { startClassId, endClassId } = {}) {
+export async function initializeSchoolCurriculum(store, body = {}) {
+  const startClassName = body.startClassName || body.startClass;
+  const endClassName = body.endClassName || body.endClass;
   const current = await schoolCurriculum(store, { persist: true });
   if (current) {
     const classes = await curriculumGrades(store, current);
-    const first = gradeByValue(classes, startClassId);
-    const last = gradeByValue(classes, endClassId);
-    if (first && last && first === classes[0] && last === classes.at(-1) && classes.length === current.classIds.length) {
+    const first = gradeByValue(classes, startClassName);
+    const last = gradeByValue(classes, endClassName);
+    if (first && last && first === classes[0] && last === classes.at(-1) && classes.length === current.classNames.length) {
       return current;
     }
     throw procurementError('The school class range is already configured.', 409);
   }
 
-  const range = await materializeRange(store, startClassId, endClassId);
+  const range = await materializeRange(store, startClassName, endClassName);
   const openSessions = (await store.find('academicSessions')).filter((session) => session.isCurrent || session.status === 'upcoming');
   if (openSessions.length) {
     const openIds = new Set(openSessions.map(recordId));
     const grades = await curriculumGrades(store, range);
     const enrollments = await store.find('studentSessionHistories', { status: 'active' });
-    if (enrollments.some((row) => openIds.has(String(row.sessionId)) && !gradeByValue(grades, row.classId || row.className))) {
+    if (enrollments.some((row) => openIds.has(String(row.sessionId)) && !gradeByValue(grades, row.className))) {
       throw procurementError('The range excludes an active enrollment. Review student placements first.', 409);
     }
   }
@@ -273,7 +307,7 @@ export function saveSessionConfiguration(req, { id, allowFallback } = {}) {
 }
 
 export async function configureSession(store, body, { id, createdBy, initial = false } = {}) {
-  if (['startClassId', 'endClassId', 'classIds', 'classRange', 'setupConfirmedAt'].some((key) => Object.hasOwn(body, key))) {
+  if (['startClassName', 'endClassName', 'classNames', 'classRange', 'setupConfirmedAt'].some((key) => Object.hasOwn(body, key))) {
     throw procurementError('Set the class range once in School Classes.', 409);
   }
   await store.lockAcademicSettings();

@@ -1,6 +1,7 @@
 // 6. Services
 import { processAiChat } from "./ai.service.js";
-import { getFallbackProvider, getProvider } from "./providers/index.js";
+import { getFallbackProvider, getProvider, getProviderByName } from "./providers/index.js";
+import { checkAiQuota } from "../services/platformUsageService.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
@@ -22,13 +23,20 @@ const MAX_HISTORY_LENGTH = 40;
  */
 export async function healthController(req, res) {
   try {
-    const provider = getProvider();
+    const preferred = req.schoolAccess?.aiSettings?.provider;
+    let provider;
+    try {
+      provider = preferred && preferred !== "auto" ? getProviderByName(preferred) : getProvider();
+    } catch {
+      provider = getProvider();
+    }
     const fallback = getFallbackProvider();
     return res.json({
       success: true,
       status: "ready",
       provider: provider.name,
       fallback: fallback ? fallback.name : null,
+      aiSettings: req.schoolAccess?.aiSettings || null,
     });
   } catch (error) {
     return res.status(503).json({
@@ -83,6 +91,17 @@ export async function chatController(req, res) {
         }));
     }
 
+    const quota = await checkAiQuota(req.schoolId, req.schoolAccess);
+    if (!quota.allowed) {
+      req.usageBlockedReason = "ai_quota";
+      return res.status(429).json({
+        success: false,
+        code: quota.code,
+        message: quota.message,
+        reply: quota.message,
+      });
+    }
+
     // ── Call AI Service ───────────────────────────────────────────────────────
     const result = await processAiChat({
       userMessage: message.trim(),
@@ -91,6 +110,7 @@ export async function chatController(req, res) {
       roleAccess: req.roleAccess,
       schoolId: req.schoolId,
       academicSessionId: req.academicSessionId,
+      aiSettings: req.schoolAccess?.aiSettings,
       ip: req.ip,
     });
 

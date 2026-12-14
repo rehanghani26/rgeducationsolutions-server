@@ -1,5 +1,6 @@
 import { sendForbidden as denyUnlinkedResult } from '../utils/responseUtil.js';
 import { academicError, academicGrade, getAcademicScope } from '../utils/academicScope.js';
+import { normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { findScopedEnrollment, scopedStudentRoster, unavailableStudentIds } from '../services/studentEnrollmentService.js';
 import { isStudentVisible } from '../utils/studentStatus.js';
 // 3. Configuration
@@ -75,12 +76,12 @@ const computeResultTotals = (marks) => {
  * Recomputes student rank order within a classroom for an examination.
  *
  * @param {string} examId - Examination ID.
- * @param {string} classId - Classroom or class code ID.
+ * @param {string} className - Class enum name.
  * @returns {Promise<void>}
  */
-const recomputeRanks = async (examId, classId) => {
+const recomputeRanks = async (examId, className) => {
   try {
-    const results = await Result.find({ examId, classId }).sort({ percentage: -1 });
+    const results = await Result.find({ examId, className }).sort({ percentage: -1 });
     const updates = results.map((r, i) =>
       Result.updateOne({ _id: r._id }, { $set: { rank: i + 1 } })
     );
@@ -100,13 +101,14 @@ const recomputeRanks = async (examId, classId) => {
 export const getResults = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
-    const { examId, classId, studentId, status } = req.query;
+    const { examId, className: rawClass, studentId, status } = req.query;
+    const className = rawClass ? normalizeClassName(rawClass) || rawClass : '';
     const excluded = await unavailableStudentIds(req);
 
     if (checkFallback()) {
       const list = FallbackDb.find('results').filter((row) =>
         !excluded.includes(String(row.studentId)) && (!examId || String(row.examId) === examId) &&
-        (!classId || String(row.classId) === classId) && (!studentId || String(row.studentId) === studentId) &&
+        (!className || row.className === className) && (!studentId || String(row.studentId) === studentId) &&
         (!status || row.status === status));
       const result = paginateArray(list, { page, limit });
       return sendSuccess(res, undefined, { results: result.data, pagination: result.pagination });
@@ -114,7 +116,7 @@ export const getResults = async (req, res) => {
 
     const filter = {};
     if (examId) filter.examId = examId;
-    if (classId) filter.classId = classId;
+    if (className) filter.className = className;
     filter.studentId = { ...(studentId && { $eq: studentId }), $nin: excluded };
     if (status) filter.status = status;
 
@@ -205,24 +207,23 @@ export const getStudentExamResult = async (req, res) => {
  */
 export const getClassResults = async (req, res) => {
   try {
-    const { examId, classId } = req.params;
-    const { status, section } = req.query;
+    const { examId, className: rawClassParam } = req.params;
+    const { status, section, sectionName: rawSectionQuery } = req.query;
     const excluded = await unavailableStudentIds(req);
 
-    let targetClassStr = classId ? String(classId).trim() : '';
-    let targetSecStr = section && section !== 'all' && section !== 'All' ? String(section).trim() : null;
+    let targetClassStr = rawClassParam ? String(rawClassParam).trim() : '';
+    const requestedSection = rawSectionQuery || section;
+    let targetSecStr =
+      requestedSection && !/^all(?:\s+sections?)?$/i.test(String(requestedSection).trim())
+        ? normalizeSectionName(requestedSection) || String(requestedSection).trim()
+        : null;
 
     const scope = getAcademicScope();
     const grade = scope && !scope.legacy ? academicGrade(scope, targetClassStr) : null;
     if (grade) targetClassStr = grade.name;
-    if (!grade && targetClassStr && targetClassStr.includes('-')) {
-      const parts = targetClassStr.split(/\s*[-–—|]\s*/);
-      if (parts.length >= 2) {
-        targetClassStr = parts[0].trim();
-        if (!targetSecStr) {
-          targetSecStr = parts[1].trim();
-        }
-      }
+    else if (targetClassStr) {
+      const canonical = normalizeClassName(targetClassStr);
+      if (canonical) targetClassStr = canonical;
     }
 
     if (checkFallback()) {
@@ -230,16 +231,13 @@ export const getClassResults = async (req, res) => {
       const exam = FallbackDb.findById('exams', examId) || null;
       let results = allResults.filter((r) => String(r.examId) === String(examId) && !excluded.includes(String(r.studentId)));
       if (targetClassStr) {
-        results = results.filter((r) =>
-          String(r.classId) === String(classId) ||
-          String(r.classId) === String(targetClassStr) ||
-          String(r.className) === String(classId) ||
-          String(r.className) === String(targetClassStr) ||
-          String(r.class) === String(targetClassStr)
-        );
+        results = results.filter((r) => String(r.className || r.class) === String(targetClassStr));
       }
       if (targetSecStr) {
-        results = results.filter((r) => String(r.section || '').toLowerCase() === String(targetSecStr).toLowerCase());
+        results = results.filter((r) => {
+          const sec = normalizeSectionName(r.sectionName || r.section) || r.sectionName || r.section || '';
+          return String(sec).toLowerCase() === String(targetSecStr).toLowerCase();
+        });
       }
       if (status) {
         results = results.filter((r) => r.status === status);
@@ -247,13 +245,10 @@ export const getClassResults = async (req, res) => {
 
       const allFallbackStudents = (await scopedStudentRoster(req)) || FallbackDb.find('students');
       const filteredStudents = allFallbackStudents.filter((s) => {
-        const matchesClass = !targetClassStr ||
-          String(s.classId) === String(classId) ||
-          String(s.classId) === String(targetClassStr) ||
-          String(s.class) === String(targetClassStr) ||
-          String(s.className) === String(targetClassStr) ||
-          String(s.className || '').toLowerCase().startsWith(targetClassStr.toLowerCase());
-        const matchesSection = !targetSecStr || String(s.section || '').toLowerCase() === String(targetSecStr).toLowerCase();
+        const stuClass = normalizeClassName(s.className || s.class) || s.className || s.class;
+        const stuSection = normalizeSectionName(s.sectionName || s.section) || s.sectionName || s.section;
+        const matchesClass = !targetClassStr || stuClass === targetClassStr;
+        const matchesSection = !targetSecStr || String(stuSection || '').toLowerCase() === String(targetSecStr).toLowerCase();
         return matchesClass && matchesSection && (scope?.readOnly || isStudentVisible(s));
       }).map((s) => ({
         _id: s.id || s._id,
@@ -261,7 +256,8 @@ export const getClassResults = async (req, res) => {
         rollNumber: s.rollNumber,
         admissionNumber: s.admissionNumber || s.id,
         email: s.email || '',
-        section: s.section || 'Section A',
+        sectionName: s.sectionName || s.section || 'Section A',
+        section: s.sectionName || s.section || 'Section A',
       }));
 
       const existingIds = results.map((r) => String(r.studentId));
@@ -277,17 +273,14 @@ export const getClassResults = async (req, res) => {
 
     const filter = { examId };
     if (targetClassStr) {
-      filter.$or = [
-        { classId },
-        { className: classId },
-        { classId: targetClassStr },
-        { className: targetClassStr },
-        { class: targetClassStr },
-      ];
+      filter.className = targetClassStr;
     }
     if (targetSecStr) {
-      const secVal = targetSecStr.replace(/section\s*/i, '').trim();
-      filter.section = new RegExp(`^${secVal}$|^${targetSecStr}$`, 'i');
+      const secVal = targetSecStr.replace(/^(?:section[\s_]*)/i, '').trim();
+      filter.$or = [
+        { sectionName: targetSecStr },
+        { section: new RegExp(`^${secVal}$|^${targetSecStr}$`, 'i') },
+      ];
     }
     if (status) filter.status = status;
 
@@ -301,29 +294,34 @@ export const getClassResults = async (req, res) => {
     };
     if (targetClassStr) {
       studentFilter.$or = [
-        { classId },
-        { className: classId },
-        { classId: targetClassStr },
         { className: targetClassStr },
         { class: targetClassStr },
         { className: new RegExp(`^${targetClassStr}$`, 'i') },
-        { className: new RegExp(`^${targetClassStr}\\b`, 'i') },
-        { class: new RegExp(`^${targetClassStr}\\b`, 'i') },
       ];
     }
     if (targetSecStr) {
-      const secVal = targetSecStr.replace(/section\s*/i, '').trim();
-      studentFilter.section = new RegExp(`^${secVal}$|^${targetSecStr}$`, 'i');
+      const secVal = targetSecStr.replace(/^(?:section[\s_]*)/i, '').trim();
+      studentFilter.$and = [
+        {
+          $or: [
+            { sectionName: targetSecStr },
+            { section: new RegExp(`^${secVal}$|^${targetSecStr}$`, 'i') },
+          ],
+        },
+      ];
     }
 
     const roster = await scopedStudentRoster(req);
-    const studentFields = ({ _id, id, name, firstName, lastName, admissionNumber, rollNumber, email, section, className, classId, avatar }) =>
-      ({ _id: _id || id, name, firstName, lastName, admissionNumber, rollNumber, email, section, className, classId, avatar });
-    const allStudents = roster ? roster.filter((student) => (!grade || String(student.classId) === grade.id) &&
-      (!targetSecStr || String(student.section).replace(/section\s*/i, '').toLowerCase() === targetSecStr.replace(/section\s*/i, '').toLowerCase()))
-      .map(studentFields) : await Student.find(studentFilter)
-      .select('name firstName lastName admissionNumber rollNumber email section class className classId avatar')
-      .sort({ rollNumber: 1, name: 1 });
+    const studentFields = ({ _id, id, name, firstName, lastName, admissionNumber, rollNumber, email, section, sectionName, class: stuClass, className, avatar }) =>
+      ({ _id: _id || id, name, firstName, lastName, admissionNumber, rollNumber, email, section: section || sectionName, class: stuClass || className, className: stuClass || className, avatar });
+    const allStudents = roster
+      ? roster
+          .filter((student) => (!grade || (student.class || student.className) === grade.name) &&
+            (!targetSecStr || (normalizeSectionName(student.section || student.sectionName) || student.section || student.sectionName) === targetSecStr))
+          .map(studentFields)
+      : await Student.find(studentFilter)
+          .select('name firstName lastName admissionNumber rollNumber email section sectionName class className avatar')
+          .sort({ rollNumber: 1, name: 1 });
 
     const existingStudentIds = results.map((r) => r.studentId?.toString());
     const studentsWithoutResult = allStudents.filter(
@@ -346,7 +344,8 @@ export const getClassResults = async (req, res) => {
 export const getExamStats = async (req, res) => {
   try {
     const { examId } = req.params;
-    const { classId } = req.query;
+    const { className: rawClass } = req.query;
+    const className = rawClass ? normalizeClassName(rawClass) || rawClass : '';
 
     if (checkFallback()) {
       return sendSuccess(res, undefined, { stats: {} });
@@ -354,7 +353,7 @@ export const getExamStats = async (req, res) => {
 
     const filter = { examId, status: 'published' };
     filter.studentId = { $nin: await unavailableStudentIds(req) };
-    if (classId) filter.classId = classId;
+    if (className) filter.className = className;
 
     const results = await Result.find(filter);
     if (!results.length) return sendSuccess(res, undefined, { stats: { total: 0 } });
@@ -393,11 +392,11 @@ export const getExamStats = async (req, res) => {
  */
 export const bulkUpsertResults = async (req, res) => {
   try {
-    let { classId, className } = req.body;
-    const { examId, section, resultsData } = req.body;
+    let { className } = req.body;
+    const { examId, sectionName, section, resultsData } = req.body;
 
-    if (!examId || !classId || !resultsData?.length) {
-      return sendBadRequest(res, 'examId, classId, and resultsData are required');
+    if (!examId || !className || !resultsData?.length) {
+      return sendBadRequest(res, 'examId, className, and resultsData are required');
     }
 
     const scope = getAcademicScope();
@@ -410,29 +409,31 @@ export const bulkUpsertResults = async (req, res) => {
       throw academicError('A result refers to a student outside the current roster.');
     }
     if (scope) {
-      const grade = academicGrade(scope, classId);
-      classId = grade.id;
+      const grade = academicGrade(scope, className);
       className = grade.name;
-      if (!exam.classIds.some((id) => String(id) === classId)) {
+      if (!exam.classNames?.includes(className)) {
         throw academicError('The class is outside this exam’s assigned classes.');
       }
       for (const entry of resultsData) {
         const enrollment = await findScopedEnrollment(req, entry.studentId);
-        if (!enrollment || String(enrollment.classId) !== classId) {
+        if (!enrollment || enrollment.className !== className) {
           throw academicError('A result refers to a student outside this session and class.');
         }
         if (exam.classTargets?.length && !exam.classTargets.some((target) =>
-          target.classId === classId && (!target.sectionId || target.sectionId === enrollment.sectionId))) {
+          target.className === className && (!target.sectionName || target.sectionName === enrollment.sectionName))) {
           throw academicError('A student is outside the sections assigned to the exam.');
         }
         enrollmentByStudent.set(String(entry.studentId), enrollment);
       }
+    } else {
+      className = normalizeClassName(className) || className;
     }
 
     const savedResults = [];
 
     for (const entry of resultsData) {
       const { enrichedMarks, totalObtained, totalMaxMarks, percentage, grade, gpa, isPassed, failedSubjects } = computeResultTotals(entry.marks || []);
+      const resolvedSection = enrollmentByStudent.get(String(entry.studentId))?.sectionName || normalizeSectionName(sectionName || section || entry.sectionName || entry.section) || sectionName || section || entry.section;
 
       const resultData = {
         examId,
@@ -444,9 +445,9 @@ export const bulkUpsertResults = async (req, res) => {
         studentEmail: entry.studentEmail || entry.email || '',
         admissionNumber: entry.admissionNumber,
         rollNumber: entry.rollNumber,
-        classId,
-        className: className || entry.className,
-        section: enrollmentByStudent.get(String(entry.studentId))?.sectionName || section || entry.section,
+        className,
+        sectionName: resolvedSection,
+        section: resolvedSection,
         marks: enrichedMarks,
         totalObtained,
         totalMaxMarks,
@@ -473,7 +474,7 @@ export const bulkUpsertResults = async (req, res) => {
       savedResults.push(saved);
     }
 
-    if (!fallback) await recomputeRanks(examId, classId);
+    if (!fallback) await recomputeRanks(examId, className);
 
     await logActivity({
       userId: req.user?._id || req.user?.id,
@@ -502,14 +503,19 @@ export const bulkUpsertResults = async (req, res) => {
  */
 export const publishResults = async (req, res) => {
   try {
-    const { examId, classId } = req.params;
-    const { section } = req.query;
+    const { examId, className: rawClass } = req.params;
+    const className = normalizeClassName(rawClass) || rawClass;
+    const { section, sectionName } = req.query;
+    const rawSec = sectionName || section;
+    const targetSec = rawSec && !/^all(?:\s+sections?)?$/i.test(String(rawSec).trim())
+      ? normalizeSectionName(rawSec) || rawSec
+      : null;
 
     if (checkFallback()) {
       const allResults = FallbackDb.find('results') || [];
       allResults.forEach((r) => {
-        if (String(r.examId) === String(examId) && (String(r.classId) === String(classId) || String(r.className) === String(classId))) {
-          if (!section || section === 'all' || String(r.section).toLowerCase() === String(section).toLowerCase()) {
+        if (String(r.examId) === String(examId) && r.className === className) {
+          if (!targetSec || (normalizeSectionName(r.sectionName || r.section) || r.section) === targetSec) {
             r.status = 'published';
             r.publishedAt = new Date().toISOString();
           }
@@ -520,12 +526,15 @@ export const publishResults = async (req, res) => {
 
     const filter = {
       examId,
-      $or: [{ classId }, { className: classId }],
+      className,
       status: 'draft',
     };
-    if (section && section !== 'all' && section !== 'All') {
-      const secVal = section.replace(/section\s*/i, '').trim();
-      filter.section = new RegExp(`^${secVal}$|^${section}$`, 'i');
+    if (targetSec) {
+      const secVal = targetSec.replace(/section\s*/i, '').trim();
+      filter.$or = [
+        { sectionName: targetSec },
+        { section: new RegExp(`^${secVal}$|^${targetSec}$`, 'i') },
+      ];
     }
 
     const updated = await Result.updateMany(
@@ -544,7 +553,7 @@ export const publishResults = async (req, res) => {
       action: 'UPDATE',
       module: 'results',
       recordId: examId,
-      details: `Published results for class ${classId} — ${updated.modifiedCount} students`,
+      details: `Published results for class ${className} — ${updated.modifiedCount} students`,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
@@ -588,7 +597,7 @@ export const updateResult = async (req, res) => {
       { new: true }
     );
 
-    await recomputeRanks(existing.examId, existing.classId);
+    await recomputeRanks(existing.examId, existing.className);
 
     return sendSuccess(res, 'Result updated', { result });
   } catch (err) {

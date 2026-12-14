@@ -8,6 +8,7 @@ import Setting from '../models/Setting.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import School from '../models/School.js';
+import { findSchoolAccess, isSchoolHeld, sendSchoolHold } from '../services/schoolAccessService.js';
 
 // 5. Middleware
 import { generateTokens, verifyRefreshToken } from '../middleware/auth.js';
@@ -291,24 +292,12 @@ export const login = async (req, res) => {
     // Load user's school metadata
     if (user.schoolId) {
       req.schoolId = user.schoolId;
-      const school = checkFallback()
-        ? FallbackDb.findById('schools', user.schoolId) || FallbackDb.findOne('schools', { schoolId: user.schoolId })
-        : await School.findOne({
-          $or: [{ _id: user.schoolId }, { schoolId: user.schoolId }],
-        }).lean();
+      req.usageSchoolId = String(user.schoolId);
+      const school = await findSchoolAccess(String(user.schoolId));
 
       if (school) {
         // Enforce school suspension check on login
-        if (school.status === 'suspended' || school.status === 'SUSPENDED') {
-          return res.status(403).json({
-            success: false,
-            status: 'suspended',
-            schoolStatus: 'suspended',
-            schoolId: school.schoolId || school._id,
-            schoolName: school.schoolName,
-            message: `Access to '${school.schoolName}' has been suspended. Please contact RGES Support.`,
-          });
-        }
+        if (isSchoolHeld(school)) return sendSchoolHold(res, school);
 
         schoolInfo = {
           schoolId: school.schoolId || school._id,
@@ -539,6 +528,12 @@ export const refresh = async (req, res) => {
       }
     }
     if (user.isActive === false || user.status === 'inactive') return sendForbidden(res, 'This account is inactive.');
+    const schoolId = user.schoolId || claims.schoolId;
+    if (schoolId) {
+      req.usageSchoolId = String(schoolId);
+      const school = await findSchoolAccess(String(schoolId));
+      if (isSchoolHeld(school)) return sendSchoolHold(res, school);
+    }
     const { accessToken, refreshToken: newRefreshToken } = generateTokens(user);
 
     if (checkFallback()) {
@@ -779,19 +774,12 @@ export const checkSchoolStatus = async (req, res) => {
     }
 
     const schoolId = school.schoolId || school._id;
-    const isSuspended =
-      school.status === 'suspended' || school.status === 'SUSPENDED';
+    req.usageSchoolId = String(schoolId);
 
-    if (isSuspended) {
-      return res.status(403).json({
-        success: false,
-        status: 'suspended',
-        schoolStatus: 'suspended',
-        schoolId,
-        schoolName: school.schoolName,
+    if (isSchoolHeld(school)) {
+      return sendSchoolHold(res, school, {
         schoolCode: school.schoolCode,
         schoolLogo: school.schoolLogo || '',
-        message: `Access to '${school.schoolName}' has been suspended. Please contact RGES Support.`,
       });
     }
 
@@ -854,6 +842,9 @@ export const forgotPassword = async (req, res) => {
     }).setOptions({ skipTenantFilter: true });
 
     if (student) {
+      req.usageSchoolId = String(student.schoolId || '');
+      const school = await findSchoolAccess(student.schoolId);
+      if (isSchoolHeld(school)) return sendSchoolHold(res, school);
       student.password = newPassword;
       student.tempPassword = newPassword;
       student.forcePasswordChange = false;
@@ -905,6 +896,9 @@ export const forgotPassword = async (req, res) => {
       );
     }
 
+    req.usageSchoolId = String(user.schoolId || '');
+    const school = await findSchoolAccess(user.schoolId);
+    if (isSchoolHeld(school)) return sendSchoolHold(res, school);
     user.password = newPassword;
     user.tempPassword = newPassword;
     user.isActive = true;

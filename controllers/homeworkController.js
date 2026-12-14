@@ -13,6 +13,7 @@ import { FallbackDb } from "../services/dbFallback.js";
 
 // 7. Utilities
 import { getRecordActivity, logActivity } from "../utils/activityLogger.js";
+import { normalizeClassName, normalizeSectionName } from "../utils/academicClass.js";
 import { cleanAttachments, isValidObjectId } from "../utils/commonUtil.js";
 import {
   buildScopedMongoFilter,
@@ -191,16 +192,16 @@ const buildPayload = async (req, data, { partial = false } = {}) => {
     set("subject", data.subject);
     set("instructions", data.instructions);
     if (data.className !== undefined || data.class !== undefined) {
-      set("className", data.className || data.class);
+      const rawClass = data.className || data.class;
+      set("className", normalizeClassName(rawClass) || rawClass);
     }
     if (data.sectionName !== undefined || data.section !== undefined) {
+      const rawSec = data.sectionName || data.section;
       set(
         "sectionName",
-        data.sectionName || data.section || "All Sections"
+        normalizeSectionName(rawSec) || "ALL_SECTIONS"
       );
     }
-    set("classId", data.classId);
-    set("sectionId", data.sectionId);
     set("assignedBy", data.assignedBy);
     set("assignedByUser", data.assignedByUser);
     set("teacherName", data.teacherName);
@@ -222,10 +223,8 @@ const buildPayload = async (req, data, { partial = false } = {}) => {
     title: data.title,
     subject: data.subject,
     instructions: data.instructions || "",
-    classId: data.classId || null,
-    className: data.className || data.class || "",
-    sectionId: data.sectionId || null,
-    sectionName: data.sectionName || data.section || "All Sections",
+    className: normalizeClassName(data.className || data.class) || data.className || data.class || "",
+    sectionName: normalizeSectionName(data.sectionName || data.section) || "ALL_SECTIONS",
     assignedBy: data.assignedBy || getRecordId(teacher) || null,
     assignedByUser: data.assignedByUser || (isTeacherRole(role) ? userId : null),
     teacherName:

@@ -9,13 +9,23 @@ import {
   setSchoolClasses,
   updateSchool,
   updateSchoolSession,
-  toggleSchoolStatus,
   getCommonProducts,
   createCommonProduct,
   getCommonCategories,
   createCommonCategory,
 } from "../controllers/adminController.js";
-import { requirePlatformAdmin } from "../middleware/platformAdmin.js";
+import {
+  deleteSchoolCompletely,
+  getOperationsUsage,
+  getSchoolAccess,
+  previewSchoolDeletion,
+  updateSchoolAccess,
+} from '../controllers/platformOperationsController.js';
+import {
+  requirePlatformAccessWrite,
+  requirePlatformAdmin,
+  requirePlatformSuperAdmin,
+} from "../middleware/platformAdmin.js";
 import { resolveAddress, reverseAddress, suggestAddresses } from "../services/addressLookup.js";
 import { sendError, sendSuccess } from "../utils/responseUtil.js";
 
@@ -24,6 +34,7 @@ const router = express.Router();
 // Admin Authentication
 router.post('/login', adminLogin);
 router.use(requirePlatformAdmin);
+router.get('/operations/usage', getOperationsUsage);
 
 router.get('/addresses', async (req, res) => {
   try {
@@ -54,7 +65,15 @@ router.get('/schools/:id', getSchoolById);
 router.put('/schools/:id/class-range', setSchoolClasses);
 router.put('/schools/:id/session', updateSchoolSession);
 router.put('/schools/:id', updateSchool);
-router.patch('/schools/:id/status', toggleSchoolStatus);
+router.get('/schools/:id/access', getSchoolAccess);
+router.patch('/schools/:id/access', requirePlatformAccessWrite, updateSchoolAccess);
+router.patch('/schools/:id/status', requirePlatformAccessWrite, (req, _res, next) => {
+  req.body = { ...req.body, reason: req.body?.reason ?? 'Updated through the school status API.' };
+  next();
+}, updateSchoolAccess);
+router.get('/schools/:id/usage', getOperationsUsage);
+router.get('/schools/:id/delete-preview', requirePlatformSuperAdmin, previewSchoolDeletion);
+router.delete('/schools/:id', requirePlatformSuperAdmin, deleteSchoolCompletely);
 
 // Common Catalog
 router.get('/products', getCommonProducts);

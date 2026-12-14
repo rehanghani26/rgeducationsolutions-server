@@ -27,9 +27,10 @@ const stockLabels = {
 function attachment(file) {
   if (!file || typeof file !== 'object' || !file.url) return null;
   return {
+    key: cleanText(file.key),
     filename: cleanText(file.filename),
     originalName: cleanText(file.originalName),
-    url: cleanText(file.url),
+    url: cleanText(file.key || file.url),
     mimeType: cleanText(file.mimeType),
     size: numeric(file.size, 'Attachment size'),
   };

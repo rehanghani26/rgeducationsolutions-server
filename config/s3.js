@@ -4,6 +4,7 @@ import path from "path";
 
 // 2. External packages
 import {
+  DeleteObjectsCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -68,14 +69,6 @@ export const isS3Key = (value) =>
   !value.startsWith("http") &&
   !value.startsWith("/");
 
-/**
- * Returns true when the value is a Cloudinary URL (legacy records).
- *
- * @param {any} value
- * @returns {boolean}
- */
-export const isCloudinaryUrl = (value) =>
-  typeof value === "string" && value.includes("res.cloudinary.com");
 
 // ─── Core Functions ───────────────────────────────────────────────────────────
 
@@ -149,4 +142,41 @@ export const resolveFileUrl = async (value, expiresIn = 3600) => {
   if (!value) return "";
   if (isS3Key(value)) return getPresignedUrl(value, expiresIn);
   return value; // Cloudinary URL, /uploads/ path — pass through unchanged
+};
+
+/**
+ * Best-effort batch deletion of private S3 objects.
+ * Skips silently when AWS S3 environment variables are not configured.
+ *
+ * @param {string[]} keys
+ * @returns {Promise<{ deletedCount: number, attemptedCount: number }>}
+ */
+export const deleteS3Objects = async (keys = []) => {
+  const uniqueKeys = [...new Set((keys || []).filter((k) => isS3Key(k)))];
+  if (!uniqueKeys.length) return { deletedCount: 0, attemptedCount: 0 };
+  if (
+    !process.env.AWS_REGION ||
+    !process.env.AWS_ACCESS_KEY_ID ||
+    !process.env.AWS_SECRET_ACCESS_KEY ||
+    !process.env.AWS_S3_BUCKET_NAME
+  ) {
+    return { deletedCount: 0, attemptedCount: uniqueKeys.length };
+  }
+  const client = getS3Client();
+  let deletedCount = 0;
+  for (let i = 0; i < uniqueKeys.length; i += 1000) {
+    const chunk = uniqueKeys.slice(i, i + 1000);
+    const response = await client.send(
+      new DeleteObjectsCommand({
+        Bucket: process.env.AWS_S3_BUCKET_NAME,
+        Delete: {
+          Objects: chunk.map((Key) => ({ Key })),
+          Quiet: true,
+        },
+      })
+    );
+    const errorCount = response?.Errors?.length || 0;
+    deletedCount += Math.max(0, chunk.length - errorCount);
+  }
+  return { deletedCount, attemptedCount: uniqueKeys.length };
 };

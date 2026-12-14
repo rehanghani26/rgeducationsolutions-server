@@ -1,6 +1,7 @@
 import { addressDetailsSchema } from './addressSchema.js';
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
+import { CLASS_ENUM, SECTION_ENUM } from "../constants/index.js";
 import { currentAcademicYear } from "../utils/studentUtil.js";
 import tenantPlugin from "../utils/tenantPlugin.js";
 
@@ -54,30 +55,16 @@ const StudentSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
-    // Class info stored as both string name and string ID
+    // Class info stored as canonical enum name
     class: {
       type: String,
+      enum: [...CLASS_ENUM, null],
       default: null,
     },
-    className: {
-      type: String,
-      default: null,
-    },
-    classId: {
-      type: mongoose.Schema.Types.Mixed,
-      default: null,
-    },
-    // Section info stored as both string name and string ID
+    // Section info stored as canonical enum name
     section: {
       type: String,
-      default: null,
-    },
-    sectionName: {
-      type: String,
-      default: null,
-    },
-    sectionId: {
-      type: mongoose.Schema.Types.Mixed,
+      enum: [...SECTION_ENUM, null],
       default: null,
     },
     // Academic year e.g. "2025-26"
@@ -333,7 +320,7 @@ const StudentSchema = new mongoose.Schema(
       default: undefined,
     },
     passout: {
-      classId: String,
+      class: { type: String, enum: [...CLASS_ENUM, null] },
       sessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession' },
       date: Date,
     },
@@ -413,9 +400,9 @@ StudentSchema.methods.comparePassword = async function (enteredPassword) {
   return false;
 };
 
-// Compound index: roll number is unique within class+section+academicYear
+// Compound index: roll number is unique within class+section+session
 StudentSchema.index(
-  { schoolId: 1, sessionId: 1, classId: 1, sectionId: 1, rollNumber: 1 },
+  { schoolId: 1, sessionId: 1, class: 1, section: 1, rollNumber: 1 },
   {
     unique: true,
     partialFilterExpression: { sessionId: { $type: 'objectId' }, rollNumber: { $type: 'number' } },

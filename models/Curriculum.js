@@ -1,4 +1,5 @@
-﻿import mongoose from 'mongoose';
+import mongoose from 'mongoose';
+import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
@@ -17,9 +18,8 @@ const ResourceSchema = new mongoose.Schema({
 }, { _id: false });
 
 const CurriculumSchema = new mongoose.Schema({
-  classId: String,
-  className: String,
-  sectionName: String,
+  className: { type: String, enum: [...CLASS_ENUM, '', null] },
+  sectionName: { type: String, enum: [...SECTION_ENUM, '', null] },
   classRoomId: String,
   subjectId: String,
   teacherId: String,

@@ -216,7 +216,7 @@ export async function resolveTeacherRecipients(schoolId, teacherIds = []) {
  */
 export async function resolveClassTeacherRecipient(
   schoolId,
-  { sessionId = null, classRoomId = null, classId = null, className = '', sectionId = null, sectionName = '' } = {}
+  { sessionId = null, classRoomId = null, className = '', sectionName = '' } = {}
 ) {
   const cleanSchool = normalizeSchool(schoolId);
   let room = null;
@@ -229,11 +229,10 @@ export async function resolveClassTeacherRecipient(
         (r) =>
           matchesSchool(r, cleanSchool) &&
           (!sessionId || String(r.sessionId || '') === String(sessionId)) &&
-          ((classId && String(r.classId) === String(classId)) ||
-            (className && String(r.className || '').toLowerCase() === String(className).toLowerCase())) &&
-          ((sectionId && String(r.sectionId) === String(sectionId)) ||
-            (sectionName &&
-              String(r.sectionName || '').toLowerCase() === String(sectionName).toLowerCase()))
+          className &&
+          String(r.className || '').toLowerCase() === String(className).toLowerCase() &&
+          (!sectionName ||
+            String(r.sectionName || '').toLowerCase() === String(sectionName).toLowerCase())
       );
   } else {
     if (classRoomId && isValidObjectId(classRoomId)) {
@@ -243,24 +242,14 @@ export async function resolveClassTeacherRecipient(
         .lean()
         .catch(() => null);
     }
-    if (!room && (classId || className)) {
-      const orClass = [];
-      if (classId) orClass.push({ classId: String(classId) });
-      if (className) orClass.push({ className: new RegExp(`^${className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
-
-      const orSec = [];
-      if (sectionId) orSec.push({ sectionId: String(sectionId) });
-      if (sectionName) orSec.push({ sectionName: new RegExp(`^${sectionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
-
+    if (!room && className) {
       const query = {
         ...(cleanSchool ? { schoolId: cleanSchool } : {}),
         ...(sessionId && isValidObjectId(sessionId) ? { sessionId } : {}),
         status: 'active',
-        ...(orClass.length ? { $or: orClass } : {}),
+        className: new RegExp(`^${className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        ...(sectionName ? { sectionName: new RegExp(`^${sectionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } : {}),
       };
-      if (orSec.length) {
-        query.$and = [{ $or: orSec }];
-      }
       room = await ClassRoom.findOne(query)
         .setOptions({ skipTenantFilter: true })
         .select('classTeacherId')

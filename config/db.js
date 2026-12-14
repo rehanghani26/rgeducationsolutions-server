@@ -159,28 +159,33 @@ export const connectDB = async () => {
       console.warn("Index migration note:", idxErr.message);
     }
 
-    // Fix legacy unique index on attendances collection (date_1_classId_1)
-    try {
-      const attendancesCollection =
-        mongoose.connection.collection("attendances");
-      const attIndexes = await attendancesCollection.indexes();
-      const legacyAttIndex = attIndexes.find(
-        (idx) =>
-          idx.name === "date_1_classId_1" ||
-          (idx.key && idx.key.date && idx.key.classId && !idx.key.sectionId)
-      );
-      if (legacyAttIndex && legacyAttIndex.unique) {
-        console.log(
-          `🔄 Dropping legacy unique index ${legacyAttIndex.name} on attendances...`
-        );
-        await attendancesCollection.dropIndex(legacyAttIndex.name);
-        console.log(
-          "✅ Dropped legacy unique index date_1_classId_1 on attendances."
-        );
+    // Fix legacy unique indexes referencing classId/sectionId
+    const dropLegacyClassIndexes = async (collectionName) => {
+      try {
+        const col = mongoose.connection.collection(collectionName);
+        const indexes = await col.indexes();
+        for (const idx of indexes) {
+          if (idx.name === '_id_') continue;
+          if (
+            idx.key &&
+            (Object.hasOwn(idx.key, 'classId') ||
+              Object.hasOwn(idx.key, 'sectionId') ||
+              Object.hasOwn(idx.key, 'classIds') ||
+              (collectionName === 'students' && (Object.hasOwn(idx.key, 'className') || Object.hasOwn(idx.key, 'sectionName'))))
+          ) {
+            console.log(`🔄 Dropping legacy index ${idx.name} on ${collectionName}...`);
+            await col.dropIndex(idx.name);
+          }
+        }
+      } catch (_idxErr) {
+        // Ignore if collection or index doesn't exist yet
       }
-    } catch (_attIdxErr) {
-      // Ignore if index doesn't exist
-    }
+    };
+    await Promise.all([
+      'attendances', 'classrooms', 'classsyllabuses', 'students',
+      'studentsessionhistories', 'schoolcurriculums', 'libraries',
+      'results', 'sections', 'classtimetables',
+    ].map(dropLegacyClassIndexes));
   } catch (error) {
     isConnected = false;
     fallbackActive = true;

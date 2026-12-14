@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import RGESAdmin from '../models/RGESAdmin.js';
 import { verifyAccessToken } from './auth.js';
-import { sendError, sendUnauthorized } from '../utils/responseUtil.js';
+import { sendError, sendForbidden, sendUnauthorized } from '../utils/responseUtil.js';
 
 export async function requirePlatformAdmin(req, res, next) {
   let claims;
@@ -22,4 +22,18 @@ export async function requirePlatformAdmin(req, res, next) {
   } catch {
     return sendError(res, 'Unable to verify platform administrator.', 503);
   }
+}
+
+export function requirePlatformAccessWrite(req, res, next) {
+  if (!['super-admin', 'admin-operator'].includes(req.user?.role)) {
+    return sendForbidden(res, 'Your platform role can view school access. An administrator or operator can change it.');
+  }
+  return next();
+}
+
+export function requirePlatformSuperAdmin(req, res, next) {
+  if (req.user?.role !== 'super-admin') {
+    return sendForbidden(res, 'Only a platform super administrator can permanently delete a school.');
+  }
+  return next();
 }

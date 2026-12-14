@@ -1,8 +1,6 @@
 import { allowsRoleAccess, normalizeRole } from '../services/roleAccessService.js';
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
-import fs from 'fs';
-import path from 'path';
 
 // 2. External packages
 import mongoose from 'mongoose';
@@ -31,7 +29,8 @@ import { FallbackDb } from '../services/dbFallback.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
 import { changeStudentStatus, createEnrolledStudent, findScopedEnrollment, scopedStudentRoster, updateEnrolledStudent } from '../services/studentEnrollmentService.js';
 import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter } from '../utils/studentStatus.js';
-import { gradeByValue } from '../utils/academicClass.js';
+import { CLASS_ENUM } from '../constants/index.js';
+import { formatClassName, formatSectionName, gradeByValue, normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import tenantContext from '../utils/tenantContext.js';
 import { sendStudentOtpEmail } from '../services/emailService.js';
@@ -106,24 +105,24 @@ const getNextAdmissionNumber = async (req) => {
 };
 
 /**
- * Get the next sequential roll number for a given classId + sectionId.
+ * Get the next sequential roll number for a given className + sectionName.
  * Roll numbers restart from 1 per section per academic year.
  *
- * @param {string} classId - Class identifier.
- * @param {string} sectionId - Section identifier.
+ * @param {string} className - Class enum name.
+ * @param {string} sectionName - Section enum name.
  * @param {string} academicYear - Academic year for the enrollment.
  * @returns {Promise<number>} Next available roll number.
  */
-const getNextRollNumber = async (classId, sectionId, academicYear) => {
-  if (!classId || !sectionId) {
+const getNextRollNumber = async (classEnum, sectionEnum, academicYear) => {
+  if (!classEnum || !sectionEnum) {
     return Math.floor(1000 + Math.random() * 9000);
   }
 
   if (checkFallback()) {
     const existing = FallbackDb.find('students').filter(
       (s) =>
-        String(s.classId) === String(classId) &&
-        String(s.sectionId) === String(sectionId) &&
+        (s.class || s.className) === classEnum &&
+        (s.section || s.sectionName) === sectionEnum &&
         (!s.academicYear || s.academicYear === academicYear) &&
         s.rollNumber != null
     );
@@ -134,8 +133,8 @@ const getNextRollNumber = async (classId, sectionId, academicYear) => {
   }
 
   const last = await Student.findOne({
-    classId: String(classId),
-    sectionId: String(sectionId),
+    class: classEnum,
+    section: sectionEnum,
     academicYear,
     rollNumber: { $ne: null },
   })
@@ -145,98 +144,34 @@ const getNextRollNumber = async (classId, sectionId, academicYear) => {
   return (Number(last?.rollNumber) || 0) + 1;
 };
 
-const BACKEND_CLASS_OPTIONS = [
-  { id: 'cls-nur', name: 'Nursery' },
-  { id: 'cls-lkg', name: 'LKG' },
-  { id: 'cls-ukg', name: 'UKG' },
-  { id: 'cls-1', name: 'Class 1' },
-  { id: 'cls-2', name: 'Class 2' },
-  { id: 'cls-3', name: 'Class 3' },
-  { id: 'cls-4', name: 'Class 4' },
-  { id: 'cls-5', name: 'Class 5' },
-  { id: 'cls-6', name: 'Class 6' },
-  { id: 'cls-7', name: 'Class 7' },
-  { id: 'cls-8', name: 'Class 8' },
-  { id: 'cls-9', name: 'Class 9' },
-  { id: 'cls-10', name: 'Class 10' },
-  { id: 'cls-11', name: 'Class 11' },
-  { id: 'cls-12', name: 'Class 12' },
-];
-
-const BACKEND_SECTION_OPTIONS = [
-  { id: 'sec-a', name: 'Section A' },
-  { id: 'sec-b', name: 'Section B' },
-  { id: 'sec-c', name: 'Section C' },
-  { id: 'sec-d', name: 'Section D' },
-  { id: 'sec-e', name: 'Section E' },
-  { id: 'sec-f', name: 'Section F' },
-  { id: 'sec-g', name: 'Section G' },
-];
-
 /**
  * Resolve canonical class definition from freeform string or object.
  *
  * @param {string|Object} val - Raw class query parameter or body field.
- * @returns {Object|null} Matching class definition.
+ * @returns {{ name: string, label?: string }|null} Matching class definition.
  */
 const resolveClass = (val) => {
   const scopedGrade = gradeByValue(getAcademicScope()?.grades || [], val);
   if (scopedGrade) return scopedGrade;
   if (!val) return null;
-  let target = typeof val === 'object' ? val.name || val.id || '' : val;
+  const target = typeof val === 'object' ? val.className || val.name || '' : val;
   if (!target || target === 'N/A' || target === 'null' || target === 'undefined') return null;
-  const str = String(target).trim().toLowerCase();
-
-  let found = BACKEND_CLASS_OPTIONS.find(
-    (c) => c.id.toLowerCase() === str || c.name.toLowerCase() === str
-  );
-  if (found) return found;
-
-  const norm = str.replace(/^(cls-|class\s*|grade\s*)/i, '').trim();
-  found = BACKEND_CLASS_OPTIONS.find((c) => {
-    const cIdNum = c.id.replace('cls-', '');
-    const cNameNum = c.name.toLowerCase().replace('class ', '');
-    return (
-      cIdNum === norm ||
-      cNameNum === norm ||
-      c.id.toLowerCase() === norm ||
-      c.name.toLowerCase() === norm
-    );
-  });
-
-  return found || null;
+  const canonical = normalizeClassName(target);
+  return canonical ? { name: canonical, label: formatClassName(canonical) } : null;
 };
 
 /**
  * Resolve canonical section definition from freeform string or object.
  *
  * @param {string|Object} val - Raw section input.
- * @returns {Object|null} Matching section definition.
+ * @returns {{ name: string, label: string }|null} Matching section definition.
  */
 const resolveSection = (val) => {
   if (!val) return null;
-  let target = typeof val === 'object' ? val.name || val.id || '' : val;
+  const target = typeof val === 'object' ? val.sectionName || val.name || '' : val;
   if (!target || target === 'N/A' || target === 'null' || target === 'undefined') return null;
-  const str = String(target).trim().toLowerCase();
-
-  let found = BACKEND_SECTION_OPTIONS.find(
-    (s) => s.id.toLowerCase() === str || s.name.toLowerCase() === str
-  );
-  if (found) return found;
-
-  const norm = str.replace(/^(sec-|section\s*)/i, '').trim();
-  found = BACKEND_SECTION_OPTIONS.find((s) => {
-    const sIdCode = s.id.replace('sec-', '');
-    const sNameCode = s.name.toLowerCase().replace('section ', '');
-    return (
-      sIdCode === norm ||
-      sNameCode === norm ||
-      s.id.toLowerCase() === norm ||
-      s.name.toLowerCase() === norm
-    );
-  });
-
-  return found || null;
+  const canonical = normalizeSectionName(target);
+  return canonical ? { name: canonical, label: formatSectionName(canonical) } : null;
 };
 
 /**
@@ -248,14 +183,14 @@ const resolveSection = (val) => {
 const buildStudentPayload = async (data, req) => {
   const admissionNumber = await getNextAdmissionNumber(req);
 
-  const matchedClass = resolveClass(data.classId || data.class || data.className);
-  const matchedSection = resolveSection(data.section || data.sectionId || data.sectionName);
+  const matchedClass = resolveClass(data.class || data.className);
+  const matchedSection = resolveSection(data.section || data.sectionName);
 
-  const resolvedClassId = matchedClass ? matchedClass.id : data.classId || null;
-  const resolvedSectionId = matchedSection ? matchedSection.id : data.sectionId || null;
+  const resolvedClass = matchedClass ? matchedClass.name : null;
+  const resolvedSection = matchedSection ? matchedSection.name : null;
 
   const academicYear = data.academicYear || data.sessionName || data.session || currentAcademicYear();
-  const rollNumber = await getNextRollNumber(resolvedClassId, resolvedSectionId, academicYear);
+  const rollNumber = await getNextRollNumber(resolvedClass, resolvedSection, academicYear);
 
   const name = formatFullName(data) || `Student ${admissionNumber}`;
   const email = normalizeEmail(
@@ -264,9 +199,18 @@ const buildStudentPayload = async (data, req) => {
 
   const scope = getAcademicScope();
   const sessionId = scope?.sessionId || data.sessionId || null;
+  const {
+    classId: _ignoredClassId,
+    sectionId: _ignoredSectionId,
+    className: _ignoredClassName,
+    sectionName: _ignoredSectionName,
+    classDetails: _ignoredClassDetails,
+    sectionDetails: _ignoredSectionDetails,
+    ...restData
+  } = data;
 
   return {
-    ...data,
+    ...restData,
     firstName: data.firstName || name.split(' ')[0] || 'Student',
     lastName: data.lastName || name.split(' ').slice(1).join(' ') || '',
     name,
@@ -278,12 +222,8 @@ const buildStudentPayload = async (data, req) => {
     gender: data.gender || 'Male',
     dob: data.dob || data.dateOfBirth || undefined,
     bloodGroup: data.bloodGroup || undefined,
-    classId: resolvedClassId,
-    sectionId: resolvedSectionId,
-    class: matchedClass ? matchedClass.name : data.class || null,
-    section: matchedSection ? matchedSection.name : data.section || null,
-    className: matchedClass ? matchedClass.name : data.className || null,
-    sectionName: matchedSection ? matchedSection.name : data.sectionName || null,
+    class: resolvedClass,
+    section: resolvedSection,
     contactNumber: data.contactNumber || data.phone || data.parentContact || '',
     alternatePhone: data.alternatePhone || '',
     ...postedAddress(data),
@@ -503,24 +443,32 @@ const syncStudentParentOnUpdate = async (studentRecord, updateData) => {
  */
 const enrichStudent = (stud) => {
   if (!stud) return null;
-  const { permissions: _legacyPermissions, statusHistory, refreshToken, ...s } = stud.toObject ? stud.toObject() : stud;
+  const {
+    permissions: _legacyPermissions,
+    statusHistory,
+    refreshToken,
+    classId: _cid,
+    sectionId: _sid,
+    className: _cn,
+    sectionName: _sn,
+    classDetails: _cd,
+    sectionDetails: _sd,
+    ...s
+  } = stud.toObject ? stud.toObject() : stud;
 
-  const matchedClass = resolveClass(s.class || s.classId || s.className);
-  const matchedSection = resolveSection(s.section || s.sectionId || s.sectionName);
+  const matchedClass = resolveClass(s.class || _cn);
+  const matchedSection = resolveSection(s.section || _sn);
 
-  const className = matchedClass
+  const canonicalClass = matchedClass
     ? matchedClass.name
     : s.class && s.class !== 'null' && s.class !== 'undefined'
       ? s.class
-      : s.className || 'N/A';
-  const sectionName = matchedSection
+      : (_cn && _cn !== 'null' && _cn !== 'undefined' ? _cn : 'N/A');
+  const canonicalSection = matchedSection
     ? matchedSection.name
     : s.section && s.section !== 'null' && s.section !== 'undefined'
       ? s.section
-      : s.sectionName || 'N/A';
-
-  const classId = s.classId || (matchedClass ? matchedClass.id : null);
-  const sectionId = s.sectionId || (matchedSection ? matchedSection.id : null);
+      : (_sn && _sn !== 'null' && _sn !== 'undefined' ? _sn : 'N/A');
 
   const resolvedParent = s.parentId
     ? typeof s.parentId === 'object'
@@ -532,14 +480,8 @@ const enrichStudent = (stud) => {
     ...s,
     isLegacyStudent: isLegacyStudent(s.isLegacyStudent),
     parentEmail: realParentEmail(s.parentEmail) || realParentEmail(resolvedParent?.email),
-    class: className,
-    section: sectionName,
-    className,
-    sectionName,
-    classId,
-    sectionId,
-    classDetails: { id: classId, name: className },
-    sectionDetails: { id: sectionId, name: sectionName },
+    class: canonicalClass,
+    section: canonicalSection,
     user: s.user || {
       _id: s._id || s.id,
       username: (s.admissionNumber || '').toLowerCase(),
@@ -613,21 +555,34 @@ export const getStudents = async (req, res) => {
     }
     const roster = await scopedStudentRoster(req, { unavailableStatus, includeOnHold });
     if (roster) {
-      const classValue = req.query.classId || req.query.className || req.query.class;
-      const sectionValue = req.query.sectionId || req.query.sectionName || req.query.section;
+      const classValue = req.query.class || req.query.className;
+      const sectionValue = req.query.section || req.query.sectionName;
       const grade = resolveClass(classValue);
       const section = resolveSection(sectionValue);
+      const sortField = sort.startsWith('-') ? sort.slice(1) : sort;
+      const sortDir = sort.startsWith('-') ? -1 : 1;
       const matching = roster.map(enrichStudent).filter((student) =>
-        (!classValue || (grade ? String(student.classId) === String(grade.id) || student.className === grade.name : student.className === classValue)) &&
-        (!section || String(student.sectionId) === String(section.id) || student.sectionName === section.name)
-      );
+        (!classValue || (grade ? student.class === grade.name : student.class === classValue)) &&
+        (!section || student.section === section.name)
+      ).sort((a, b) => {
+        const av = a[sortField];
+        const bv = b[sortField];
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        if (av instanceof Date || bv instanceof Date || sortField === 'createdAt' || sortField === 'updatedAt') {
+          return (new Date(av).getTime() - new Date(bv).getTime()) * sortDir;
+        }
+        if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * sortDir;
+        return String(av).localeCompare(String(bv)) * sortDir;
+      });
       const result = paginateArray(matching, { page, limit, search, status, searchFields });
       const data = await Promise.all(result.data.map(resolveStudentFileUrls));
       return res.json({ success: true, ...result, students: data, data });
     }
 
-    const queryClassRaw = req.query.className || req.query.class || req.query.classId;
-    const querySectionRaw = req.query.sectionName || req.query.section || req.query.sectionId;
+    const queryClassRaw = req.query.className || req.query.class;
+    const querySectionRaw = req.query.sectionName || req.query.section;
 
     let parsedClassStr = queryClassRaw ? String(queryClassRaw).trim() : null;
     let parsedSectionStr = querySectionRaw ? String(querySectionRaw).trim() : null;
@@ -640,7 +595,7 @@ export const getStudents = async (req, res) => {
         if (resolveClass(potentialClass)) {
           parsedClassStr = potentialClass;
           if (!parsedSectionStr || parsedSectionStr === 'All' || parsedSectionStr === 'all') {
-            if (/^(sec-|section\s*)/i.test(potentialSec) || /^[a-g]$/i.test(potentialSec)) {
+            if (/^section[\s_]*/i.test(potentialSec) || /^[a-z]$/i.test(potentialSec)) {
               parsedSectionStr = potentialSec;
             }
           }
@@ -681,15 +636,15 @@ export const getStudents = async (req, res) => {
 
       if (targetClass) {
         list = list.filter((s) => {
-          const matched = resolveClass(s.class || s.classId || s.className);
-          return matched && matched.id === targetClass.id;
+          const matched = resolveClass(s.className || s.class);
+          return matched && matched.name === targetClass.name;
         });
       }
 
       if (targetSection) {
         list = list.filter((s) => {
-          const matched = resolveSection(s.section || s.sectionId || s.sectionName);
-          return matched && matched.id === targetSection.id;
+          const matched = resolveSection(s.sectionName || s.section);
+          return matched && matched.name === targetSection.name;
         });
       }
 
@@ -766,31 +721,28 @@ export const getStudents = async (req, res) => {
     }
 
     if (targetClass) {
-      const classRegex = new RegExp(`^${targetClass.name}$`, 'i');
-      const classPrefixRegex = new RegExp(`^${targetClass.name}\\b`, 'i');
+      const classLabel = formatClassName(targetClass.name);
+      const classRegex = new RegExp(`^(?:${targetClass.name}|${classLabel})$`, 'i');
       conditions.push({
         $or: [
-          { classId: targetClass.id },
-          { className: classRegex },
+          { class: targetClass.name },
           { class: classRegex },
-          { class: classPrefixRegex },
-          { className: classPrefixRegex },
-          { classId: targetClass.name },
+          { className: targetClass.name },
+          { className: classRegex },
         ],
       });
     }
 
     if (targetSection) {
-      const secRegex = new RegExp(`^${targetSection.name}$`, 'i');
-      const secCode = targetSection.id.replace('sec-', '');
-      const secCodeRegex = new RegExp(`^${secCode}$`, 'i');
+      const secLabel = formatSectionName(targetSection.name);
+      const secCode = targetSection.name.replace(/^SECTION_/i, '');
+      const secRegex = new RegExp(`^(?:${targetSection.name}|${secLabel}|${secCode})$`, 'i');
       conditions.push({
         $or: [
-          { sectionId: targetSection.id },
-          { sectionName: secRegex },
+          { section: targetSection.name },
           { section: secRegex },
-          { section: secCodeRegex },
-          { sectionId: targetSection.name },
+          { sectionName: targetSection.name },
+          { sectionName: secRegex },
         ],
       });
     }
@@ -805,8 +757,6 @@ export const getStudents = async (req, res) => {
 
     const [students, total] = await Promise.all([
       Student.find(filter)
-        .populate('classId', 'name code')
-        .populate('sectionId', 'name')
         .populate('user', 'username email role isActive lastLogin')
         .populate('parentId', 'name phone email')
         .sort(sortObj)
@@ -870,8 +820,6 @@ export const getStudentById = async (req, res) => {
     } else {
       student = await Student.findById(id)
         .select(canManageStatus ? '+statusHistory' : '')
-        .populate('classId')
-        .populate('sectionId')
         .populate(
           'user',
           'username email role isActive lastLogin loginHistory forcePasswordChange'
@@ -911,14 +859,16 @@ export const getStudentById = async (req, res) => {
     if (scope && !scope.legacy) {
       const enrollment = await findScopedEnrollment(req, student._id || student.id);
       if (enrollment) {
-        student = enrichStudent({ ...student, class: enrollment.className, className: enrollment.className,
-          classId: enrollment.classId, section: enrollment.sectionName, sectionName: enrollment.sectionName,
-          sectionId: enrollment.sectionId, sessionId: enrollment.sessionId, academicYear: enrollment.sessionName,
+        student = enrichStudent({ ...student, class: enrollment.className,
+          section: enrollment.sectionName,
+          sessionId: enrollment.sessionId, academicYear: enrollment.sessionName,
           rollNumber: enrollment.rollNumber, currentClassRoomId: enrollment.classRoomId,
           status: enrollment.promotionStatus === 'passout' ? 'Passout' : scope.readOnly ? 'active' : student.status,
         });
       } else if (!scope.readOnly && isStudentUnavailable(student) && (canManageStatus || canReadHeldProfile)) {
         student.needsPlacement = canManageStatus && Boolean(scope.grades.length);
+      } else if (!scope.readOnly && String(student.sessionId || '') === String(scope.sessionId) && isStudentVisible(student)) {
+        // Student directly linked to the active session (e.g. created prior to session range initialization)
       } else {
         return sendNotFound(res, 'Student has no enrollment in the selected academic session.');
       }
@@ -1258,7 +1208,7 @@ export const createStudent = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: 'Student and login credentials processed successfully',
-      student: studentRecord,
+      student: enrichStudent(studentRecord),
       accountCreated: {
         admissionNumber: payload.admissionNumber,
         email: payload.email,
@@ -1312,21 +1262,23 @@ export const updateStudent = async (req, res) => {
     }
 
     const matchedClass = resolveClass(
-      updateData.class || updateData.classId || updateData.className
+      updateData.class || updateData.className
     );
     const matchedSection = resolveSection(
-      updateData.section || updateData.sectionId || updateData.sectionName
+      updateData.section || updateData.sectionName
     );
+    delete updateData.classId;
+    delete updateData.sectionId;
+    delete updateData.className;
+    delete updateData.sectionName;
+    delete updateData.classDetails;
+    delete updateData.sectionDetails;
 
     if (matchedClass) {
       updateData.class = matchedClass.name;
-      updateData.className = matchedClass.name;
-      updateData.classId = updateData.classId || matchedClass.id;
     }
     if (matchedSection) {
       updateData.section = matchedSection.name;
-      updateData.sectionName = matchedSection.name;
-      updateData.sectionId = updateData.sectionId || matchedSection.id;
     }
 
     if (updateData.firstName || updateData.lastName) {
@@ -1620,17 +1572,24 @@ export const bulkDeleteStudents = async (req, res) => {
  */
 export const bulkPromoteStudents = async (req, res) => {
   try {
-    const { ids = [], classId, sectionId } = req.body;
-    if (getAcademicScope()?.grades.length && ids.length && classId) {
-      for (const id of ids) await updateEnrolledStudent(req, id, { classId, ...(sectionId && { sectionId }) });
+    const { ids = [], class: rawClassAlias, className: rawClass, section: rawSectionAlias, sectionName: rawSection } = req.body;
+    const targetClassRaw = rawClassAlias || rawClass;
+    const targetSectionRaw = rawSectionAlias || rawSection;
+    const targetClass = normalizeClassName(targetClassRaw) || targetClassRaw;
+    const targetSection = targetSectionRaw ? normalizeSectionName(targetSectionRaw) || targetSectionRaw : '';
+    if (getAcademicScope()?.grades.length && ids.length && targetClass) {
+      for (const id of ids) await updateEnrolledStudent(req, id, { class: targetClass, ...(targetSection && { section: targetSection }) });
       return res.json({ success: true, promoted: ids.length, message: 'Student placements updated.' });
     }
-    if (!ids.length || !classId) {
+    if (!ids.length || !targetClass) {
       return sendBadRequest(res, 'Student IDs and target class are required');
     }
 
     let promoted = 0;
-    const update = { classId, ...(sectionId ? { sectionId } : {}) };
+    const update = {
+      class: targetClass,
+      ...(targetSection ? { section: targetSection } : {}),
+    };
 
     for (const id of ids) {
       if (checkFallback()) {
@@ -1646,9 +1605,9 @@ export const bulkPromoteStudents = async (req, res) => {
       userId: req.user?._id || req.user?.id,
       action: 'BULK',
       module: 'students',
-      details: `Promoted ${promoted} students to class ${classId}`,
+      details: `Promoted ${promoted} students to class ${targetClass}`,
       ipAddress: req.ip,
-      metadata: { ids, classId, sectionId },
+      metadata: { ids, class: targetClass, section: targetSection },
     });
 
     return res.json({
@@ -1799,7 +1758,7 @@ export const bulkImportStudents = async (req, res) => {
         if (!/[\p{L}\p{N}]/u.test(first) || invalidName.test(first) || invalidName.test(last)) {
           throw new Error('Enter a valid student name.');
         }
-        const trailers = ['firstname', 'first name', 'total', 'subtotal', 'classid', 'sectionid', 'students', 'summary', 'count'];
+        const trailers = ['firstname', 'first name', 'total', 'subtotal', 'classname', 'sectionname', 'classid', 'sectionid', 'students', 'summary', 'count'];
         const lowerFirst = first.toLowerCase();
         if (trailers.includes(lowerFirst) || (!last && lowerFirst.startsWith('cls-'))) {
           throw new Error('Remove the repeated header or summary row.');
@@ -1879,7 +1838,7 @@ export const cleanCorruptedStudents = async (req = {}, res = null) => {
         /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/.test(s.firstName || '') ||
         /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/.test(s.name || '') ||
         /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/.test(s.parentName || '') ||
-        (s.className === 'N/A' && s.class === 'N/A' && !s.classId && s.rollNumber > 1000)
+        (s.className === 'N/A' && s.class === 'N/A' && s.rollNumber > 1000)
     );
     corruptedFallback.forEach((s) => {
       FallbackDb.delete('students', s.id || s._id);
@@ -1896,7 +1855,7 @@ export const cleanCorruptedStudents = async (req = {}, res = null) => {
 
       // Query students and inspect in JavaScript to avoid any database regex engine incompatibilities
       const candidates = await Student.find({})
-        .select('_id user firstName name parentName className class classId rollNumber admissionNumber')
+        .select('_id user firstName name parentName className class rollNumber admissionNumber')
         .lean();
 
       const corruptedStudents = candidates.filter(
@@ -1904,7 +1863,7 @@ export const cleanCorruptedStudents = async (req = {}, res = null) => {
           isCorruptedStr(s.firstName) ||
           isCorruptedStr(s.name) ||
           isCorruptedStr(s.parentName) ||
-          (s.className === 'N/A' && s.class === 'N/A' && !s.classId && s.rollNumber > 1000)
+          (s.className === 'N/A' && s.class === 'N/A' && s.rollNumber > 1000)
       );
 
       if (corruptedStudents.length > 0) {
@@ -1978,35 +1937,19 @@ export const cleanCorruptedStudents = async (req = {}, res = null) => {
 
 // ─── PROMOTE / DEMOTE STUDENTS (Bulk Whole School, Class-wise, or Individual) ───
 
-const CLASS_ORDER = [
-  'Nursery',
-  'LKG',
-  'UKG',
-  'Class 1',
-  'Class 2',
-  'Class 3',
-  'Class 4',
-  'Class 5',
-  'Class 6',
-  'Class 7',
-  'Class 8',
-  'Class 9',
-  'Class 10',
-  'Class 11',
-  'Class 12',
-];
+const CLASS_ORDER = CLASS_ENUM;
 
 /**
  * Determine the next class in the academic progression sequence.
  *
  * @param {string} currentClass - Current class name.
- * @returns {string} Target promoted class name or 'Passout'.
+ * @returns {string} Target promoted class enum or 'Passout'.
  */
 const getNextClass = (currentClass) => {
-  if (!currentClass) return 'Class 1';
-  const normalized = String(currentClass).split(' - ')[0].trim();
-  const idx = CLASS_ORDER.findIndex((c) => c.toLowerCase() === normalized.toLowerCase());
-  if (idx === -1) return 'Class 1';
+  if (!currentClass) return 'CLASS_1';
+  const normalized = normalizeClassName(String(currentClass).split(' - ')[0].trim());
+  const idx = normalized ? CLASS_ORDER.indexOf(normalized) : -1;
+  if (idx === -1) return 'CLASS_1';
   if (idx === CLASS_ORDER.length - 1) return 'Passout';
   return CLASS_ORDER[idx + 1];
 };
@@ -2016,13 +1959,13 @@ const getNextClass = (currentClass) => {
  *
  * @param {string} currentClass - Current class name.
  * @param {string} status - Current student status.
- * @returns {string} Target demoted class name.
+ * @returns {string} Target demoted class enum.
  */
 const getPrevClass = (currentClass, status) => {
-  if (status === 'Passout' || currentClass === 'Passout') return 'Class 12';
-  if (!currentClass) return 'Nursery';
-  const normalized = String(currentClass).split(' - ')[0].trim();
-  const idx = CLASS_ORDER.findIndex((c) => c.toLowerCase() === normalized.toLowerCase());
+  if (status === 'Passout' || currentClass === 'Passout') return 'CLASS_12';
+  if (!currentClass) return 'NURSERY';
+  const normalized = normalizeClassName(String(currentClass).split(' - ')[0].trim());
+  const idx = normalized ? CLASS_ORDER.indexOf(normalized) : -1;
   if (idx <= 0) return CLASS_ORDER[0];
   return CLASS_ORDER[idx - 1];
 };
@@ -2050,14 +1993,15 @@ export const promoteStudents = async (req, res) => {
       const roster = await scopedStudentRoster(req);
       const grade = resolveClass(sourceClass);
       const eligible = roster.filter((student) => student.status === 'active' && (mode === 'class_wise'
-        ? grade && String(student.classId) === grade.id : mode === 'individual' && studentIds.map(String).includes(String(student._id || student.id))));
+        ? grade && (student.class || student.className) === grade.name : mode === 'individual' && studentIds.map(String).includes(String(student._id || student.id))));
       const moved = [];
       for (const student of eligible) {
-        const position = scope.grades.findIndex((item) => item.id === String(student.classId));
+        const currentGrade = student.class || student.className;
+        const position = scope.grades.findIndex((item) => item.name === currentGrade);
         const next = position >= 0 && scope.grades[position + (isPromote ? 1 : -1)];
         if (!next) continue;
-        await updateEnrolledStudent(req, student._id || student.id, { classId: next.id });
-        moved.push({ studentId: student._id || student.id, name: student.name, from: student.className, to: next.name });
+        await updateEnrolledStudent(req, student._id || student.id, { class: next.name });
+        moved.push({ studentId: student._id || student.id, name: student.name, from: currentGrade, to: next.name });
       }
       return res.json({ success: true, updatedCount: moved.length, logs: moved });
     }
@@ -2073,7 +2017,7 @@ export const promoteStudents = async (req, res) => {
         if (mode === 'whole_school') {
           shouldUpdate = true;
         } else if (mode === 'class_wise') {
-          const sClass = String(s.className || s.class || '')
+          const sClass = String(s.class || s.className || '')
             .split(' - ')[0]
             .trim();
           shouldUpdate =
@@ -2083,7 +2027,7 @@ export const promoteStudents = async (req, res) => {
         }
 
         if (shouldUpdate) {
-          const currentCls = s.className || s.class || 'Class 1';
+          const currentCls = normalizeClassName(s.class || s.className) || s.class || s.className || 'CLASS_1';
           const newCls = isPromote ? getNextClass(currentCls) : getPrevClass(currentCls, s.status);
           const isPassout = newCls === 'Passout';
 
@@ -2092,8 +2036,7 @@ export const promoteStudents = async (req, res) => {
 
           return {
             ...s,
-            className: newCls,
-            class: newCls,
+            class: isPassout ? currentCls : newCls,
             status: isPassout
               ? 'Passout'
               : isPromote && s.status === 'Passout'
@@ -2153,14 +2096,13 @@ export const promoteStudents = async (req, res) => {
     const students = await Student.find({ ...query, ...studentVisibilityFilter });
 
     for (const student of students) {
-      const currentCls = student.className || student.class || 'Class 1';
+      const currentCls = normalizeClassName(student.class || student.className) || student.class || student.className || 'CLASS_1';
       const newCls = isPromote
         ? getNextClass(currentCls)
         : getPrevClass(currentCls, student.status);
       const isPassout = newCls === 'Passout';
 
-      student.className = newCls;
-      student.class = newCls;
+      student.class = isPassout ? currentCls : newCls;
       student.status = isPassout
         ? 'Passout'
         : isPromote && student.status === 'Passout'
@@ -2201,10 +2143,8 @@ export const promoteStudents = async (req, res) => {
               admissionNumber: student.admissionNumber,
               sessionId: activeSession._id,
               sessionName: activeSession.sessionName,
-              classId: student.classId || '',
               className: newCls,
-              sectionId: student.sectionId || '',
-              sectionName: student.sectionName || student.section || '',
+              sectionName: student.section || student.sectionName || '',
               rollNumber: student.rollNumber,
               action: 'promoted',
               status: 'active',
@@ -2265,18 +2205,17 @@ export const rollbackPromotion = async (req, res) => {
 
         if (entryTime >= cutoffTime && lastEntry.action !== 'rolled_back') {
           revertedCount++;
-          const prevClass = lastEntry.fromClass || 'Class 1';
+          const prevClass = normalizeClassName(lastEntry.fromClass) || lastEntry.fromClass || 'CLASS_1';
 
           revertLogs.push({
             studentId: s.id || s._id,
             name: s.name,
-            from: s.className || s.class,
+            from: s.class || s.className,
             revertedTo: prevClass,
           });
 
           return {
             ...s,
-            className: prevClass,
             class: prevClass,
             status: 'active',
             promotionHistory: [
@@ -2331,9 +2270,8 @@ export const rollbackPromotion = async (req, res) => {
 
       if (entryTime >= cutoffTime && lastEntry.action !== 'rolled_back') {
         revertedCount++;
-        const prevClass = lastEntry.fromClass || 'Class 1';
+        const prevClass = normalizeClassName(lastEntry.fromClass) || lastEntry.fromClass || 'CLASS_1';
 
-        student.className = prevClass;
         student.class = prevClass;
         student.status = 'active';
 
@@ -2345,7 +2283,7 @@ export const rollbackPromotion = async (req, res) => {
         revertLogs.push({
           studentId: student._id,
           name: student.name,
-          from: student.className,
+          from: student.class,
           revertedTo: prevClass,
         });
       }
@@ -2430,7 +2368,7 @@ export const getPromotionStatus = async (req, res) => {
 };
 
 /**
- * Upload student photo or Aadhaar document to AWS S3 (with local fallback).
+ * Upload student photo or Aadhaar document to AWS S3.
  *
  * @route POST /api/students/upload-file
  */
@@ -2452,11 +2390,7 @@ export const uploadStudentFile = async (req, res) => {
     const folder =
       uploadType === 'photo' ? 'school-erp/students/photos' : 'school-erp/students/aadhaar';
 
-    try {
-      if (!process.env.AWS_S3_BUCKET_NAME) {
-        throw new Error('AWS_S3_BUCKET_NAME is not configured');
-      }
-
+    {
       const s3Key = generateS3Key(
         folder,
         req.file.originalname || (isPdf ? `aadhaar-${Date.now()}.pdf` : `photo-${Date.now()}.jpg`)
@@ -2484,34 +2418,6 @@ export const uploadStudentFile = async (req, res) => {
         publicId: s3Key,
         format: isPdf ? 'pdf' : req.file.originalname?.split('.').pop() || 'jpg',
         bytes: req.file.size,
-        originalName: req.file.originalname,
-        type: uploadType,
-        imagesRef: uploadType === 'photo' ? ref : undefined,
-        AdharRef: uploadType !== 'photo' ? ref : undefined,
-        ref,
-      });
-    } catch (s3Err) {
-      const uploadsDir = path.join(process.cwd(), 'uploads', 'students');
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-      }
-
-      const ext = path.extname(req.file.originalname) || (isPdf ? '.pdf' : '.jpg');
-      const safeFilename = `${uploadType}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${ext}`;
-      const destPath = path.join(uploadsDir, safeFilename);
-
-      fs.writeFileSync(destPath, req.file.buffer);
-      const fileUrl = `/uploads/students/${safeFilename}`;
-      const fileId = safeFilename;
-      const ref =
-        uploadType === 'photo' ? { id: fileId, img: fileUrl } : { id: fileId, pdf: fileUrl };
-
-      return res.json({
-        success: true,
-        message: `${uploadType === 'photo' ? 'Photo' : 'Aadhaar document'} saved locally`,
-        url: fileUrl,
-        id: fileId,
-        publicId: fileId,
         originalName: req.file.originalname,
         type: uploadType,
         imagesRef: uploadType === 'photo' ? ref : undefined,

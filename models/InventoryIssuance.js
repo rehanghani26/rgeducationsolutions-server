@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { CLASS_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
@@ -61,12 +62,13 @@ const InventoryIssuanceSchema = new mongoose.Schema(
       required: true,
       default: 'class',
     },
-    classId: {
+    classRoomId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ClassRoom',
     },
     className: {
       type: String,
+      enum: [...CLASS_ENUM, ''],
       default: '',
       trim: true,
     },

@@ -172,6 +172,7 @@ const InventorySchema = new mongoose.Schema(
       type: Date,
     },
     invoiceAttachment: {
+      key: { type: String, default: '' },
       filename: { type: String, default: '' },
       originalName: { type: String, default: '' },
       url: { type: String, default: '' },
@@ -180,6 +181,7 @@ const InventorySchema = new mongoose.Schema(
     },
     additionalAttachments: [
       {
+        key: { type: String, default: '' },
         filename: { type: String, default: '' },
         originalName: { type: String, default: '' },
         url: { type: String, default: '' },

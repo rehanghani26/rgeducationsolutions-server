@@ -111,3 +111,24 @@ export function getActiveSseConnectionsCount(schoolId) {
   }
   return count;
 }
+
+export function closeSchoolSseConnections(schoolIds = []) {
+  const targets = new Set((schoolIds || []).map((id) => String(id || '').trim().toUpperCase()).filter(Boolean));
+  if (!targets.size) return 0;
+  let closed = 0;
+  for (const [key, set] of connections.entries()) {
+    for (const client of [...set]) {
+      if (!targets.has(client.schoolId)) continue;
+      writeSseEvent(client.res, 'school-deleted', { schoolId: client.schoolId });
+      try {
+        client.res.end();
+      } catch {
+        // Socket already closed
+      }
+      set.delete(client);
+      closed += 1;
+    }
+    if (set.size === 0) connections.delete(key);
+  }
+  return closed;
+}
