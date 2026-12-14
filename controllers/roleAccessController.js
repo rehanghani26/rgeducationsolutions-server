@@ -28,7 +28,13 @@ export const getMyRolePermissions = async (req, res, next) => {
     const role = normalizeRole(req.user.role);
     const permissions = await getActiveRoleConfig(getSchoolId(req), role);
     if (!permissions) return sendForbidden(res, 'This account has no active role');
-    return sendSuccess(res, undefined, { role, permissions, allButtons: getRoleCatalog().allButtons });
+    const schoolControls = req.schoolAccess
+      ? {
+          aiSettings: req.schoolAccess.aiSettings || { provider: 'auto', dailyRequestLimit: null, dailyTokenLimit: null },
+          locationSettings: req.schoolAccess.locationSettings || { enabled: true, dailyRequestLimit: null },
+        }
+      : null;
+    return sendSuccess(res, undefined, { role, permissions, allButtons: getRoleCatalog().allButtons, schoolControls });
   } catch (error) {
     return next(error);
   }

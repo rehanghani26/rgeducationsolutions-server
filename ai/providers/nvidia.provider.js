@@ -6,6 +6,7 @@ import { parseTextToolCalls } from "../tool.parser.js";
 
 // 8. Base Provider
 import { AIProvider } from "./base.provider.js";
+import { trackProviderUsage } from '../../services/platformUsageService.js';
 
 // ════════════════════════════════════════════════════════════════════════════════
 // 1. ALL AVAILABLE NVIDIA MODELS (Constants)
@@ -385,6 +386,10 @@ export class NvidiaProvider extends AIProvider {
   }
 
   async _callApi(params) {
+    return trackProviderUsage('ai', this.name, params.model, () => this.requestCompletion(params));
+  }
+
+  async requestCompletion(params) {
     if (this.client) {
       return await this.client.chat.completions.create(params);
     }
@@ -409,7 +414,7 @@ export class NvidiaProvider extends AIProvider {
         errorJson?.error?.message ||
         errorText ||
         `HTTP ${res.status} ${res.statusText}`;
-      throw new Error(`NVIDIA API Error (${res.status}): ${errMsg}`);
+      throw Object.assign(new Error(`NVIDIA API Error (${res.status}): ${errMsg}`), { status: res.status });
     }
 
     return await res.json();

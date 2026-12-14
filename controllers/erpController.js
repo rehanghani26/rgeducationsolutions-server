@@ -1,6 +1,5 @@
 import { normalizePortalAddress } from '../utils/address.js';
 import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
-import { invalidateSchoolsCache } from '../middleware/tenant.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { getSchool, writeProcurement } from '../services/procurementStore.js';
 import { orderedGrades } from '../services/academicSessionService.js';
@@ -545,7 +544,6 @@ export const uploadProfileImage = async (req, res) => {
       settings = await Setting.findOneAndUpdate(filter, { $set: imageData }, { new: true, upsert: true });
       if (type === 'logo' && schoolId) {
         await School.updateOne({ schoolId }, { $set: { schoolLogo: result.key } });
-        invalidateSchoolsCache();
       }
     }
 

@@ -1,8 +1,6 @@
 import { allowsRoleAccess, normalizeRole } from '../services/roleAccessService.js';
 import { postedAddress } from '../utils/address.js';
 // 1. Node.js built-in modules
-import fs from 'fs';
-import path from 'path';
 
 // 2. External packages
 import mongoose from 'mongoose';
@@ -2370,7 +2368,7 @@ export const getPromotionStatus = async (req, res) => {
 };
 
 /**
- * Upload student photo or Aadhaar document to AWS S3 (with local fallback).
+ * Upload student photo or Aadhaar document to AWS S3.
  *
  * @route POST /api/students/upload-file
  */
@@ -2392,11 +2390,7 @@ export const uploadStudentFile = async (req, res) => {
     const folder =
       uploadType === 'photo' ? 'school-erp/students/photos' : 'school-erp/students/aadhaar';
 
-    try {
-      if (!process.env.AWS_S3_BUCKET_NAME) {
-        throw new Error('AWS_S3_BUCKET_NAME is not configured');
-      }
-
+    {
       const s3Key = generateS3Key(
         folder,
         req.file.originalname || (isPdf ? `aadhaar-${Date.now()}.pdf` : `photo-${Date.now()}.jpg`)
@@ -2424,34 +2418,6 @@ export const uploadStudentFile = async (req, res) => {
         publicId: s3Key,
         format: isPdf ? 'pdf' : req.file.originalname?.split('.').pop() || 'jpg',
         bytes: req.file.size,
-        originalName: req.file.originalname,
-        type: uploadType,
-        imagesRef: uploadType === 'photo' ? ref : undefined,
-        AdharRef: uploadType !== 'photo' ? ref : undefined,
-        ref,
-      });
-    } catch (s3Err) {
-      const uploadsDir = path.join(process.cwd(), 'uploads', 'students');
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-      }
-
-      const ext = path.extname(req.file.originalname) || (isPdf ? '.pdf' : '.jpg');
-      const safeFilename = `${uploadType}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}${ext}`;
-      const destPath = path.join(uploadsDir, safeFilename);
-
-      fs.writeFileSync(destPath, req.file.buffer);
-      const fileUrl = `/uploads/students/${safeFilename}`;
-      const fileId = safeFilename;
-      const ref =
-        uploadType === 'photo' ? { id: fileId, img: fileUrl } : { id: fileId, pdf: fileUrl };
-
-      return res.json({
-        success: true,
-        message: `${uploadType === 'photo' ? 'Photo' : 'Aadhaar document'} saved locally`,
-        url: fileUrl,
-        id: fileId,
-        publicId: fileId,
         originalName: req.file.originalname,
         type: uploadType,
         imagesRef: uploadType === 'photo' ? ref : undefined,

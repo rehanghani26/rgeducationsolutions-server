@@ -5,6 +5,11 @@ import { sendForbidden, sendUnauthorized } from '../utils/responseUtil.js';
 
 export { getActiveRoleConfig, normalizeRole };
 
+export function sendModuleDisabled(res) {
+  if (res?.req) res.req.usageBlockedReason = 'module_disabled';
+  return res.status(403).json({ success: false, code: 'SCHOOL_MODULE_DISABLED', message: 'This module is disabled for your school.' });
+}
+
 // Fixed role checks are reserved for governance and other non-delegable operations.
 export const authorize = (...roles) => {
   const allowed = roles.map(normalizeRole);
@@ -32,6 +37,7 @@ export function requireRoleAccess(module, action = null, ...defaults) {
     if (!req.user) return sendUnauthorized(res, 'Authentication required');
     return loadRoleAccess(req, res, (error) => {
       if (error) return next(error);
+      if (req.roleAccess?.platformDisabledModules?.includes(module)) return sendModuleDisabled(res);
       if (!allowsRoleAccess(req.roleAccess, module, action)) {
         return sendForbidden(res, 'Your role does not have access to this operation');
       }

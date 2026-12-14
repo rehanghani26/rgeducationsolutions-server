@@ -17,6 +17,8 @@ import { connectDB, getDbState, reconnectDB } from "./config/db.js";
 import { auditMiddleware } from "./middleware/auditLog.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { tenantMiddleware } from "./middleware/tenant.js";
+import { collectApiUsage } from './middleware/platformUsage.js';
+import { startUsageCollection } from './services/platformUsageService.js';
 import tenantContext from "./utils/tenantContext.js";
 import { startAcademicRolloverJob } from "./services/sessionRolloverService.js";
 import { startNoticeSchedulerJob } from "./services/noticeSchedulerService.js";
@@ -53,6 +55,7 @@ import studentRoutes from "./routes/studentRoutes.js";
 import syllabusRoutes from "./routes/syllabusRoutes.js";
 import teacherRoutes from "./routes/teacherRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import usageRoutes from './routes/usageRoutes.js';
 import vendorRoutes from "./routes/vendorRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,6 +82,7 @@ app.use(
     credentials: true,
   })
 );
+app.use('/api', collectApiUsage);
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(cookieParser());
@@ -104,6 +108,7 @@ app.use(
 
 // Connect database
 connectDB();
+startUsageCollection();
 startAcademicRolloverJob();
 startNoticeSchedulerJob();
 
@@ -172,6 +177,7 @@ app.use(["/api/v1", "/api"], tenantMiddleware);
 
 // Register API Routes
 app.use("/api/v1/auth", authRoutes);
+app.use('/api/v1/telemetry', usageRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/students", studentRoutes);
 app.use("/api/students", studentRoutes);

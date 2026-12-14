@@ -19,6 +19,7 @@ export const tenantPlugin = (schema, options = {}) => {
     "commoncategorys",
     "subscriptions",
     "platformsettings",
+    "platformusage",
     "units",
     "productbrands"
   ];

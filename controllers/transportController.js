@@ -1,4 +1,5 @@
 import * as transport from '../services/transportService.js';
+import { checkLocationQuota, trackProviderUsage } from '../services/platformUsageService.js';
 import { academicError } from '../utils/academicScope.js';
 import { field } from '../utils/transportSchedule.js';
 import { sendError, sendSuccess } from '../utils/responseUtil.js';
@@ -43,7 +44,7 @@ export async function computeRoute(placeIds, { key = process.env.GOOGLE_MAPS_SER
   });
   let response;
   try {
-    response = await request('https://routes.googleapis.com/directions/v2:computeRoutes', {
+    response = await trackProviderUsage('location', 'Google', 'ComputeRoutes', () => request('https://routes.googleapis.com/directions/v2:computeRoutes', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -55,7 +56,7 @@ export async function computeRoute(placeIds, { key = process.env.GOOGLE_MAPS_SER
         travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE',
       }),
       signal: AbortSignal.timeout(10000),
-    });
+    }));
   } catch {
     throw academicError('Google route directions could not be reached. Try again.', 502);
   }
@@ -75,4 +76,11 @@ export async function computeRoute(placeIds, { key = process.env.GOOGLE_MAPS_SER
   };
 }
 
-export const directions = handle((req) => computeRoute(req.body.placeIds));
+export const directions = handle(async (req) => {
+  const quota = await checkLocationQuota(req.schoolId, req.schoolAccess);
+  if (!quota.allowed) {
+    req.usageBlockedReason = quota.code === 'LOCATION_API_DISABLED' ? 'location_disabled' : 'location_quota';
+    throw academicError(quota.message, quota.code === 'LOCATION_API_DISABLED' ? 403 : 429);
+  }
+  return computeRoute(req.body.placeIds);
+});

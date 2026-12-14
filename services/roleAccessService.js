@@ -2,6 +2,8 @@ import { checkFallback } from '../config/db.js';
 import { ALL_ACTION_BUTTONS, ALL_SYSTEM_MODULES, DEFAULT_ROLE_PERMISSIONS, getDefaultRolePermissions } from '../config/defaultRolePermissions.js';
 import RolePermission from '../models/RolePermission.js';
 import { FallbackDb } from './dbFallback.js';
+import { findSchoolAccess } from './schoolAccessService.js';
+import tenantContext from '../utils/tenantContext.js';
 
 export function normalizeRole(value) {
   const role = String(value || '').trim().toLowerCase().replaceAll('_', '-');
@@ -149,12 +151,25 @@ export async function listRoleRecords(schoolId) {
 
 export async function getActiveRoleConfig(schoolId, value) {
   const role = normalizeRole(value);
-  if (role === 'super-admin') return resolveRoleConfig(role);
   if (!schoolId) return resolveRoleConfig(role);
-  const record = checkFallback()
-    ? FallbackDb.find('rolePermissions').find((row) => row.schoolId === schoolId && row.role === role)
-    : await RolePermission.findOne({ schoolId, role }).lean();
-  return resolveRoleConfig(role, record);
+  const context = tenantContext.getStore();
+  const school = context?.schoolId === schoolId && Object.hasOwn(context, 'schoolAccess')
+    ? context.schoolAccess : await findSchoolAccess(schoolId);
+  let record;
+  if (role !== 'super-admin') {
+    record = checkFallback()
+      ? FallbackDb.find('rolePermissions').find((row) => row.schoolId === schoolId && row.role === role)
+      : await RolePermission.findOne({ schoolId, role }).lean();
+  }
+  const config = resolveRoleConfig(role, record);
+  const disabled = school?.disabledModules || [];
+  if (!config || !disabled.length) return config;
+  const modules = config.modules.includes('*') ? [...moduleIds] : config.modules;
+  return {
+    ...config,
+    modules: modules.filter((module) => !disabled.includes(module)),
+    platformDisabledModules: disabled,
+  };
 }
 
 export function allowsRoleAccess(config, module, action) {

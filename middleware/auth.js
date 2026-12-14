@@ -5,9 +5,10 @@ import Student from "../models/Student.js";
 import User from "../models/User.js";
 import { FallbackDb } from "../services/dbFallback.js";
 import tenantContext from "../utils/tenantContext.js";
-import { sendForbidden, sendUnauthorized } from "../utils/responseUtil.js";
+import { sendError, sendForbidden, sendUnauthorized } from "../utils/responseUtil.js";
 import { resolveAcademicScope } from "./academicSession.js";
 import { studentAccessError } from "../utils/studentStatus.js";
+import { findSchoolAccess, isSchoolHeld, sendSchoolHold } from '../services/schoolAccessService.js';
 
 /**
  * @file auth.js
@@ -156,6 +157,14 @@ export const protect = async (req, res, next) => {
       return sendForbidden(res, 'The account does not belong to this school');
     }
 
+    req.usageSchoolId = String(schoolId);
+    try {
+      req.schoolAccess ??= await findSchoolAccess(String(schoolId));
+    } catch {
+      return sendError(res, 'Unable to verify school access.', 503);
+    }
+    if (isSchoolHeld(req.schoolAccess)) return sendSchoolHold(res, req.schoolAccess);
+
     req.user = user.toObject ? user.toObject() : { ...user };
     delete req.user.permissions;
     req.schoolId = schoolId;
@@ -182,6 +191,7 @@ export const protect = async (req, res, next) => {
       {
         schoolId,
         user: req.user,
+        schoolAccess: req.schoolAccess,
         academicScope,
         skipTenantFilter: decoded.role === "platform-super-admin",
       },

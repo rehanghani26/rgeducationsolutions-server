@@ -1,5 +1,4 @@
 import { schoolAddress } from '../services/schoolSettingsService.js';
-import { invalidateSchoolsCache } from '../middleware/tenant.js';
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 import {
@@ -67,7 +66,6 @@ const saveCompanyLogo = async (req, logoValue) => {
   );
   if (schoolId) {
     await School.updateOne({ schoolId }, { $set: { schoolLogo: logoValue || "" } });
-    invalidateSchoolsCache();
   }
   return saved;
 };

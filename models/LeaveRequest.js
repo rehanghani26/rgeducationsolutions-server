@@ -155,7 +155,7 @@ const LeaveRequestSchema = new mongoose.Schema(
       trim: true,
     },
 
-    // Supporting Documents (Cloudinary / File URL)
+    // Supporting documents
     documents: [
       {
         name: { type: String, default: '' },

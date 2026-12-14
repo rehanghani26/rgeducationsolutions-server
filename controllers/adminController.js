@@ -8,7 +8,6 @@ import Setting from '../models/Setting.js';
 import Student from '../models/Student.js';
 import Teacher from '../models/Teacher.js';
 import { generateTokens } from '../middleware/auth.js';
-import { invalidateSchoolsCache } from '../middleware/tenant.js';
 import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import {
   classMasterGrades,
@@ -178,7 +177,6 @@ export const onboardSchool = handle('Failed to onboard school.', async (req, res
     return { school, session, upcomingSession, classRange };
   }, { allowFallback: false });
 
-  invalidateSchoolsCache();
   return sendCreated(res, 'School onboarded. Current and upcoming sessions are scheduled.', {
     ...result,
     tenantDetails: { schoolId, schoolCode, adminLogin: adminEmail },
@@ -284,17 +282,7 @@ export const updateSchool = handle('Failed to update school profile.', async (re
   };
   const school = Object.hasOwn(changes, 'address') ? await mongoose.connection.transaction(save) : await save(null);
   if (!school) throw procurementError('School not found.', 404);
-  invalidateSchoolsCache();
   return sendSuccess(res, 'School profile updated.', null, 200, { school });
-});
-
-export const toggleSchoolStatus = handle('Failed to update school status.', async (req, res) => {
-  const { status } = req.body;
-  if (!['active', 'suspended'].includes(status)) throw procurementError('Choose active or suspended.');
-  const school = await School.findByIdAndUpdate(req.params.id, { status }, { new: true });
-  if (!school) throw procurementError('School not found.', 404);
-  invalidateSchoolsCache();
-  return sendSuccess(res, 'School status changed to ' + status + '.', null, 200, { school });
 });
 
 export const getCommonProducts = handle('Failed to load common products.', async (_req, res) => {

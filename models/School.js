@@ -34,6 +34,7 @@ const SchoolSchema = new mongoose.Schema(
       type: String,
       trim: true,
       lowercase: true,
+      index: true,
     },
     contactEmail: {
       type: String,
@@ -82,6 +83,18 @@ const SchoolSchema = new mongoose.Schema(
       enum: ["active", "suspended", "provisioning", "ACTIVE", "SUSPENDED"],
       default: "active",
     },
+    disabledModules: { type: [String], default: [] },
+    accessRevision: { type: Number, default: 0 },
+    holdReason: { type: String, default: "" },
+    aiSettings: {
+      provider: { type: String, enum: ["auto", "groq", "nvidia", "gemini"], default: "auto" },
+      dailyRequestLimit: { type: Number, default: null, min: 0 },
+      dailyTokenLimit: { type: Number, default: null, min: 0 },
+    },
+    locationSettings: {
+      enabled: { type: Boolean, default: true },
+      dailyRequestLimit: { type: Number, default: null, min: 0 },
+    },
     subscriptionPlan: {
       type: String,
       enum: ["trial", "standard", "enterprise"],
@@ -100,6 +113,7 @@ const SchoolSchema = new mongoose.Schema(
     },
   },
   {
+    collection: 'schools',
     timestamps: true,
     _id: false, // Allows custom _id to be passed as string
   }

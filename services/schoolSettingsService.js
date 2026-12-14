@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 import { checkFallback } from '../config/db.js';
-import { invalidateSchoolsCache } from '../middleware/tenant.js';
 import School from '../models/School.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from './dbFallback.js';
@@ -60,6 +59,5 @@ export async function saveSchoolSettings(req, data) {
     return config;
   };
   const config = changesAddress ? await mongoose.connection.transaction(save) : await save(null);
-  if (schoolId) invalidateSchoolsCache();
   return config;
 }

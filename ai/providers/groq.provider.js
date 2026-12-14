@@ -9,6 +9,7 @@
 
 import Groq from 'groq-sdk';
 import { AIProvider } from './base.provider.js';
+import { trackProviderUsage } from '../../services/platformUsageService.js';
 
 const DEFAULT_MODEL = 'llama-3.3-70b-versatile';
 
@@ -54,7 +55,8 @@ export class GroqProvider extends AIProvider {
       requestParams.tool_choice = 'auto';
     }
 
-    const completion = await this.client.chat.completions.create(requestParams);
+    const completion = await trackProviderUsage('ai', this.name, model,
+      () => this.client.chat.completions.create(requestParams));
 
     const choice = completion.choices?.[0];
     if (!choice) {
