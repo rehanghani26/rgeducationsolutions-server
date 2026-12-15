@@ -243,7 +243,13 @@ export const login = async (req, res) => {
 
         if (attempts >= MAX_LOGIN_ATTEMPTS) {
           user.lockUntil = new Date(Date.now() + LOCKOUT_DURATION_MS);
-          await user.save().catch(() => null);
+          if (!checkFallback()) {
+            const AuthModel = user.role === 'student' ? Student : User;
+            await AuthModel.updateOne(
+              { _id: user._id },
+              { $set: { failedLoginAttempts: attempts, lockUntil: user.lockUntil } }
+            ).setOptions({ skipTenantFilter: true }).catch(() => null);
+          }
 
           return res.status(429).json({
             success: false,
@@ -253,7 +259,13 @@ export const login = async (req, res) => {
           });
         }
 
-        await user.save().catch(() => null);
+        if (!checkFallback()) {
+          const AuthModel = user.role === 'student' ? Student : User;
+          await AuthModel.updateOne(
+            { _id: user._id },
+            { $set: { failedLoginAttempts: attempts } }
+          ).setOptions({ skipTenantFilter: true }).catch(() => null);
+        }
         const remainingAttempts = MAX_LOGIN_ATTEMPTS - attempts;
 
         return res.status(401).json({
@@ -313,9 +325,6 @@ export const login = async (req, res) => {
     if (user.accountExpiryDate && new Date(user.accountExpiryDate) < new Date()) {
       if (user.role === 'student') {
         user.accountExpiryDate = null;
-        if (!checkFallback() && user.save) {
-          user.save().catch(() => null);
-        }
       } else {
         return sendForbidden(res, 'Account has expired');
       }
@@ -347,10 +356,24 @@ export const login = async (req, res) => {
         });
       }
     } else {
+      const loginHistory = [...(user.loginHistory || []), loginEntry].slice(-20);
+      const AuthModel = user.role === 'student' ? Student : User;
+      await AuthModel.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            refreshToken,
+            lastLogin: loginEntry.timestamp,
+            loginHistory,
+            failedLoginAttempts: 0,
+            lockUntil: null,
+            ...(user.role === 'student' ? { accountExpiryDate: null } : {}),
+          },
+        }
+      ).setOptions({ skipTenantFilter: true });
       user.refreshToken = refreshToken;
       user.lastLogin = loginEntry.timestamp;
-      user.loginHistory = [...(user.loginHistory || []), loginEntry].slice(-20);
-      await user.save();
+      user.loginHistory = loginHistory;
     }
 
     await logActivity({
@@ -463,13 +486,18 @@ export const logout = async (req, res) => {
       }
     } else {
       try {
-        let user = await User.findOne({ refreshToken });
+        let user = await User.findOne({ refreshToken }).setOptions({ skipTenantFilter: true });
+        let isStudentRecord = false;
         if (!user) {
-          user = await Student.findOne({ refreshToken });
+          user = await Student.findOne({ refreshToken }).setOptions({ skipTenantFilter: true });
+          isStudentRecord = Boolean(user);
         }
         if (user) {
-          user.refreshToken = null;
-          await user.save();
+          const AuthModel = isStudentRecord ? Student : User;
+          await AuthModel.updateOne(
+            { _id: user._id },
+            { $set: { refreshToken: null } }
+          ).setOptions({ skipTenantFilter: true });
         }
       } catch (error) {
         console.error('Error clearing refresh token:', error);
@@ -507,9 +535,9 @@ export const refresh = async (req, res) => {
         return sendUnauthorized(res, 'Invalid refresh token');
       }
     } else {
-      user = await User.findOne({ refreshToken });
+      user = await User.findOne({ refreshToken }).setOptions({ skipTenantFilter: true });
       if (!user) {
-        user = await Student.findOne({ refreshToken });
+        user = await Student.findOne({ refreshToken }).setOptions({ skipTenantFilter: true });
         if (user) {
           user.role = 'student';
           user.username = user.admissionNumber?.toLowerCase();
@@ -543,8 +571,12 @@ export const refresh = async (req, res) => {
         FallbackDb.update('users', user.id, { refreshToken: newRefreshToken });
       }
     } else {
+      const AuthModel = user.role === 'student' ? Student : User;
+      await AuthModel.updateOne(
+        { _id: user._id },
+        { $set: { refreshToken: newRefreshToken } }
+      ).setOptions({ skipTenantFilter: true });
       user.refreshToken = newRefreshToken;
-      await user.save();
     }
 
     res.cookie('refreshToken', newRefreshToken, {
@@ -845,12 +877,18 @@ export const forgotPassword = async (req, res) => {
       req.usageSchoolId = String(student.schoolId || '');
       const school = await findSchoolAccess(student.schoolId);
       if (isSchoolHeld(school)) return sendSchoolHold(res, school);
-      student.password = newPassword;
-      student.tempPassword = newPassword;
-      student.forcePasswordChange = false;
-      student.failedLoginAttempts = 0;
-      student.lockUntil = null;
-      await student.save();
+      await Student.updateOne(
+        { _id: student._id },
+        {
+          $set: {
+            password: newPassword,
+            tempPassword: newPassword,
+            forcePasswordChange: false,
+            failedLoginAttempts: 0,
+            lockUntil: null,
+          },
+        }
+      ).setOptions({ skipTenantFilter: true });
 
       // Purge any legacy User record with this student email/admission number so users collection remains clean
       await User.deleteMany({
@@ -906,7 +944,7 @@ export const forgotPassword = async (req, res) => {
     user.forcePasswordChange = false;
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
-    await user.save();
+    await user.save({ validateBeforeSave: false });
 
     return sendSuccess(
       res,

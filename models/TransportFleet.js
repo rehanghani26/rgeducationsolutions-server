@@ -13,10 +13,13 @@ const point = new Schema({
   expectedPickupTime: String, expectedDropoffTime: String,
   travelMinutes: Number,
   waitMinutes: Number,
+  zoneName: String,
+  distanceKm: Number,
 }, { _id: false });
 
 const vehicle = new Schema({
   schoolId, name: String, plate: String, registration: String, plateKey: String, photo: String, capacity: Number,
+  vehicleType: { type: String, default: 'Non-AC Bus' },
   driverName: String, driverPhone: String, helperName: String, helperPhone: String,
   status, routeIds: [String],
 }, { timestamps: true });

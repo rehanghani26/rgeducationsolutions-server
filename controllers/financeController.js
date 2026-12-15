@@ -1,35 +1,62 @@
-import { writeProcurement } from '../services/procurementStore.js';
-import { findScopedEnrollment, unavailableStudentIds } from '../services/studentEnrollmentService.js';
-import { academicError, getAcademicScope } from '../utils/academicScope.js';
-// 3. Configuration
 import { checkFallback } from '../config/db.js';
-
-// 4. Models
-import Fee from '../models/Fee.js';
 import Expense from '../models/Expense.js';
+import Fee from '../models/Fee.js';
 import Student from '../models/Student.js';
-
-// 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
-
-// 7. Utilities
-import { parsePagination, paginateResult } from '../utils/paginateQuery.js';
+import { getPublicGatewayStatus } from '../services/cashfreeService.js';
+import { normalizeRole } from '../services/roleAccessService.js';
+import {
+  addCustomFeeCharge,
+  applyHostelMessRebate,
+  applyStudentConcession,
+  checkStudentNoDuesClearance,
+  postInventoryIssuanceToFees,
+  postLibraryFineToFees,
+  removeStudentConcession,
+  resolveBillingSession,
+  syncAllClassOrSessionFees,
+  syncStudentFees,
+  toggleOptionalOptIn,
+  waiveInvoiceBalance,
+} from '../services/financeBillingService.js';
+import {
+  generateFeeInvoicePdf,
+  generateFeeReceiptPdf,
+} from '../services/feeReceiptPdfService.js';
+import {
+  clearOrBounceCheque,
+  collectFeePayment,
+  createEnhancedExpense,
+  createMiscIncome,
+  createStudentGatewayOrder,
+  getFinanceDashboardSummary,
+  getStudentFeeLedger,
+  handleCashfreeWebhook,
+  issueFeeRefund,
+  listConcessionMasters,
+  listSelfChildrenFeeSummaries,
+  listStudentFeeDirectory,
+  resolveAuthorizedStudentId,
+  saveConcessionMaster,
+  sendManualFeeReminders,
+  verifyAndSettleStudentGatewayOrder,
+  verifyReceiptByToken,
+  voidFeePayment,
+} from '../services/financeOperationsService.js';
+import { idOf, roundMoney } from '../services/financeHelpers.js';
+import { readProcurement } from '../services/procurementStore.js';
+import { unavailableStudentIds } from '../services/studentEnrollmentService.js';
 import { logActivity, getRecordActivity } from '../utils/activityLogger.js';
 import { escapeRegex } from '../utils/commonUtil.js';
+import { parsePagination, paginateResult } from '../utils/paginateQuery.js';
 import {
-  sendSuccess,
-  sendCreated,
   sendBadRequest,
+  sendCreated,
+  sendError,
   sendNotFound,
-  sendError
+  sendSuccess,
 } from '../utils/responseUtil.js';
 
-/**
- * Enriches fallback fee records with student profile details.
- *
- * @param {Object} fee - Fee record.
- * @returns {Object} Fee record with populated student details.
- */
 const enrichFee = (fee) => {
   if (checkFallback()) {
     const stud = FallbackDb.findById('students', fee.studentId);
@@ -38,19 +65,22 @@ const enrichFee = (fee) => {
   return fee;
 };
 
-/**
- * Retrieves paginated fee records with student population and search filtering.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+const requestOrigin = (req) => {
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  const host = req.get('x-forwarded-host') || req.get('host');
+  return host ? `${proto}://${host}` : '';
+};
+
 export const getFees = async (req, res) => {
   try {
     const { page, limit, skip, sort, search, status } = parsePagination(req.query);
+    const dashboard = await getFinanceDashboardSummary(req).catch(() => null);
+
+    let list = [];
+    let total = 0;
 
     if (checkFallback()) {
-      let list = FallbackDb.find('fees').map(enrichFee);
+      list = FallbackDb.find('fees').map(enrichFee);
       if (search) {
         const term = search.toLowerCase();
         list = list.filter((f) =>
@@ -59,103 +89,103 @@ export const getFees = async (req, res) => {
         );
       }
       if (status) list = list.filter((f) => f.status === status);
-      const total = list.length;
-      const data = list.slice(skip, skip + limit);
-      return sendSuccess(res, undefined, {
-        fees: data,
-        ...paginateResult(data, total, { page, limit })
-      });
+      total = list.length;
+      list = list.slice(skip, skip + limit);
+    } else {
+      const filter = {};
+      if (status) filter.status = status;
+      const sortObj = {};
+      const sortField = sort.startsWith('-') ? sort.slice(1) : sort;
+      sortObj[sortField] = sort.startsWith('-') ? -1 : 1;
+
+      if (search) {
+        const regex = new RegExp(escapeRegex(search), 'i');
+        const allFees = await Fee.find(filter).populate('studentId', 'name admissionNumber className sectionName contactNumber');
+        const matched = allFees.filter((f) =>
+          regex.test(f.studentId?.name || '') ||
+          regex.test(String(f.studentId?._id || '')) ||
+          regex.test(f.status || '')
+        );
+        total = matched.length;
+        list = matched.slice(skip, skip + limit);
+      } else {
+        [list, total] = await Promise.all([
+          Fee.find(filter)
+            .populate('studentId', 'name admissionNumber rollNumber className sectionName contactNumber')
+            .sort(sortObj)
+            .skip(skip)
+            .limit(limit),
+          Fee.countDocuments(filter),
+        ]);
+      }
     }
 
-    const filter = {};
-    if (status) filter.status = status;
+    const summaryFields = dashboard
+      ? {
+          collected: dashboard.kpis.collectedThisMonth || dashboard.kpis.totalCollected,
+          pending: dashboard.kpis.totalPending,
+          invoicesCount: dashboard.kpis.invoicesCount,
+          transactions: (dashboard.recentTransactions || []).slice(0, 6).map((t) => ({
+            name: t.description || t.category,
+            type: t.sourceModule,
+            date: t.entryDate ? new Date(t.entryDate).toLocaleDateString('en-IN') : '',
+            amount: `${t.direction === 'inflow' ? '+' : '-'}${roundMoney(t.amount)}`,
+          })),
+          overdue: (dashboard.overdueAccounts || []).slice(0, 6).map((o) => ({
+            name: o.name,
+            class: o.class,
+            days: o.days,
+            amount: roundMoney(o.amountDue),
+          })),
+        }
+      : {};
 
-    const sortObj = {};
-    const sortField = sort.startsWith('-') ? sort.slice(1) : sort;
-    sortObj[sortField] = sort.startsWith('-') ? -1 : 1;
-
-    let fees = await Fee.find(filter)
-      .populate('studentId', 'name admissionNumber rollNumber className sectionName contactNumber')
-      .sort(sortObj)
-      .skip(skip)
-      .limit(limit);
-
-    if (search) {
-      const regex = new RegExp(escapeRegex(search), 'i');
-      const allFees = await Fee.find(filter).populate('studentId', 'name admissionNumber');
-      const matched = allFees.filter((f) =>
-        regex.test(f.studentId?.name || '') ||
-        regex.test(String(f.studentId?._id || '')) ||
-        regex.test(f.status || '')
-      );
-      const total = matched.length;
-      fees = matched.slice(skip, skip + limit);
-      return sendSuccess(res, undefined, {
-        fees,
-        ...paginateResult(fees, total, { page, limit })
-      });
-    }
-
-    const total = await Fee.countDocuments(filter);
     return sendSuccess(res, undefined, {
-      fees,
-      ...paginateResult(fees, total, { page, limit })
+      fees: list,
+      ...summaryFields,
+      ...paginateResult(list, total, { page, limit }),
     });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Retrieves a single fee record by ID.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const getFeeById = async (req, res) => {
   try {
     const { id } = req.params;
-    let fee = null;
+    const store = readProcurement(req);
+    const feeDoc = checkFallback()
+      ? FallbackDb.findById('fees', id)
+      : await Fee.findById(id).populate('studentId').catch(() => null);
+    const student =
+      feeDoc?.studentId
+        ? feeDoc.studentId
+        : await store.get('students', id).catch(() => null);
 
-    if (checkFallback()) {
-      fee = FallbackDb.findById('fees', id);
-      if (fee) fee = enrichFee(fee);
-    } else {
-      fee = await Fee.findById(id).populate('studentId');
+    if (!feeDoc && !student) return sendNotFound(res, 'Fee record not found');
+    const resolvedStudentId = idOf(student) || idOf(feeDoc?.studentId) || id;
+    if (['student', 'parent'].includes(normalizeRole(req.user?.role))) {
+      await resolveAuthorizedStudentId(req, resolvedStudentId);
     }
-
-    if (!fee) return sendNotFound(res, 'Fee record not found');
-    return sendSuccess(res, undefined, { fee });
+    const ledger = await getStudentFeeLedger(req, resolvedStudentId).catch(() => null);
+    return sendSuccess(res, undefined, {
+      fee: feeDoc ? enrichFee(feeDoc) : null,
+      ledger,
+    });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Retrieves activity logs for a specific fee record.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const getFeeActivity = async (req, res) => {
   try {
-    const { id } = req.params;
-    const logs = await getRecordActivity('finance', id);
+    const logs = await getRecordActivity('finance', req.params.id);
     return sendSuccess(res, undefined, { logs, loginHistory: [] });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Updates fee details (amount pending, due date, status).
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const updateFee = async (req, res) => {
   try {
     const { id } = req.params;
@@ -172,7 +202,6 @@ export const updateFee = async (req, res) => {
     } else {
       fee = await Fee.findByIdAndUpdate(id, update, { new: true }).populate('studentId');
     }
-
     if (!fee) return sendNotFound(res, 'Fee record not found');
 
     await logActivity({
@@ -184,290 +213,434 @@ export const updateFee = async (req, res) => {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-
     return sendSuccess(res, 'Fee record updated', { fee });
   } catch (error) {
-    return sendError(res, error.message || 'Server error', 500, error);
+    return sendError(res, error.message || 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Records a student fee collection / transaction.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const collectFee = async (req, res) => {
   try {
-    const { studentId, feeId, amount, method, reference } = req.body;
-    const paidAmount = Number(amount);
-
-    if (isNaN(paidAmount) || paidAmount <= 0) {
-      return sendBadRequest(res, 'Please provide a valid payment amount');
+    const { studentId, feeId } = req.body;
+    let resolvedStudentId = studentId;
+    if (!resolvedStudentId && feeId) {
+      const feeDoc = checkFallback()
+        ? FallbackDb.findById('fees', feeId)
+        : await Fee.findById(feeId).lean().catch(() => null);
+      resolvedStudentId = feeDoc?.studentId ? String(feeDoc.studentId) : '';
     }
-
-    let targetStudentId = studentId;
-    let targetFeeId = feeId;
-
-    if (req.user.role === 'student') {
-      let resolvedStudentId = '';
-      if (checkFallback()) {
-        const student = FallbackDb.findOne('students', { user: req.user.id }) || FallbackDb.findById('students', req.user.profileId);
-        if (student) resolvedStudentId = student.id;
-      } else {
-        let student = await Student.findOne({ user: req.user._id });
-        if (!student && req.user.profileId) {
-          student = await Student.findById(req.user.profileId);
-        }
-        if (student) resolvedStudentId = student._id.toString();
-      }
-
-      if (!resolvedStudentId) {
-        return sendNotFound(res, 'Student profile not found for logged in user');
-      }
-      targetStudentId = resolvedStudentId;
-      targetFeeId = undefined; // Force student lookup by studentId rather than arbitrary feeId
-    }
-
-    if (!targetStudentId && !targetFeeId) {
-      return sendBadRequest(res, 'Student ID or Fee ID is required');
-    }
-
-
-    const scope = getAcademicScope();
-    const enrollment = scope && targetStudentId && !targetFeeId ? await findScopedEnrollment(req, targetStudentId) : null;
-    if (scope && targetStudentId && !targetFeeId && !enrollment) {
-      throw academicError('The student has no enrollment in the selected academic session.', 409);
-    }
-    const placement = enrollment ? { className: enrollment.className } : {};
-    let feeRecord = null;
-
-    if (scope) {
-      const payment = {
-        amount: paidAmount, method: method || 'Online',
-        reference: reference || 'REF-' + Math.random().toString(36).slice(2, 11).toUpperCase(),
-        date: new Date(),
-      };
-      if (!['Cash', 'Cheque', 'Online', 'Bank Transfer'].includes(payment.method)) {
-        return sendBadRequest(res, 'Choose a valid payment method.');
-      }
-      feeRecord = await writeProcurement(req, ['academicSessions', 'fees'], async (store) => {
-        await store.lockAcademicSettings();
-        const active = await store.get('academicSessions', scope.sessionId);
-        if (!active?.isCurrent) throw academicError('The academic session changed. Reload the fee ledger.', 409);
-        const current = targetFeeId ? await store.get('fees', targetFeeId)
-          : await store.one('fees', { sessionId: scope.sessionId, studentId: targetStudentId });
-        if (targetFeeId && (!current || String(current.sessionId) !== scope.sessionId)) {
-          throw academicError('Fee ledger not found in this academic session.', 404);
-        }
-        const amountPending = Math.max(0, (current?.amountPending ?? 20000) - paidAmount);
-        const changes = {
-          amountPaid: (current?.amountPaid || 0) + paidAmount,
-          amountPending,
-          status: amountPending === 0 ? 'paid' : 'partial',
-          transactions: [...(current?.transactions || []), payment],
-        };
-        if (current) return store.update('fees', current._id || current.id, changes);
-        return store.create('fees', {
-          ...changes, ...placement, studentId: targetStudentId, sessionId: scope.sessionId,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        });
-      });
-      if (checkFallback()) feeRecord = enrichFee(feeRecord);
-      else feeRecord = await Fee.findById(feeRecord._id).populate('studentId');
-    } else if (checkFallback()) {
-      feeRecord = targetFeeId
-        ? FallbackDb.findById('fees', targetFeeId)
-        : FallbackDb.findOne('fees', { studentId: targetStudentId });
-
-      if (!feeRecord && targetFeeId) return sendNotFound(res, 'Fee ledger not found in the selected session.');
-      if (!feeRecord) {
-        feeRecord = FallbackDb.create('fees', {
-          studentId: targetStudentId,
-          ...placement,
-          amountPaid: 0,
-          amountPending: 20000,
-          status: 'unpaid',
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          transactions: [],
-        });
-      }
-
-      const newPaid = feeRecord.amountPaid + paidAmount;
-      const newPending = Math.max(0, feeRecord.amountPending - paidAmount);
-      const newStatus = newPending === 0 ? 'paid' : 'partial';
-
-      const tx = {
-        date: new Date().toISOString(),
-        amount: paidAmount,
-        method: method || 'Online',
-        reference: reference || `REF-${Math.random().toString(36).substring(3, 9).toUpperCase()}`,
-      };
-
-      feeRecord = FallbackDb.update('fees', feeRecord.id, {
-        amountPaid: newPaid,
-        amountPending: newPending,
-        status: newStatus,
-        transactions: [...(feeRecord.transactions || []), tx],
-      });
-      feeRecord = enrichFee(feeRecord);
-    } else {
-      feeRecord = targetFeeId
-        ? await Fee.findById(targetFeeId)
-        : await Fee.findOne({ studentId: targetStudentId });
-
-      if (!feeRecord && targetFeeId) return sendNotFound(res, 'Fee ledger not found in the selected session.');
-      if (!feeRecord) {
-        const studentObj = await Student.findById(targetStudentId);
-        if (!studentObj) return sendNotFound(res, 'Student record not found');
-
-        feeRecord = new Fee({
-          studentId: targetStudentId,
-          ...placement,
-          amountPaid: 0,
-          amountPending: 20000,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        });
-      }
-
-      feeRecord.amountPaid += paidAmount;
-      feeRecord.amountPending = Math.max(0, feeRecord.amountPending - paidAmount);
-      feeRecord.status = feeRecord.amountPending === 0 ? 'paid' : 'partial';
-
-      feeRecord.transactions.push({
-        amount: paidAmount,
-        method: method || 'Online',
-        reference: reference || `REF-${Math.random().toString(36).substring(3, 9).toUpperCase()}`,
-      });
-
-      await feeRecord.save();
-      feeRecord = await Fee.findById(feeRecord._id).populate('studentId');
-    }
-
-    const recordId = feeRecord.id || feeRecord._id;
-    await logActivity({
-      userId: req.user?._id || req.user?.id,
-      action: 'CREATE',
-      module: 'finance',
-      recordId,
-      details: `Collected ₹${paidAmount} fee payment`,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-      metadata: { amount: paidAmount, method: method || 'Online', reference },
+    const result = await collectFeePayment(req, { ...req.body, studentId: resolvedStudentId });
+    return sendSuccess(res, 'Payment recorded successfully', {
+      payment: result.payment,
+      receiptNumber: result.payment?.receiptNumber,
     });
-
-    return sendSuccess(res, 'Payment recorded successfully', { fee: feeRecord });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Retrieves paginated organizational expenses.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const getExpenses = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
+    const store = readProcurement(req);
+    const session = await resolveBillingSession(store, req.query?.sessionId).catch(() => null);
+    let allExpenses = [];
 
     if (checkFallback()) {
-      const list = FallbackDb.find('expenses') || [];
-      list.sort((a, b) => new Date(b.date) - new Date(a.date));
-      const total = list.length;
-      const data = list.slice(skip, skip + limit);
-      return sendSuccess(res, undefined, {
-        expenses: data,
-        ...paginateResult(data, total, { page, limit })
-      });
+      allExpenses = FallbackDb.find('expenses') || [];
+    } else {
+      allExpenses = session
+        ? await Expense.find({ sessionId: idOf(session) }).sort({ date: -1 }).lean()
+        : await Expense.find().sort({ date: -1 }).lean();
     }
-
-    const [expenses, total] = await Promise.all([
-      Expense.find().sort({ date: -1 }).skip(skip).limit(limit),
-      Expense.countDocuments(),
-    ]);
-
+    allExpenses.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    const totalAmount = roundMoney(
+      allExpenses.filter((e) => e.approvalStatus !== 'voided').reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+    const data = allExpenses.slice(skip, skip + limit);
     return sendSuccess(res, undefined, {
-      expenses,
-      ...paginateResult(expenses, total, { page, limit })
+      expenses: data,
+      total: totalAmount,
+      ...paginateResult(data, allExpenses.length, { page, limit }),
     });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Creates and logs a new operational expense.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const createExpense = async (req, res) => {
   try {
-    const data = req.body;
-    let newRecord = null;
-
-    if (checkFallback()) {
-      newRecord = FallbackDb.create('expenses', {
-        title: data.title,
-        amount: Number(data.amount) || 0,
-        category: data.category,
-        date: data.date || new Date().toISOString(),
-        refInvoice: data.refInvoice || '',
-      });
-    } else {
-      const expense = new Expense(data);
-      newRecord = await expense.save();
-    }
-
+    const data = await createEnhancedExpense(req, req.body);
     await logActivity({
       userId: req.user?._id || req.user?.id,
       action: 'CREATE',
       module: 'finance',
-      recordId: newRecord.id || newRecord._id,
-      details: `Logged expense: ${data.title} (₹${data.amount})`,
+      recordId: idOf(data.expense),
+      details: `Logged expense: ${data.expense.title} (${data.expense.amount})`,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
-
-    return sendCreated(res, 'Expense logged successfully', { expense: newRecord });
+    return sendCreated(res, 'Expense logged successfully', data);
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
 };
 
-/**
- * Exports all fee records as CSV.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
 export const exportFees = async (req, res) => {
   try {
-    const excluded = await unavailableStudentIds(req);
-    let fees = [];
-    if (checkFallback()) {
-      fees = FallbackDb.find('fees').filter((fee) => !excluded.includes(String(fee.studentId))).map(enrichFee);
-    } else {
-      fees = await Fee.find({ studentId: { $nin: excluded } }).populate('studentId', 'name admissionNumber');
-    }
+    const dir = await listStudentFeeDirectory(req);
+    const excluded = new Set((await unavailableStudentIds(req)).map(String));
+    const rows = (dir.students || [])
+      .filter((s) => !excluded.has(String(s.studentId)))
+      .map((s) =>
+        [
+          s.name,
+          s.admissionNumber,
+          s.className,
+          s.studentType,
+          s.totalBilled,
+          s.totalDiscount,
+          s.totalFine,
+          s.paidAmount,
+          s.balanceDue,
+          s.status,
+          s.nextDueDate ? new Date(s.nextDueDate).toISOString().slice(0, 10) : '',
+        ]
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      );
 
-    const headers = ['Student', 'Admission No.', 'Paid', 'Pending', 'Status', 'Due Date'];
-    const rows = fees.map((f) => [
-      f.studentId?.name || f.student?.name,
-      f.studentId?.admissionNumber || f.student?.admissionNumber,
-      f.amountPaid, f.amountPending, f.status, f.dueDate,
-    ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
-
+    const headers = [
+      'Student',
+      'Admission No.',
+      'Class',
+      'Type',
+      'Total Billed',
+      'Discount',
+      'Late Fine',
+      'Paid',
+      'Balance Due',
+      'Status',
+      'Next Due Date',
+    ];
     const csv = [headers.join(','), ...rows].join('\n');
     res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename=fees.csv');
+    res.setHeader('Content-Disposition', 'attachment; filename=fees-ledger.csv');
     return res.send(csv);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+// ─── New Dynamic Fees & Finance Endpoints ─────────────────────────────────────
+export const getDashboardSummary = async (req, res) => {
+  try {
+    const data = await getFinanceDashboardSummary(req);
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getStudentFeeDirectory = async (req, res) => {
+  try {
+    const data = await listStudentFeeDirectory(req);
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getMyFees = async (req, res) => {
+  try {
+    const children = await listSelfChildrenFeeSummaries(req);
+    return sendSuccess(res, undefined, { children, gatewayStatus: getPublicGatewayStatus() });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getStudentLedger = async (req, res) => {
+  try {
+    const data = await getStudentFeeLedger(req, req.params.studentId, {
+      sessionId: req.query?.sessionId,
+    });
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const syncStudentLedger = async (req, res) => {
+  try {
+    await syncStudentFees(req, req.params.studentId, { sessionId: req.body?.sessionId });
+    const data = await getStudentFeeLedger(req, req.params.studentId);
+    return sendSuccess(res, 'Student fee ledger synchronized with Payment Configuration.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const syncBulkLedgers = async (req, res) => {
+  try {
+    const data = await syncAllClassOrSessionFees(req, req.body);
+    return sendSuccess(res, `Synchronized fees for ${data.count} student(s).`, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const addCustomCharge = async (req, res) => {
+  try {
+    const data = await addCustomFeeCharge(req, req.body);
+    return sendCreated(res, `Posted custom charge to ${data.count} student ledger(s).`, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const chargeFromLibraryFine = async (req, res) => {
+  try {
+    const data = await postLibraryFineToFees(req, req.params.loanId);
+    return sendCreated(res, 'Library fine posted to Student Fee Ledger.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const chargeFromInventoryIssuance = async (req, res) => {
+  try {
+    const data = await postInventoryIssuanceToFees(req, req.params.issuanceId);
+    return sendCreated(res, 'Store issuance posted to Student Fee Ledger.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const toggleStudentOptIn = async (req, res) => {
+  try {
+    const authorizedStudentId = await resolveAuthorizedStudentId(req, req.params.studentId);
+    await toggleOptionalOptIn(req, authorizedStudentId, req.body);
+    const data = await getStudentFeeLedger(req, authorizedStudentId);
+    return sendSuccess(res, 'Optional fee subscription updated.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const postStudentConcession = async (req, res) => {
+  try {
+    const data = await applyStudentConcession(req, req.params.studentId, req.body);
+    return sendCreated(res, 'Concession applied to student fee plan.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const deleteStudentConcession = async (req, res) => {
+  try {
+    const data = await removeStudentConcession(req, req.params.studentId, req.params.entryId);
+    return sendSuccess(res, 'Concession removed from student fee plan.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const applyHostelRebate = async (req, res) => {
+  try {
+    const data = await applyHostelMessRebate(req, req.params.studentId, req.body);
+    return sendSuccess(res, 'Hostel mess leave rebate applied.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const waiveInvoice = async (req, res) => {
+  try {
+    const data = await waiveInvoiceBalance(req, req.params.id, req.body);
+    return sendSuccess(res, 'Invoice waiver applied.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const postPaymentCollection = async (req, res) => {
+  try {
+    const result = await collectFeePayment(req, req.body);
+    return sendCreated(res, `Fee receipt ${result.payment.receiptNumber} issued.`, {
+      payment: result.payment,
+      duplicate: result.duplicate,
+    });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const updateCheque = async (req, res) => {
+  try {
+    const result = await clearOrBounceCheque(req, req.params.id, req.body);
+    return sendSuccess(res, `Cheque marked as ${result.payment.clearanceStatus}.`, {
+      payment: result.payment,
+    });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const voidReceipt = async (req, res) => {
+  try {
+    const result = await voidFeePayment(req, req.params.id, req.body);
+    return sendSuccess(res, `Receipt ${result.payment.receiptNumber} voided cleanly.`, result);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const downloadReceiptPdf = async (req, res) => {
+  try {
+    const { buffer, payment } = await generateFeeReceiptPdf(req, req.params.id, {
+      origin: requestOrigin(req),
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${payment.receiptNumber || 'receipt'}.pdf"`
+    );
+    return res.send(buffer);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const downloadInvoicePdf = async (req, res) => {
+  try {
+    const { buffer, invoice } = await generateFeeInvoicePdf(req, req.params.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${invoice.invoiceNumber || 'challan'}.pdf"`
+    );
+    return res.send(buffer);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getGatewayStatus = async (_req, res) => {
+  return sendSuccess(res, undefined, { gateway: getPublicGatewayStatus() });
+};
+
+export const createGatewayOrder = async (req, res) => {
+  try {
+    const data = await createStudentGatewayOrder(req, req.body);
+    return sendCreated(res, 'Cashfree payment session created.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const verifyGatewayOrder = async (req, res) => {
+  try {
+    const data = await verifyAndSettleStudentGatewayOrder(req, req.body?.orderId || req.params.orderId);
+    return sendSuccess(
+      res,
+      data.verified ? 'Online payment verified and receipt issued.' : 'Payment status checked.',
+      data
+    );
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const cashfreeWebhookHandler = async (req, res) => {
+  try {
+    const data = await handleCashfreeWebhook(req);
+    return res.status(200).json({ success: true, ...data });
+  } catch (error) {
+    const code = error.statusCode || 400;
+    return res.status(code).json({ success: false, message: error.message });
+  }
+};
+
+export const verifyReceiptPublic = async (req, res) => {
+  try {
+    const data = await verifyReceiptByToken(req.params.token);
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getConcessions = async (req, res) => {
+  try {
+    const data = await listConcessionMasters(req);
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const createConcession = async (req, res) => {
+  try {
+    const data = await saveConcessionMaster(req, null, req.body);
+    return sendCreated(res, 'Concession template created.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const updateConcession = async (req, res) => {
+  try {
+    const data = await saveConcessionMaster(req, req.params.id, req.body);
+    return sendSuccess(res, 'Concession template updated.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const postFeeRefund = async (req, res) => {
+  try {
+    const data = await issueFeeRefund(req, req.body);
+    return sendCreated(res, `Refund ${data.refund.refundNumber} issued.`, { refund: data.refund });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getMiscIncome = async (req, res) => {
+  try {
+    const store = readProcurement(req);
+    const session = await resolveBillingSession(store, req.query?.sessionId);
+    const items = await store.find('miscIncomes', { sessionId: idOf(session) });
+    return sendSuccess(res, undefined, { session, miscIncomes: items });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const postMiscIncome = async (req, res) => {
+  try {
+    const data = await createMiscIncome(req, req.body);
+    return sendCreated(res, 'Miscellaneous income recorded.', data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const sendFeeReminders = async (req, res) => {
+  try {
+    const data = await sendManualFeeReminders(req, req.body);
+    return sendSuccess(res, `Fee reminders sent to ${data.sentCount} student/parent recipient(s).`, data);
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
+  }
+};
+
+export const getStudentClearance = async (req, res) => {
+  try {
+    const authorizedStudentId = await resolveAuthorizedStudentId(req, req.params.studentId);
+    const data = await checkStudentNoDuesClearance(req, authorizedStudentId);
+    return sendSuccess(res, undefined, data);
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }

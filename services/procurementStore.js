@@ -7,19 +7,33 @@ import Class from '../models/Class.js';
 import ClassRoom from '../models/ClassRoom.js';
 import ClassSyllabus from '../models/ClassSyllabus.js';
 import ClassTimetable from '../models/ClassTimetable.js';
+import ClassFeeStructure from '../models/ClassFeeStructure.js';
 import Curriculum from '../models/Curriculum.js';
+import Expense from '../models/Expense.js';
 import Fee from '../models/Fee.js';
+import FeeConcessionMaster from '../models/FeeConcessionMaster.js';
+import FeeGatewayOrder from '../models/FeeGatewayOrder.js';
+import FeeHead from '../models/FeeHead.js';
+import FeeInvoice from '../models/FeeInvoice.js';
+import FeePayment from '../models/FeePayment.js';
+import FeeRefund from '../models/FeeRefund.js';
+import FinanceLedgerEntry from '../models/FinanceLedgerEntry.js';
+import Hostel from '../models/Hostel.js';
 import HostelAllocation from '../models/HostelAllocation.js';
+import HostelFeeConfig from '../models/HostelFeeConfig.js';
 import HostelOccupancy from '../models/HostelOccupancy.js';
+import HostelRoom from '../models/HostelRoom.js';
 import Library from '../models/Library.js';
 import LibraryEvent from '../models/LibraryEvent.js';
 import MasterPeriod from '../models/MasterPeriod.js';
+import MiscIncome from '../models/MiscIncome.js';
 import Parent from '../models/Parent.js';
 import Result from '../models/Result.js';
 import SchoolCurriculum from '../models/SchoolCurriculum.js';
 import SessionRollover from '../models/SessionRollover.js';
 import Setting from '../models/Setting.js';
 import Student from '../models/Student.js';
+import StudentFeePlan from '../models/StudentFeePlan.js';
 import StudentSessionHistory from '../models/StudentSessionHistory.js';
 import Subject from '../models/Subject.js';
 import Teacher from '../models/Teacher.js';
@@ -31,6 +45,7 @@ import InventoryTransaction from '../models/InventoryTransaction.js';
 import Vendor from '../models/Vendor.js';
 import Transport from '../models/Transport.js';
 import TransportAssignment from '../models/TransportAssignment.js';
+import TransportFeeConfig from '../models/TransportFeeConfig.js';
 import { TransportAllocation, TransportEvent, TransportRoute, TransportRun, TransportVehicle } from '../models/TransportFleet.js';
 import { buildSearchFilter, paginateResult, parsePagination } from '../utils/paginateQuery.js';
 import { procurementError, recordId, recordIds } from '../utils/procurementValues.js';
@@ -48,18 +63,32 @@ const models = {
   classes: Class,
   classRooms: ClassRoom,
   classTimetables: ClassTimetable,
+  classFeeStructures: ClassFeeStructure,
   curriculums: Curriculum,
+  expenses: Expense,
   fees: Fee,
+  feeConcessionMasters: FeeConcessionMaster,
+  feeGatewayOrders: FeeGatewayOrder,
+  feeHeads: FeeHead,
+  feeInvoices: FeeInvoice,
+  feePayments: FeePayment,
+  feeRefunds: FeeRefund,
+  financeLedgerEntries: FinanceLedgerEntry,
+  hostels: Hostel,
+  hostelRooms: HostelRoom,
   hostelAllocations: HostelAllocation,
+  hostelFeeConfigs: HostelFeeConfig,
   hostelOccupancies: HostelOccupancy,
   library: Library,
   libraryEvents: LibraryEvent,
   masterPeriods: MasterPeriod,
+  miscIncomes: MiscIncome,
   parents: Parent,
   results: Result,
   schoolCurricula: SchoolCurriculum,
   sessionRollovers: SessionRollover,
   students: Student,
+  studentFeePlans: StudentFeePlan,
   studentSessionHistories: StudentSessionHistory,
   subjects: Subject,
   syllabus: ClassSyllabus,
@@ -69,6 +98,7 @@ const models = {
   transportAssignments: TransportAssignment,
   transportAllocations: TransportAllocation,
   transportEvents: TransportEvent,
+  transportFeeConfigs: TransportFeeConfig,
   transportRoutes: TransportRoute,
   transportRuns: TransportRun,
   transportVehicles: TransportVehicle,

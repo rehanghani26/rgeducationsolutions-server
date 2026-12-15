@@ -9,6 +9,7 @@ import { getSchool, readProcurement, writeProcurement } from './procurementStore
 import { FallbackDb } from './dbFallback.js';
 import { curriculumCollections, schoolClassOptions } from './academicSessionService.js';
 import tenantContext from '../utils/tenantContext.js';
+import { syncStudentFeesSafely } from './financeBillingService.js';
 
 const idOf = (record) => String(rawRecordId(record) || '');
 const enrollmentCollections = [...curriculumCollections, 'students', 'studentSessionHistories', 'classRooms'];
@@ -85,7 +86,7 @@ export async function createEnrolledStudent(req, data) {
   }
   if (scope.readOnly) throw academicError('This academic session is read-only.', 409);
   const placement = studentPlacement(scope, data);
-  return writeProcurement(req, enrollmentCollections, async (store) => {
+  const created = await writeProcurement(req, enrollmentCollections, async (store) => {
     await confirmActiveSession(store, scope);
     if (await store.one('students', { admissionNumber: data.admissionNumber })) {
       throw academicError('The admission number was just assigned to another student. Retry this row.', 409);
@@ -97,13 +98,15 @@ export async function createEnrolledStudent(req, data) {
     const enrollment = await savePlacement(store, scope, student, placement, req.user?.name || 'Administrator');
     return store.update('students', idOf(student), enrollment);
   });
+  await syncStudentFeesSafely(req, idOf(created));
+  return created;
 }
 
 export async function updateEnrolledStudent(req, id, changes) {
   const scope = getAcademicScope();
   if (!scope || !scope.grades.length) return null;
   if (scope.readOnly) throw academicError('This academic session is read-only.', 409);
-  return writeProcurement(req, enrollmentCollections, async (store) => {
+  const updated = await writeProcurement(req, enrollmentCollections, async (store) => {
     await confirmActiveSession(store, scope);
     const student = await store.get('students', id);
     if (!student) throw academicError('Student not found.', 404);
@@ -123,6 +126,8 @@ export async function updateEnrolledStudent(req, id, changes) {
     const enrollment = await savePlacement(store, scope, { ...student, ...cleanChanges }, placement, req.user?.name || 'Administrator', current);
     return store.update('students', idOf(student), { ...cleanChanges, ...placement, ...enrollment });
   });
+  await syncStudentFeesSafely(req, idOf(updated));
+  return updated;
 }
 
 export async function scopedStudentRoster(req, { personal = true, unavailableStatus, includeOnHold = false } = {}) {
@@ -257,7 +262,7 @@ export async function changeStudentStatus(req, studentId, { status, expectedVers
   if (scope?.readOnly) throw academicError('Select the active academic session.', 409);
   const actorId = req.user?.userId || req.user?._id || req.user?.id;
   const actor = req.user?.name || req.user?.username || 'Administrator';
-  return writeProcurement(req, statusCollections, async (store) => {
+  const result = await writeProcurement(req, statusCollections, async (store) => {
     if (scope?.grades.length) {
       await confirmActiveSession(store, scope);
     } else {
@@ -288,13 +293,13 @@ export async function changeStudentStatus(req, studentId, { status, expectedVers
         throw academicError('Choose a class and section for the student in the active session.');
       }
       const placement = studentPlacement(scope, { class: targetClass, section: section.name });
-      const result = await savePlacement(store, scope, student, placement, actor, enrollment);
+      const res = await savePlacement(store, scope, student, placement, actor, enrollment);
       if (enrollment) {
         await store.update('studentSessionHistories', idOf(enrollment), {
           status: 'active', completedAt: null, completedBy: null,
         });
       }
-      placementChanges = { ...placement, ...result };
+      placementChanges = { ...placement, ...res };
     } else {
       const room = await store.get('classRooms', enrollment?.classRoomId || student.currentClassRoomId);
       if (room && (!scope || String(room.sessionId) === scope.sessionId)) {
@@ -320,4 +325,6 @@ export async function changeStudentStatus(req, studentId, { status, expectedVers
     });
     return { status, statusVersion };
   });
+  await syncStudentFeesSafely(req, studentId);
+  return result;
 }

@@ -99,14 +99,11 @@ function evaluateAcademicRules(settings) {
 
 /**
  * Step 5 — Finance Policies
- * Requires: currencySymbol is not the default '$' OR the wizard flag is set.
+ * Requires explicit completion of Step 5 or Payment Configuration policies.
  */
 function evaluateFinancePolicies(settings) {
   const sw = settings?.setupWizard || {};
-  if (sw.financePolicies) return { complete: true };
-  const hasCustomCurrency =
-    settings?.currencySymbol && settings.currencySymbol !== "$";
-  return { complete: Boolean(hasCustomCurrency) };
+  return { complete: Boolean(sw.financePolicies) };
 }
 
 // ─── Main Status Builder ──────────────────────────────────────────────────────
@@ -171,7 +168,7 @@ export async function buildSetupStatus(req, settings, { recordCompletion = true 
       key: "financePolicies",
       stepNumber: 5,
       title: "Finance & Fee Policies",
-      description: "Configure currency, fee types, and payment rules.",
+      description: "Configure INR billing cycle, fee types, and payment rules.",
       route: "/settings/finance",
       complete: financeEval.complete,
       detail: financeEval,

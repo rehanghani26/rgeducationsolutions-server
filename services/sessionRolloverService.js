@@ -12,8 +12,18 @@ import {
 } from './academicSessionService.js';
 import { readProcurement, writeProcurement } from './procurementStore.js';
 import { FallbackDb } from './dbFallback.js';
+import { carryForwardSessionBalancesInStore } from './financeBillingService.js';
 
-const rolloverCollections = [...curriculumCollections, 'sessionRollovers', 'studentSessionHistories', 'students', 'classRooms'];
+const rolloverCollections = [
+  ...curriculumCollections,
+  'sessionRollovers',
+  'studentSessionHistories',
+  'students',
+  'classRooms',
+  'feeInvoices',
+  'studentFeePlans',
+  'fees',
+];
 const recordId = (record) => String(rawRecordId(record) || '');
 const placementsKey = (className, sectionName) => String(className) + '/' + String(sectionName);
 const same = (a, b) => String(a ?? '') === String(b ?? '');
@@ -196,6 +206,9 @@ async function commitPlan(store, source, target, plan, now, actor) {
   await store.update('academicSessions', sourceSessionId, { status: 'completed', isCurrent: false });
   const current = await store.update('academicSessions', targetSessionId, { status: 'active', isCurrent: true });
   await ensureUpcomingSession(store, current);
+  await carryForwardSessionBalancesInStore(store, source, target, {
+    studentIds: plan.entries.map(({ student }) => recordId(student)),
+  }).catch((err) => console.warn('carryForwardSessionBalancesInStore warning:', err.message));
   return updateExecution(store, sourceSessionId, {
     targetSessionId, status: 'completed', completedAt: now, promotedCount, passoutCount, error: '',
   });

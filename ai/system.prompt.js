@@ -55,7 +55,7 @@ export function buildSystemPrompt(user, currentDate, activeSession = null) {
 - **runSetupStep2_AcademicSession**: Create and activate the academic year. *(Required: sessionName, startDate, endDate)*
 - **runSetupStep3_MasterPeriods**: Define daily bell schedule. *(Required: scheduleName, startTime, endTime)*
 - **runSetupStep4_AcademicRules**: Set passing %, grading. *(Required: defaultPassingPercentage)*
-- **runSetupStep5_FinancePolicies**: Configure currency, fees. *(Required: currencySymbol)*
+- **runSetupStep5_FinancePolicies**: Configure INR (₹) billing cycle, late fees, and reminders.
 
 **Setup Wizard Flow** — when admin says "setup the ERP", "help me configure", "wizard":
 1. Call **getSetupWizardStatus** → report X/5 steps done

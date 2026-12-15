@@ -52,6 +52,10 @@ export function routePoints(raw) {
     expectedDropoffTime: readTime(point.expectedDropoffTime),
     travelMinutes: index === 0 ? 0 : integer(point.travelMinutes === '' ? 0 : point.travelMinutes ?? 0, 'travel minutes', 0, 720),
     waitMinutes: index === raw.length - 1 ? 0 : integer(point.waitMinutes === '' ? 0 : point.waitMinutes ?? 0, 'wait minutes', 0, 180),
+    ...(point.zoneName != null && String(point.zoneName).trim() !== '' && { zoneName: field(point.zoneName, 'zone name', 80, false) }),
+    ...(point.distanceKm != null && point.distanceKm !== '' && Number.isFinite(Number(point.distanceKm)) && Number(point.distanceKm) >= 0 && {
+      distanceKm: Math.round(Number(point.distanceKm) * 100) / 100,
+    }),
   }));
   if (new Set(points.map((point) => point.id)).size !== points.length) {
     throw academicError('Each stop must have its own stop ID.');

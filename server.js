@@ -23,6 +23,8 @@ import { startUsageCollection } from './services/platformUsageService.js';
 import tenantContext from "./utils/tenantContext.js";
 import { startAcademicRolloverJob } from "./services/sessionRolloverService.js";
 import { startNoticeSchedulerJob } from "./services/noticeSchedulerService.js";
+import { startFeeSchedulerJob } from "./services/feeSchedulerService.js";
+import { cashfreeWebhookHandler, verifyReceiptPublic } from "./controllers/financeController.js";
 
 // 8. Other internal modules (Routes)
 import adminRoutes from "./routes/adminRoutes.js";
@@ -84,7 +86,16 @@ app.use(
   })
 );
 app.use('/api', collectApiUsage);
-app.use(express.json({ limit: "50mb" }));
+app.use(
+  express.json({
+    limit: "50mb",
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.includes("/finance/gateway/webhook")) {
+        req.rawBody = buf.toString("utf8");
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(cookieParser());
 app.use(morgan("dev"));
@@ -112,6 +123,7 @@ connectDB();
 startUsageCollection();
 startAcademicRolloverJob();
 startNoticeSchedulerJob();
+startFeeSchedulerJob();
 
 // Automatic cleanup of corrupted student records from failed raw binary xlsx imports
 setTimeout(async () => {
@@ -172,6 +184,10 @@ app.use("/api/v1", auditMiddleware);
 
 // Super Admin API routes (bypass tenant requirements)
 app.use("/api/v1/admin", adminRoutes);
+
+// Public / S2S Cashfree Payment Webhook & Receipt QR Verification (signature / token gated)
+app.post("/api/v1/finance/gateway/webhook/cashfree", cashfreeWebhookHandler);
+app.get("/api/v1/finance/verify-receipt/:token", verifyReceiptPublic);
 
 // Multi-tenant resolution middleware for School ERP routes
 app.use(["/api/v1", "/api"], tenantMiddleware);
