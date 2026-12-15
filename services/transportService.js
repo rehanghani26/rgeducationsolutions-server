@@ -8,6 +8,7 @@ import { clean, field, idOf, integer, keyOf, overlap, routePoints, runWindows, s
 import { listMasterPeriods } from './masterPeriodService.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
 import { findScopedEnrollment, scopedStudentRoster } from './studentEnrollmentService.js';
+import { syncStudentFeesSafely } from './financeBillingService.js';
 
 const vehicles = 'transportVehicles';
 const routes = 'transportRoutes';
@@ -51,9 +52,12 @@ function activeRun(run, fleet, paths) {
   return Boolean(vehicle && route && [run, vehicle, route].every((row) => statusOf(row) === 'active'));
 }
 
+const VEHICLE_TYPE_OPTIONS = new Set(['AC Bus', 'Non-AC Bus', 'Mini-Bus', 'AC Van', 'Non-AC Van', 'Cab / Auto', 'Other']);
+
 function vehicleDetails(vehicle) {
   const plate = clean(vehicle.plate) || clean(vehicle.registration);
-  return { ...vehicle, plate, plateKey: numberPlateKey(plate), name: clean(vehicle.name) || plate || 'Unnamed vehicle', status: statusOf(vehicle), routeIds: vehicle.routeIds || [] };
+  const vehicleType = VEHICLE_TYPE_OPTIONS.has(clean(vehicle.vehicleType)) ? clean(vehicle.vehicleType) : 'Non-AC Bus';
+  return { ...vehicle, plate, plateKey: numberPlateKey(plate), name: clean(vehicle.name) || plate || 'Unnamed vehicle', vehicleType, status: statusOf(vehicle), routeIds: vehicle.routeIds || [] };
 }
 
 function routeDetails(route) {
@@ -150,8 +154,10 @@ function vehicleFields(body) {
       throw academicError('Enter a valid driver and helper phone number.');
     }
   }
+  const rawType = clean(body.vehicleType);
+  const vehicleType = !rawType ? 'Non-AC Bus' : VEHICLE_TYPE_OPTIONS.has(rawType) ? rawType : (() => { throw academicError('Choose a valid vehicle type.'); })();
   return {
-    name: field(body.name, 'vehicle name'), plate, registration: plate, plateKey, photo,
+    name: field(body.name, 'vehicle name'), plate, registration: plate, plateKey, photo, vehicleType,
     capacity: integer(body.capacity, 'student capacity', 1, 250),
     driverName: field(body.driverName, 'driver name'), driverPhone,
     helperName: field(body.helperName, 'helper name', 120, false), helperPhone,
@@ -491,7 +497,7 @@ export function assign(req, body) {
       if (student?.status !== 'active') throw academicError('Select students actively enrolled in this session.', 409);
       enrollments.set(studentId, student);
     }
-    const saved = [];
+    const savedRows = [];
     for (const target of targets) {
       const targetId = idOf(target);
       const assigned = await store.find(allocations, { runId: targetId });
@@ -518,10 +524,15 @@ export function assign(req, body) {
           studentName: student.studentName, className: student.className, admissionNumber: student.admissionNumber,
           stopId: stopId || null, ...(legacy && { legacyAssignmentId: idOf(legacy) }),
         };
-        saved.push(existing ? await store.update(allocations, idOf(existing), data) : await store.create(allocations, data));
+        savedRows.push(existing ? await store.update(allocations, idOf(existing), data) : await store.create(allocations, data));
         await log(store, req, conflicting.length ? 'Student moved' : existing ? 'Stop updated' : 'Student assigned',
           student.studentName + ' · ' + journeyLabel(target) + ' · ' + vehicle.plate, scope.sessionId, legacy ? idOf(legacy) : undefined);
       }
+    }
+    return savedRows;
+  }).then(async (saved) => {
+    for (const { studentId } of rows) {
+      await syncStudentFeesSafely(req, studentId);
     }
     return saved;
   });
@@ -540,6 +551,11 @@ export function removeAssignment(req, id) {
     const run = await requireRecord(store, runs, row.runId, 'Run');
     await store.remove(allocations, id);
     await log(store, req, 'Student removed', row.studentName + ' · ' + journeyLabel(run), scope.sessionId);
+    return { removed: true, studentId: row.studentId };
+  }).then(async (removed) => {
+    if (removed?.studentId) {
+      await syncStudentFeesSafely(req, removed.studentId);
+    }
     return { removed: true };
   });
 }

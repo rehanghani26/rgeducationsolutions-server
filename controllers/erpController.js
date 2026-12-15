@@ -282,6 +282,8 @@ export const getSettings = async (req, res) => {
     }
 
     const settings = config?.toObject ? config.toObject() : { ...(config || {}) };
+    settings.currencySymbol = '₹';
+    settings.currency = 'INR';
 
     if (includePortal !== 'true') {
       delete settings.portalSettings;
@@ -331,7 +333,14 @@ export const getSettings = async (req, res) => {
         academic: ['defaultPassingPercentage', 'gradePointScale', 'enableGradeDistribution', 'academicYear'],
         students: ['autoGenerateAdmissionNumber', 'admissionNumberPrefix', 'defaultStudentPassword', 'maxStudentsPerSection'],
         teachers: ['autoGenerateTeacherID', 'teacherIDPrefix', 'maxTeachersPerClass'],
-        finance: ['currencySymbol', 'enableInstallmentPayment', 'lateFeesPercentage', 'enableAutoReminder', 'reminderDaysBefore'],
+        finance: [
+          'currencySymbol', 'enableInstallmentPayment', 'lateFeesPercentage', 'enableAutoReminder', 'reminderDaysBefore',
+          'feePaymentCycle', 'invoiceGraceDays', 'lateFeePolicy', 'lateFeeAmount', 'lateFeeMaxCap', 'lateFeeMaxPercentage',
+          'lateFeeSlabs', 'invoiceConsolidationMode', 'allowPartialPayment', 'paymentAllocationOrder',
+          'hostelProrationPolicy', 'transportProrationPolicy', 'blockTcOnUnpaidFees', 'blockExamAdmitOnUnpaidFees',
+          'requireApprovalForWaiverAbove', 'requireApprovalForRefund', 'receiptPrefix', 'invoicePrefix',
+          'chequeBouncePenalty', 'reminderScheduleDaysBefore', 'overdueEscalationDays', 'reminderChannels'
+        ],
         inventory: ['enableInventoryTracking', 'lowStockAlert', 'lowStockThreshold', 'enableBarcode'],
         security: ['enableDataEncryption', 'enableAuditLog', 'enableTwoFactor', 'sessionTimeout', 'passwordExpiry'],
         notifications: [
@@ -423,6 +432,7 @@ export const updateSettings = async (req, res) => {
     delete data.schoolId;
     delete data.createdAt;
     delete data.updatedAt;
+    data.currencySymbol = '₹';
 
     if (data.portalSettings) data.portalSettings = normalizePortalAddress(data.portalSettings);
     else delete data.portalSettings;
@@ -457,6 +467,8 @@ export const updateSettings = async (req, res) => {
     const config = await saveSchoolSettings(req, data);
 
     const settings = config?.toObject ? config.toObject() : { ...(config || {}) };
+    settings.currencySymbol = '₹';
+    settings.currency = 'INR';
     delete settings.portalSettings;
     delete settings.defaultDocumentTemplates;
 

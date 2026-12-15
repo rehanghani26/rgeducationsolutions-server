@@ -46,6 +46,31 @@ const initialDb = {
   academicSessions: [],
   masterPeriods: [],
   classTimetables: [],
+  // Payment configuration & dynamic finance ledger collections
+  feeHeads: [],
+  classFeeStructures: [],
+  transportFeeConfigs: [],
+  hostelFeeConfigs: [],
+  feeConcessionMasters: [],
+  studentFeePlans: [],
+  feeInvoices: [],
+  feePayments: [],
+  feeGatewayOrders: [],
+  feeRefunds: [],
+  financeLedgerEntries: [],
+  miscIncomes: [],
+  hostels: [],
+  hostelRooms: [],
+  hostelAllocations: [],
+  hostelOccupancies: [],
+  transportAllocations: [],
+  transportRoutes: [],
+  transportRuns: [],
+  transportVehicles: [],
+  transportEvents: [],
+  studentSessionHistories: [],
+  sessionRollovers: [],
+  schoolCurricula: [],
   // Budget & Payroll collections
   budgetAllocations: [],
   payrollRecords: [],
@@ -99,6 +124,30 @@ const loadData = () => {
       if (!db.academicSessions) db.academicSessions = [];
       if (!db.masterPeriods) db.masterPeriods = [];
       if (!db.classTimetables) db.classTimetables = [];
+      if (!db.feeHeads) db.feeHeads = [];
+      if (!db.classFeeStructures) db.classFeeStructures = [];
+      if (!db.transportFeeConfigs) db.transportFeeConfigs = [];
+      if (!db.hostelFeeConfigs) db.hostelFeeConfigs = [];
+      if (!db.feeConcessionMasters) db.feeConcessionMasters = [];
+      if (!db.studentFeePlans) db.studentFeePlans = [];
+      if (!db.feeInvoices) db.feeInvoices = [];
+      if (!db.feePayments) db.feePayments = [];
+      if (!db.feeGatewayOrders) db.feeGatewayOrders = [];
+      if (!db.feeRefunds) db.feeRefunds = [];
+      if (!db.financeLedgerEntries) db.financeLedgerEntries = [];
+      if (!db.miscIncomes) db.miscIncomes = [];
+      if (!db.hostels) db.hostels = [];
+      if (!db.hostelRooms) db.hostelRooms = [];
+      if (!db.hostelAllocations) db.hostelAllocations = [];
+      if (!db.hostelOccupancies) db.hostelOccupancies = [];
+      if (!db.transportAllocations) db.transportAllocations = [];
+      if (!db.transportRoutes) db.transportRoutes = [];
+      if (!db.transportRuns) db.transportRuns = [];
+      if (!db.transportVehicles) db.transportVehicles = [];
+      if (!db.transportEvents) db.transportEvents = [];
+      if (!db.studentSessionHistories) db.studentSessionHistories = [];
+      if (!db.sessionRollovers) db.sessionRollovers = [];
+      if (!db.schoolCurricula) db.schoolCurricula = [];
       if (!db.budgetAllocations) db.budgetAllocations = [];
       if (!db.payrollRecords) db.payrollRecords = [];
       if (!db.payrollDisbursements) db.payrollDisbursements = [];

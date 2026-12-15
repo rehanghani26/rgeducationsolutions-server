@@ -171,6 +171,10 @@ export const protect = async (req, res, next) => {
     req.user.schoolId = schoolId;
     req.user.userId = userId;
     req.user.id ||= userId;
+    if (decoded.role === 'student') {
+      req.user.role = 'student';
+      req.user.profileId ||= user.profileId || req.user._id || userId;
+    }
     // Attach schoolId header for downstream compatibility
     if (schoolId) {
       req.headers["x-school-id"] = schoolId;

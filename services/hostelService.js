@@ -16,6 +16,7 @@ import { allowsRoleAccess, normalizeRole } from './roleAccessService.js';
 import { buildSearchFilter, paginateResult, parsePagination } from '../utils/paginateQuery.js';
 import { writeProcurement } from './procurementStore.js';
 import { findScopedEnrollment, unavailableStudentIds } from './studentEnrollmentService.js';
+import { syncStudentFeesSafely } from './financeBillingService.js';
 
 const idOf = (value) => String(value?._id || value?.id || value || '');
 const keyOf = (value) => String(value || '').trim().toLowerCase();
@@ -299,14 +300,18 @@ export function saveHostelRoom(req) {
   });
 }
 
-export function assignHostelRoom(req) {
-  return write(req, {}, async (access) => {
+export async function assignHostelRoom(req) {
+  const results = await write(req, {}, async (access) => {
     const { schoolId, session } = access;
     if (!isId(req.params.id)) throw academicError('Room not found.', 404);
     const room = await HostelRoom.findOne({ schoolId, _id: req.params.id, ...hostelFilter(access) }).session(session);
     if (!room) throw academicError('Room not found.', 404);
     return assignStudents(req, access, room, req.body.assignments);
   });
+  for (const row of Array.isArray(results) ? results : []) {
+    await syncStudentFeesSafely(req, idOf(row?.studentId));
+  }
+  return results;
 }
 
 async function assignStudents(req, access, room, assignments) {
@@ -506,13 +511,15 @@ async function assignBed(req, access, studentId, bedId, assignedAt) {
   return createAllocation(access, { ...student, ...placement }, { assignedAt });
 }
 
-export function assignHostelBed(req) {
-  return write(req, {}, (access) => assignBed(req, access, req.body.studentId, req.body.bedId,
+export async function assignHostelBed(req) {
+  const allocation = await write(req, {}, (access) => assignBed(req, access, req.body.studentId, req.body.bedId,
     hostelEventDate(req.body.assignedOn, 'assignment date')));
+  await syncStudentFeesSafely(req, idOf(allocation?.studentId || req.body.studentId));
+  return allocation;
 }
 
-export function changeHostelAllocation(req, action) {
-  return write(req, {}, async (access) => {
+export async function changeHostelAllocation(req, action) {
+  const updated = await write(req, {}, async (access) => {
     const { schoolId, scope, session, actor } = access;
     if (!isId(req.params.id)) throw academicError('Allocation not found.', 404);
     const row = await HostelAllocation.findOne({ schoolId, _id: req.params.id, ...hostelFilter(access) })
@@ -558,6 +565,8 @@ export function changeHostelAllocation(req, action) {
     await row.save({ session });
     return createAllocation(access, { ...student, ...placement, previousAllocationId: row._id }, { assignedAt: now });
   });
+  await syncStudentFeesSafely(req, idOf(updated?.studentId));
+  return updated;
 }
 
 export function reviewLegacyAllocation(req) {

@@ -155,7 +155,7 @@ const SettingSchema = new mongoose.Schema(
     },
     currencySymbol: {
       type: String,
-      default: "$",
+      default: "₹",
     },
 
     // Official Institutional Document Templates (Finalized Formats)
@@ -334,6 +334,121 @@ const SettingSchema = new mongoose.Schema(
     reminderDaysBefore: {
       type: Number,
       default: 5,
+    },
+    feePaymentCycle: {
+      type: String,
+      enum: ["Monthly", "Bi-Monthly", "Quarterly", "Bi-Annual", "Annual"],
+      default: "Quarterly",
+    },
+    invoiceGraceDays: {
+      type: Number,
+      default: 7,
+      min: 0,
+      max: 90,
+    },
+    lateFeePolicy: {
+      type: String,
+      enum: ["None", "Flat Fee", "Percentage", "Per Day", "Slab Based"],
+      default: "Flat Fee",
+    },
+    lateFeeAmount: {
+      type: Number,
+      default: 50,
+      min: 0,
+    },
+    lateFeeMaxCap: {
+      type: Number,
+      default: 1000,
+      min: 0,
+    },
+    lateFeeMaxPercentage: {
+      type: Number,
+      default: 25,
+      min: 0,
+      max: 100,
+    },
+    lateFeeSlabs: {
+      type: [
+        {
+          _id: false,
+          fromDay: { type: Number, min: 1 },
+          toDay: { type: Number, default: null },
+          amount: { type: Number, min: 0 },
+          type: { type: String, enum: ["flat", "percentage"], default: "flat" },
+        },
+      ],
+      default: [],
+    },
+    invoiceConsolidationMode: {
+      type: String,
+      enum: ["consolidated_period", "separate_by_service"],
+      default: "consolidated_period",
+    },
+    allowPartialPayment: {
+      type: Boolean,
+      default: true,
+    },
+    paymentAllocationOrder: {
+      type: [String],
+      default: ["arrears", "fine", "school", "hostel", "transport", "other"],
+    },
+    hostelProrationPolicy: {
+      type: String,
+      enum: ["half_month_cutoff", "exact_days", "full_month"],
+      default: "half_month_cutoff",
+    },
+    transportProrationPolicy: {
+      type: String,
+      enum: ["half_month_cutoff", "exact_days", "full_month"],
+      default: "half_month_cutoff",
+    },
+    blockTcOnUnpaidFees: {
+      type: Boolean,
+      default: true,
+    },
+    blockExamAdmitOnUnpaidFees: {
+      type: Boolean,
+      default: false,
+    },
+    requireApprovalForWaiverAbove: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    requireApprovalForRefund: {
+      type: Boolean,
+      default: false,
+    },
+    receiptPrefix: {
+      type: String,
+      default: "RCPT",
+      trim: true,
+      uppercase: true,
+    },
+    invoicePrefix: {
+      type: String,
+      default: "INV",
+      trim: true,
+      uppercase: true,
+    },
+    chequeBouncePenalty: {
+      type: Number,
+      default: 500,
+      min: 0,
+    },
+    reminderScheduleDaysBefore: {
+      type: [Number],
+      default: [7, 3, 1],
+    },
+    overdueEscalationDays: {
+      type: [Number],
+      default: [1, 7, 15, 30],
+    },
+    reminderChannels: {
+      inApp: { type: Boolean, default: true },
+      email: { type: Boolean, default: true },
+      sms: { type: Boolean, default: false },
+      push: { type: Boolean, default: true },
     },
 
     // Notifications

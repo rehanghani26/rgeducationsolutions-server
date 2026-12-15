@@ -77,10 +77,7 @@ function evaluateAcademicRules(settings) {
 }
 
 function evaluateFinancePolicies(settings) {
-  if (settings?.setupWizard?.financePolicies) return { complete: true };
-  const hasCustomCurrency =
-    settings?.currencySymbol && settings.currencySymbol !== "$";
-  return { complete: !!hasCustomCurrency };
+  return { complete: Boolean(settings?.setupWizard?.financePolicies) };
 }
 
 // ─── Tool Definitions ─────────────────────────────────────────────────────────
@@ -157,7 +154,7 @@ export const setupToolDefinitions = [
         },
         currencySymbol: {
           type: "string",
-          description: 'Currency symbol e.g. "₹", "$", "£".',
+          description: 'Currency symbol — defaults to "₹" (INR).',
         },
         academicYear: {
           type: "string",
@@ -284,16 +281,15 @@ export const setupToolDefinitions = [
   },
   {
     name: "runSetupStep5_FinancePolicies",
-    description:
-      "Execute Setup Step 5: Configure finance and fee policies — currency, late fees, payment modes, and auto-reminders.",
-    parameters: {
-      type: "object",
-      properties: {
-        currencySymbol: {
-          type: "string",
-          description:
-            'Currency symbol e.g. "₹" for INR, "$" for USD (required).',
-        },
+      description:
+        "Execute Setup Step 5: Configure INR finance and fee policies — billing rules, late fees, payment modes, and auto-reminders.",
+      parameters: {
+        type: "object",
+        properties: {
+          currencySymbol: {
+            type: "string",
+            description: 'Currency symbol — fixed to "₹" (INR).',
+          },
         lateFeesPercentage: {
           type: "number",
           description: "Late fee penalty percentage e.g. 5 means 5% per month.",
@@ -319,7 +315,7 @@ export const setupToolDefinitions = [
           description: "Enable Email notifications.",
         },
       },
-      required: ["currencySymbol"],
+      required: [],
     },
   },
   {
@@ -693,7 +689,7 @@ export const setupToolExecutors = {
           attendanceRequirement,
         },
         nextStep:
-          "Step 5 — Finance & Fee Policies. I need: currency symbol (e.g. ₹ for INR, $ for USD).",
+          "Step 5 — Finance & Fee Policies (INR ₹). Configure late fee percentage, installments, and reminders.",
       };
     } catch (err) {
       return { success: false, error: err.message };
@@ -702,7 +698,6 @@ export const setupToolExecutors = {
 
   async runSetupStep5_FinancePolicies(args, context) {
     const {
-      currencySymbol,
       lateFeesPercentage,
       enableInstallmentPayment,
       enableAutoReminder,
@@ -710,16 +705,10 @@ export const setupToolExecutors = {
       enableSmsAlerts,
       enableEmailAlerts,
     } = args;
-
-    if (!currencySymbol) {
-      return {
-        success: false,
-        error: 'currencySymbol is required (e.g. "₹", "$", "£").',
-      };
-    }
+    const currencySymbol = "₹";
 
     const updateData = {
-      currencySymbol: currencySymbol.trim(),
+      currencySymbol,
       "setupWizard.financePolicies": true,
     };
     if (lateFeesPercentage !== undefined)
@@ -925,13 +914,7 @@ export const setupToolExecutors = {
         title: "Finance & Fee Policies",
         purpose:
           "All fee receipts, invoices, and financial reports use the currency and policies set here. Must be configured before collecting any fee.",
-        requiredFields: [
-          {
-            field: "currencySymbol",
-            label: "Currency Symbol",
-            example: "₹ (INR) or $ (USD) or £ (GBP)",
-          },
-        ],
+        requiredFields: [],
         optionalFields: [
           "lateFeesPercentage",
           "enableInstallmentPayment",
@@ -939,7 +922,7 @@ export const setupToolExecutors = {
           "reminderDaysBefore",
         ],
         questionsToAsk: [
-          "What currency do you use? (e.g. Indian Rupee ₹, US Dollar $)",
+          "All school billing uses Indian Rupee (₹ / INR). Would you like to set a late fee percentage?",
           "Is there a late fee penalty? What percentage?",
           "Do you want to send automatic fee reminders to parents?",
         ],

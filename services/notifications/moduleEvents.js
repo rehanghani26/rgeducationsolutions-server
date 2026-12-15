@@ -36,17 +36,20 @@ export const NOTIFICATION_MODULES = [
       ATTENDANCE_SYNCED: 'leave.attendance_synced',
     },
   },
-  // Planned modules ready for plug-and-play connection
   {
     key: 'fees',
     label: 'Fees & Finance',
     type: 'finance',
-    description: 'Fee due reminders, payment receipts, and overdue alerts.',
-    active: false,
+    description: 'Fee due reminders, Cashfree & offline payment receipts, cheque alerts, and refunds.',
+    active: true,
     defaultRoute: '/fees',
     events: {
       RECEIPT_ISSUED: 'fees.receipt_issued',
       DUE_REMINDER: 'fees.due_reminder',
+      OVERDUE_ALERT: 'fees.overdue_alert',
+      CHEQUE_BOUNCED: 'fees.cheque_bounced',
+      CUSTOM_CHARGE_ADDED: 'fees.custom_charge_added',
+      REFUND_PROCESSED: 'fees.refund_processed',
     },
   },
   {

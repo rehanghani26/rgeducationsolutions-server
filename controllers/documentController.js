@@ -17,6 +17,7 @@ import User from '../models/User.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { checkStudentNoDuesClearance } from '../services/financeBillingService.js';
 import { checkLibraryClearanceForStudent } from '../services/libraryService.js';
 
 // 7. Utilities
@@ -253,6 +254,15 @@ export const issueCertificate = async (req, res) => {
           409
         );
       }
+      const financeClearance = await checkStudentNoDuesClearance(req, recipientId);
+      const feeBlockers = (financeClearance.blockers || []).filter((b) => !b.includes('library'));
+      if (feeBlockers.length > 0) {
+        return sendError(
+          res,
+          `Cannot issue Transfer Certificate until fee clearance is complete (${feeBlockers.join(' and ')}).`,
+          409
+        );
+      }
     }
 
     const recipient = await resolveRecipient(recipientType, recipientId);
@@ -355,6 +365,11 @@ export const bulkIssueCertificates = async (req, res) => {
             throw new Error(
               `Pending library clearance (${clearance.activeCount} active loan(s), ₹${clearance.unpaidFines} fine)`
             );
+          }
+          const financeClearance = await checkStudentNoDuesClearance(req, recipientId);
+          const feeBlockers = (financeClearance.blockers || []).filter((b) => !b.includes('library'));
+          if (feeBlockers.length > 0) {
+            throw new Error(`Pending fee clearance (${feeBlockers.join(' and ')})`);
           }
         }
         const recipient = await resolveRecipient(recipientType, recipientId);
