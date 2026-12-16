@@ -1,12 +1,11 @@
 import { checkFallback } from '../config/db.js';
 import FeeInvoice from '../models/FeeInvoice.js';
-import Setting from '../models/Setting.js';
 import tenantContext from '../utils/tenantContext.js';
 import { FallbackDb } from './dbFallback.js';
 import { writeProcurement } from './procurementStore.js';
 import { dispatchFeeAlertSafe } from './financeOperationsService.js';
 import { FINANCE_COLLECTIONS } from './financeBillingService.js';
-import { normalizeGlobalPolicies } from './paymentConfigService.js';
+import { normalizeGlobalPolicies, readPaymentSettings } from './paymentConfigService.js';
 import {
   computeLateFineAmount,
   idOf,
@@ -21,9 +20,7 @@ export async function reconcileSchoolOverdueAndReminders(schoolId, { now = new D
   const cleanSchool = String(schoolId || '').trim().toUpperCase();
   if (!cleanSchool) return;
 
-  const settings = checkFallback()
-    ? FallbackDb.getSettings() || {}
-    : (await Setting.findOne({ schoolId: cleanSchool }).lean()) || {};
+  const settings = await readPaymentSettings({ schoolId: cleanSchool });
   const policies = normalizeGlobalPolicies(settings);
 
   const reminderList = [];

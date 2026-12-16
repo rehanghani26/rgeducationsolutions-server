@@ -115,7 +115,7 @@ export async function generateFeeReceiptPdf(req, paymentId, { origin = '' } = {}
     doc.fillColor('#64748b').fontSize(8).font('Helvetica-Bold');
     doc.text('PAYMENT DATE', 54, y + 42);
     doc.text('COLLECTED BY', 250, y + 42);
-    doc.text('GATEWAY / REF', 400, y + 42);
+    doc.text('PAYMENT REF', 400, y + 42);
 
     doc.fillColor('#0f172a').fontSize(9).font('Helvetica');
     doc.text(new Date(payment.paymentDate || payment.createdAt).toLocaleString('en-IN'), 54, y + 54);

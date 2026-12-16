@@ -350,6 +350,7 @@ export function normalizeGlobalPolicies(raw = {}) {
     invoiceConsolidationMode: ['consolidated_period', 'separate_by_service'].includes(s.invoiceConsolidationMode)
       ? s.invoiceConsolidationMode
       : DEFAULT_GLOBAL_POLICIES.invoiceConsolidationMode,
+    feePaymentInstructions: String(s.feePaymentInstructions || '').trim().slice(0, 500),
     allowPartialPayment: s.allowPartialPayment ?? DEFAULT_GLOBAL_POLICIES.allowPartialPayment,
     paymentAllocationOrder: Array.isArray(s.paymentAllocationOrder) && s.paymentAllocationOrder.length
       ? s.paymentAllocationOrder
@@ -396,10 +397,27 @@ export function normalizeGlobalPolicies(raw = {}) {
   };
 }
 
-async function readSettingsDoc(req) {
+export async function readPaymentSettings(req) {
   const schoolId = getSchool(req);
-  if (checkFallback()) return FallbackDb.getSettings() || {};
+  if (checkFallback()) {
+    const saved = FallbackDb.findOne('schoolFeePolicies', { schoolId });
+    return { ...FallbackDb.getSettings(), feePaymentInstructions: '', ...saved?.policies };
+  }
   return (await Setting.findOne({ schoolId }).lean()) || {};
+}
+
+async function storePaymentSettings(req, policies) {
+  if (!checkFallback()) {
+    return saveSchoolSettings(req, { ...policies, 'setupWizard.financePolicies': true });
+  }
+  const schoolId = getSchool(req);
+  return FallbackDb.transaction(['settings', 'schoolFeePolicies'], ({ settings, schoolFeePolicies }) => {
+    const current = schoolFeePolicies.find(row => row.schoolId === schoolId);
+    if (current) current.policies = policies;
+    else schoolFeePolicies.push({ schoolId, policies });
+    settings['setupWizard.financePolicies'] = true;
+    return policies;
+  });
 }
 
 async function resolveTargetSession(req, store, { sessionId, writable = false } = {}) {
@@ -763,7 +781,7 @@ export async function getPaymentConfigWorkspace(req) {
     await Promise.all([
       store.find('academicSessions'),
       resolveTargetSession(req, store),
-      readSettingsDoc(req),
+      readPaymentSettings(req),
       schoolClassOptions(store),
       ensureSystemFeeHeads(req),
       readHostelsAndRooms(req, store),
@@ -858,7 +876,7 @@ export async function getPaymentConfigWorkspace(req) {
 }
 
 export async function saveGlobalPaymentPolicies(req, body = {}) {
-  const current = await readSettingsDoc(req);
+  const current = await readPaymentSettings(req);
   const normalized = normalizeGlobalPolicies({ ...current, ...body, currency: 'INR', currencySymbol: '₹' });
 
   if (Array.isArray(normalized.lateFeeSlabs)) {
@@ -899,10 +917,7 @@ export async function saveGlobalPaymentPolicies(req, body = {}) {
     normalized.lateFeesPercentage = Math.min(100, normalized.lateFeeAmount);
   }
 
-  const saved = await saveSchoolSettings(req, {
-    ...normalized,
-    'setupWizard.financePolicies': true,
-  });
+  const saved = await storePaymentSettings(req, normalized);
 
   await logActivity({
     userId: req.user?._id || req.user?.id,
@@ -1344,7 +1359,7 @@ export async function simulateTransportFare(req, input = {}) {
   const store = readProcurement(req);
   const [session, settingsRaw, rawRoutes, rawVehicles] = await Promise.all([
     resolveTargetSession(req, store, { sessionId: input.sessionId }),
-    readSettingsDoc(req),
+    readPaymentSettings(req),
     store.find('transportRoutes'),
     store.find('transportVehicles'),
   ]);
@@ -1694,7 +1709,7 @@ export async function clonePaymentConfiguration(req, body = {}) {
     if (scopes.includes('transport')) {
       const srcTransport = await store.one('transportFeeConfigs', { sessionId: sourceSessionId });
       if (srcTransport) {
-        const { _id, id, createdAt, updatedAt, ...rest } = srcTransport;
+        const { _id, id: _idAlias, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = srcTransport;
         const payload = {
           ...rest,
           sessionId: targetSessionId,
@@ -1712,7 +1727,7 @@ export async function clonePaymentConfiguration(req, body = {}) {
     if (scopes.includes('hostel')) {
       const srcHostels = await store.find('hostelFeeConfigs', { sessionId: sourceSessionId });
       for (const src of srcHostels) {
-        const { _id, id, createdAt, updatedAt, ...rest } = src;
+        const { _id, id: _idAlias, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = src;
         const payload = {
           ...rest,
           sessionId: targetSessionId,

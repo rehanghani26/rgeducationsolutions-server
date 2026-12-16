@@ -1,4 +1,5 @@
 import express from "express";
+import { getSubscriptions, updatePlan } from '../controllers/subscriptionController.js';
 import {
   adminLogin,
   onboardSchool,
@@ -34,6 +35,7 @@ const router = express.Router();
 // Admin Authentication
 router.post('/login', adminLogin);
 router.use(requirePlatformAdmin);
+router.get('/subscriptions', getSubscriptions);
 router.get('/operations/usage', getOperationsUsage);
 
 router.get('/addresses', async (req, res) => {
@@ -66,6 +68,8 @@ router.put('/schools/:id/class-range', setSchoolClasses);
 router.put('/schools/:id/session', updateSchoolSession);
 router.put('/schools/:id', updateSchool);
 router.get('/schools/:id/access', getSchoolAccess);
+router.get('/schools/:id/subscriptions', getSubscriptions);
+router.put('/schools/:id/subscriptions', requirePlatformAccessWrite, updatePlan);
 router.patch('/schools/:id/access', requirePlatformAccessWrite, updateSchoolAccess);
 router.patch('/schools/:id/status', requirePlatformAccessWrite, (req, _res, next) => {
   req.body = { ...req.body, reason: req.body?.reason ?? 'Updated through the school status API.' };

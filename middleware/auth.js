@@ -8,6 +8,7 @@ import tenantContext from "../utils/tenantContext.js";
 import { sendError, sendForbidden, sendUnauthorized } from "../utils/responseUtil.js";
 import { resolveAcademicScope } from "./academicSession.js";
 import { studentAccessError } from "../utils/studentStatus.js";
+import { getSubscriptionAccess } from '../services/accountSubscriptionService.js';
 import { findSchoolAccess, isSchoolHeld, sendSchoolHold } from '../services/schoolAccessService.js';
 
 /**
@@ -69,7 +70,10 @@ export const generateTokens = (user, school = null) => {
  * @param {import('express').Response} res - Express response object.
  * @param {import('express').NextFunction} next - Express next middleware callback.
  */
-export const protect = async (req, res, next) => {
+export const protect = (req, res, next) => authenticate(req, res, next, true);
+export const authenticateAccount = (req, res, next) => authenticate(req, res, next, false);
+
+const authenticate = async (req, res, next, requireSubscription) => {
   let token = null;
 
   if (
@@ -182,7 +186,16 @@ export const protect = async (req, res, next) => {
 
     let academicScope;
     try {
-      academicScope = await resolveAcademicScope(req);
+      if (requireSubscription) {
+        req.accountSubscription = await getSubscriptionAccess(req.schoolAccess, req.user);
+        if (!req.accountSubscription.hasAccess) {
+          return res.status(402).json({
+            success: false, code: 'SUBSCRIPTION_REQUIRED', message: 'Subscribe to access this school account.',
+            subscription: req.accountSubscription,
+          });
+        }
+        academicScope = await resolveAcademicScope(req);
+      }
       if (academicScope?.legacy && !["GET", "HEAD"].includes(req.method)) {
         return res.status(409).json({ success: false, message: "Unassigned academic records are read-only." });
       }

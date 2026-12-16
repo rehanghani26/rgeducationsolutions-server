@@ -1,27 +1,13 @@
-import { randomUUID } from 'crypto';
-import mongoose from 'mongoose';
 import { checkFallback } from '../config/db.js';
-import FeeGatewayOrder from '../models/FeeGatewayOrder.js';
 import FeePayment from '../models/FeePayment.js';
-import FeeRefund from '../models/FeeRefund.js';
-import Parent from '../models/Parent.js';
-import Setting from '../models/Setting.js';
-import Student from '../models/Student.js';
-import tenantContext from '../utils/tenantContext.js';
 import { normalizeClassName } from '../utils/academicClass.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import { logActivity } from '../utils/activityLogger.js';
 import { normalizeRole } from './roleAccessService.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
 import { dispatchNotification } from './notificationService.js';
-import { ensureSystemFeeHeads, normalizeGlobalPolicies, resolveTransportFare } from './paymentConfigService.js';
+import { ensureSystemFeeHeads, normalizeGlobalPolicies, readPaymentSettings, resolveTransportFare } from './paymentConfigService.js';
 import { schoolAddress } from './schoolSettingsService.js';
-import {
-  createCashfreeOrder,
-  fetchCashfreeOrderVerification,
-  getPublicGatewayStatus,
-  verifyCashfreeWebhookSignature,
-} from './cashfreeService.js';
 import {
   FINANCE_COLLECTIONS,
   resolveBillingSession,
@@ -39,15 +25,6 @@ import {
   roundMoney,
   syncLegacyFeeProjection,
 } from './financeHelpers.js';
-
-async function readSettingsDoc(req) {
-  const schoolId = getSchool(req);
-  if (checkFallback()) {
-    const { FallbackDb } = await import('./dbFallback.js');
-    return FallbackDb.getSettings() || {};
-  }
-  return (await Setting.findOne({ schoolId }).lean()) || {};
-}
 
 export async function resolveAuthorizedStudentId(req, requestedStudentId = '') {
   const role = normalizeRole(req.user?.role);
@@ -192,7 +169,7 @@ export async function getStudentFeeLedger(req, rawStudentId, { sessionId: explic
   }
 
   const readStore = readProcurement(req);
-  const settings = await readSettingsDoc(req);
+  const settings = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settings);
 
   const [
@@ -201,7 +178,7 @@ export async function getStudentFeeLedger(req, rawStudentId, { sessionId: explic
     plan,
     invoices,
     payments,
-    gatewayOrders,
+    paymentRequests,
     refunds,
     feeHeads,
     concessionMasters,
@@ -220,7 +197,7 @@ export async function getStudentFeeLedger(req, rawStudentId, { sessionId: explic
     readStore.one('studentFeePlans', { sessionId, studentId }),
     readStore.find('feeInvoices', { sessionId, studentId }),
     readStore.find('feePayments', { sessionId, studentId }),
-    readStore.find('feeGatewayOrders', { sessionId, studentId }),
+    readStore.find('feePaymentRequests', { sessionId, studentId }),
     readStore.find('feeRefunds', { sessionId, studentId }),
     ensureSystemFeeHeads(req),
     readStore.find('feeConcessionMasters', { sessionId }),
@@ -342,7 +319,6 @@ export async function getStudentFeeLedger(req, rawStudentId, { sessionId: explic
       parentEmail: student.parentEmail || '',
     },
     globalPolicies,
-    gatewayStatus: getPublicGatewayStatus(),
     classStructure,
     hostelSummary: activeHostel
       ? {
@@ -363,9 +339,7 @@ export async function getStudentFeeLedger(req, rawStudentId, { sessionId: explic
     payments: payments.sort(
       (a, b) => new Date(b.paymentDate || b.createdAt || 0) - new Date(a.paymentDate || a.createdAt || 0)
     ),
-    gatewayOrders: gatewayOrders.sort(
-      (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-    ),
+    paymentRequests: paymentRequests.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
     refunds: refunds.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)),
     optionalHeads: feeHeads.filter((h) => h.isActive !== false && (h.isOptional || h.assignmentMode === 'opt_in')),
     feeHeads: feeHeads.filter((h) => h.isActive !== false),
@@ -408,12 +382,7 @@ export async function applyReceiptInStore(
     selectedInvoiceIds = [],
     selectedItemKeys = [],
     idempotencyKey = '',
-    gatewayProvider = '',
-    gatewayMode = '',
-    gatewayOrderId = '',
-    gatewayPaymentId = '',
     notes = '',
-    collectedByOverride = null,
   }
 ) {
   const sessionId = idOf(session);
@@ -425,7 +394,7 @@ export async function applyReceiptInStore(
     }
   }
 
-  const settings = await readSettingsDoc(req);
+  const settings = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settings);
 
   // Always make sure ledger exists cleanly
@@ -441,6 +410,12 @@ export async function applyReceiptInStore(
   const invoices = (await store.find('feeInvoices', { sessionId, studentId }))
     .filter((i) => i.status !== 'voided')
     .map((i) => ({ ...i, items: (i.items || []).map((it) => ({ ...it })) }));
+  const available = invoices.filter((invoice) => !invoice.pendingClearanceAmount);
+  if (available.length !== invoices.length && (!globalPolicies.allowPartialPayment ||
+      !available.some((invoice) => invoice.balanceDue > 0) ||
+      invoices.some((invoice) => invoice.pendingClearanceAmount && selectedInvoiceIds.includes(idOf(invoice))))) {
+    throw academicError('Clear or bounce the pending cheque before collecting these dues.', 409);
+  }
 
   const validTenders = (Array.isArray(tenders) ? tenders : [])
     .map((t) => ({
@@ -451,15 +426,13 @@ export async function applyReceiptInStore(
       chequeNumber: cleanText(t.chequeNumber, 40),
       chequeDate: t.chequeDate ? new Date(t.chequeDate) : null,
       upiId: cleanText(t.upiId, 80),
-      gatewayOrderId: cleanText(t.gatewayOrderId || gatewayOrderId, 100),
-      gatewayPaymentId: cleanText(t.gatewayPaymentId || gatewayPaymentId, 100),
     }))
     .filter((t) => t.amount > 0);
 
   let walletUsed = 0;
   const tenderCashTotal = roundMoney(validTenders.reduce((s, t) => s + t.amount, 0));
   if (useWalletCredit && Number(plan?.creditBalance || 0) > 0) {
-    const unpaidSum = roundMoney(invoices.reduce((s, i) => s + Number(i.balanceDue || 0), 0));
+    const unpaidSum = roundMoney(available.reduce((s, i) => s + Number(i.balanceDue || 0), 0));
     const neededAfterCash = Math.max(0, roundMoney(unpaidSum - tenderCashTotal));
     walletUsed = roundMoney(Math.min(Number(plan.creditBalance || 0), neededAfterCash));
     if (walletUsed > 0) {
@@ -489,7 +462,7 @@ export async function applyReceiptInStore(
   }
 
   const { allocations, updatedInvoices, excessCredit } = allocatePaymentAmount(
-    invoices,
+    available,
     totalCollected,
     {
       selectedInvoiceIds,
@@ -552,7 +525,7 @@ export async function applyReceiptInStore(
     depositHeld: Math.max(0, roundMoney(depositHeld - Number(plan.depositRefunded || 0))),
   });
 
-  const actorUser = collectedByOverride || req.user || {};
+  const actorUser = req.user || {};
   const paymentDoc = await store.create('feePayments', {
     receiptNumber,
     sessionId,
@@ -571,10 +544,6 @@ export async function applyReceiptInStore(
     allocations,
     walletCredited: clearanceStatus === 'cleared' ? excessCredit : 0,
     walletUsed,
-    gatewayProvider,
-    gatewayMode,
-    gatewayOrderId,
-    gatewayPaymentId,
     collectedBy: actorUser._id || actorUser.id || null,
     collectedByName: actorUser.name || actorUser.username || student.name || 'System',
     verificationToken: createReceiptVerificationToken(),
@@ -639,8 +608,31 @@ export async function collectFeePayment(req, body = {}) {
       ? tenders
       : [{ method, amount: Number(amount || 0), reference, bankName, chequeNumber, chequeDate, upiId }];
 
+  if (String(idempotencyKey).trim().startsWith('request:') ||
+      !Array.isArray(selectedInvoiceIds) || !Array.isArray(selectedItemKeys) ||
+      normalizedTenders.some((row) => !['Cash', 'Cheque', 'UPI', 'Card', 'Bank Transfer'].includes(row?.method))) {
+    throw academicError('Choose a valid counter payment method.');
+  }
   const result = await writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
+    await store.lockAcademicSettings();
     const session = await resolveBillingSession(store, body.sessionId);
+    assertPaymentSession(session);
+    const existing = idempotencyKey && await store.one('feePayments', { idempotencyKey: cleanText(idempotencyKey, 120) });
+    if (existing && (String(existing.studentId) !== studentId || String(existing.sessionId) !== idOf(session))) {
+      throw academicError('This payment key has already been used.', 409);
+    }
+    if (!existing) {
+      const pending = await store.one('feePaymentRequests', { studentId, sessionId: idOf(session), status: 'pending' });
+      if (pending) throw academicError('Review the pending student payment before collecting another payment.', 409);
+      const references = new Set();
+      for (const tender of normalizedTenders) {
+        if (!['UPI', 'Bank Transfer'].includes(tender.method) || !tender.reference) continue;
+        const reference = cleanText(tender.reference, 100).toUpperCase();
+        if (references.has(reference)) throw academicError('Use each transfer reference only once.', 409);
+        references.add(reference);
+        await checkPaymentReference(store, tender);
+      }
+    }
     return applyReceiptInStore(store, req, {
       session,
       studentId,
@@ -653,6 +645,11 @@ export async function collectFeePayment(req, body = {}) {
     });
   });
 
+  await recordReceiptActivity(req, result);
+  return result;
+}
+
+async function recordReceiptActivity(req, result) {
   if (!result.duplicate) {
     await logActivity({
       userId: req.user?._id || req.user?.id,
@@ -675,13 +672,123 @@ export async function collectFeePayment(req, body = {}) {
           ? 'Cheque recorded (subject to clearance)'
           : 'Payment confirmed'
       } of ${cur}${result.payment.totalAmount} for ${result.student.name} (${result.student.admissionNumber}).`,
-      actionUrl: `/students/${studentId}?tab=fees`,
+      actionUrl: '/fees',
       entityId: idOf(result.payment),
       recipients: result.notifyRecipients,
     });
   }
 
-  return result;
+}
+
+function assertPaymentSession(session) {
+  const scope = getAcademicScope();
+  if (!session.isCurrent || scope?.readOnly || (scope?.sessionId && scope.sessionId !== idOf(session))) {
+    throw academicError('Payments require the current academic session.', 409);
+  }
+}
+
+async function checkPaymentReference(store, tender) {
+  const reference = cleanText(tender.reference, 100).toUpperCase();
+  if (!reference || !['UPI', 'Bank Transfer'].includes(tender.method)) return;
+  const payments = await store.find('feePayments', { clearanceStatus: 'cleared' });
+  if (payments.some((payment) => payment.tenders?.some((row) =>
+    ['UPI', 'Bank Transfer'].includes(row.method) && row.reference?.trim().toUpperCase() === reference))) {
+    throw academicError('This transfer reference is already on a receipt.', 409);
+  }
+}
+
+async function validateReportedAmount(store, req, report) {
+  const { sessionId, studentId, selectedInvoiceIds, amount } = report;
+  const invoices = (await store.find('feeInvoices', { sessionId, studentId }))
+    .filter((invoice) => invoice.status !== 'voided' && invoice.balanceDue > 0);
+  const policies = normalizeGlobalPolicies(await readPaymentSettings(req));
+  const total = roundMoney(invoices.reduce((sum, invoice) => sum + invoice.balanceDue, 0));
+  if (!policies.allowPartialPayment && amount !== total) {
+    throw academicError('The school requires full payment of the outstanding balance.');
+  }
+  const available = invoices.filter((invoice) => !invoice.pendingClearanceAmount);
+  if (selectedInvoiceIds.some((id) => !available.some((invoice) => idOf(invoice) === id))) {
+    throw academicError('A selected invoice is unavailable or awaiting cheque clearance.', 409);
+  }
+  const allocation = allocatePaymentAmount(available, amount, {
+    selectedInvoiceIds, allocationOrder: policies.paymentAllocationOrder,
+  });
+  if (allocation.excessCredit > 0 || !allocation.allocations.length) {
+    throw academicError('Check the remaining balance. Some charges require full payment.', 409);
+  }
+  return [...new Set(allocation.allocations.map(({ invoiceId }) => invoiceId))];
+}
+
+export async function submitManualPayment(req, body) {
+  if (normalizeRole(req.user.role) !== 'student') throw academicError('Only students may report a payment.', 403);
+  const studentId = await resolveAuthorizedStudentId(req, body.studentId);
+  const { amount, method, selectedInvoiceIds = [], requestKey } = body;
+  const reference = cleanText(body.reference, 100);
+  if (!Number.isFinite(amount) || amount <= 0 || amount !== roundMoney(amount) ||
+      !['UPI', 'Bank Transfer', 'Cash'].includes(method) || (method !== 'Cash' && !reference) ||
+      typeof requestKey !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestKey) ||
+      !Array.isArray(selectedInvoiceIds) || selectedInvoiceIds.some((id) => typeof id !== 'string' || !id)) {
+    throw academicError('Enter a valid amount, payment method and transaction reference.');
+  }
+  return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
+    await store.lockAcademicSettings();
+    const session = await resolveBillingSession(store, body.sessionId);
+    assertPaymentSession(session);
+    const sessionId = idOf(session);
+    const previous = await store.one('feePaymentRequests', { studentId, requestKey });
+    if (previous) {
+      if (String(previous.sessionId) !== sessionId || previous.method !== method ||
+          previous.amount !== amount || previous.reference !== reference) {
+        throw academicError('This submission was already used. Refresh your payment history.', 409);
+      }
+      return previous;
+    }
+    if (await store.one('feePaymentRequests', { studentId, sessionId, status: 'pending' })) {
+      throw academicError('A payment is already awaiting confirmation.', 409);
+    }
+    const student = await store.get('students', studentId);
+    const report = { studentId, sessionId, method, reference, amount, requestKey, selectedInvoiceIds };
+    await checkPaymentReference(store, report);
+    const invoiceIds = await validateReportedAmount(store, req, report);
+    return store.create('feePaymentRequests', {
+      ...report, selectedInvoiceIds: invoiceIds, status: 'pending',
+      studentName: student.name, admissionNumber: student.admissionNumber,
+    });
+  });
+}
+
+export async function reviewManualPayment(req, id, body) {
+  const { decision } = body;
+  const reason = cleanText(body.reason, 400);
+  if (!['approved', 'rejected'].includes(decision) || (decision === 'rejected' && !reason)) {
+    throw academicError('Confirm receipt or provide a reason for declining.');
+  }
+  const result = await writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
+    await store.lockAcademicSettings();
+    const report = await store.get('feePaymentRequests', id);
+    if (!report) throw academicError('Payment request not found.', 404);
+    const session = await resolveBillingSession(store, String(report.sessionId));
+    assertPaymentSession(session);
+    if (report.status === decision) return { report };
+    if (report.status !== 'pending') throw academicError('This request has already been reviewed.', 409);
+    let receipt;
+    if (decision === 'approved') {
+      await checkPaymentReference(store, report);
+      await validateReportedAmount(store, req, report);
+      const { method, amount, reference, selectedInvoiceIds } = report;
+      receipt = await applyReceiptInStore(store, req, {
+        session, studentId: String(report.studentId), tenders: [{ method, amount, reference }],
+        selectedInvoiceIds, idempotencyKey: `request:${idOf(report)}`,
+      });
+    }
+    const reviewed = await store.update('feePaymentRequests', idOf(report), {
+      status: decision, reason, reviewedAt: new Date(), reviewedBy: idOf(req.user),
+      reviewedByName: req.user.name, receiptNumber: receipt?.payment.receiptNumber,
+    });
+    return { report: reviewed, receipt };
+  });
+  if (result.receipt) await recordReceiptActivity(req, result.receipt);
+  return result.report;
 }
 
 export async function clearOrBounceCheque(req, paymentId, { action, reason = '' } = {}) {
@@ -698,7 +805,7 @@ export async function clearOrBounceCheque(req, paymentId, { action, reason = '' 
     const sessionId = String(payment.sessionId);
     const studentId = String(payment.studentId);
     const student = await store.get('students', studentId);
-    const settings = await readSettingsDoc(req);
+    const settings = await readPaymentSettings(req);
     const globalPolicies = normalizeGlobalPolicies(settings);
 
     const invoices = await store.find('feeInvoices', { sessionId, studentId });
@@ -991,308 +1098,6 @@ export async function voidFeePayment(req, paymentId, { reason = '' } = {}) {
   });
 }
 
-// ─── Cashfree Gateway Checkout & Verification ─────────────────────────────────
-export async function createStudentGatewayOrder(req, body = {}) {
-  const {
-    studentId: rawStudentId,
-    amount,
-    selectedInvoiceIds = [],
-    selectedItemKeys = [],
-    applyWallet = false,
-    returnUrl = '',
-  } = body;
-
-  const studentId = await resolveAuthorizedStudentId(req, rawStudentId);
-  const ledger = await getStudentFeeLedger(req, studentId, { sessionId: body.sessionId });
-  if (ledger.session.readOnly) {
-    throw academicError('Online payments are only allowed in the active academic session.', 409);
-  }
-
-  let payable = nonNegativeMoney(amount, 0);
-  if (payable <= 0) {
-    if (selectedInvoiceIds.length) {
-      const idSet = new Set(selectedInvoiceIds.map(String));
-      payable = roundMoney(
-        ledger.invoices
-          .filter((i) => idSet.has(idOf(i)) && i.status !== 'voided')
-          .reduce((s, i) => s + Number(i.balanceDue || 0), 0)
-      );
-    } else {
-      payable = Number(ledger.totals.balanceDue || 0);
-    }
-  }
-  if (payable < 1) {
-    throw academicError('No payable balance available for online checkout (minimum ₹1).');
-  }
-  if (!ledger.globalPolicies.allowPartialPayment && payable + 0.01 < ledger.totals.balanceDue) {
-    throw academicError(
-      `Partial payments are disabled for your school. Pay full due amount (${ledger.globalPolicies.currencySymbol}${ledger.totals.balanceDue}).`
-    );
-  }
-
-  const schoolId = getSchool(req);
-  const orderId = `CF_${schoolId.replace(/[^A-Z0-9]/gi, '').slice(0, 8)}_${Date.now()}_${randomUUID().slice(0, 6).toUpperCase()}`;
-
-  const cfResp = await createCashfreeOrder({
-    orderId,
-    amount: payable,
-    currency: 'INR',
-    customer: {
-      id: `${schoolId}_${studentId}`,
-      name: ledger.student.name,
-      email: ledger.student.parentEmail || ledger.student.email,
-      phone: ledger.student.parentContact || ledger.student.contactNumber,
-    },
-    returnUrl: returnUrl
-      ? `${returnUrl}${returnUrl.includes('?') ? '&' : '?'}cf_order_id={order_id}`
-      : '',
-    orderNote: `${ledger.student.name} (${ledger.student.admissionNumber}) School Fee`,
-    tags: {
-      schoolId,
-      sessionId: ledger.session._id,
-      studentId,
-    },
-  });
-
-  const orderDoc = await writeProcurement(req, ['feeGatewayOrders'], async (store) =>
-    store.create('feeGatewayOrders', {
-      sessionId: ledger.session._id,
-      sessionName: ledger.session.sessionName,
-      studentId,
-      studentName: ledger.student.name,
-      admissionNumber: ledger.student.admissionNumber,
-      orderId: cfResp.orderId,
-      cfOrderId: cfResp.cfOrderId,
-      paymentSessionId: cfResp.paymentSessionId,
-      provider: 'cashfree',
-      mode: cfResp.cfg.mode,
-      amount: payable,
-      currency: 'INR',
-      selectedInvoiceIds: selectedInvoiceIds.map(String),
-      selectedItemKeys: selectedItemKeys.map(String),
-      applyWallet: Boolean(applyWallet),
-      customerName: ledger.student.name,
-      customerPhone: ledger.student.parentContact || ledger.student.contactNumber || '',
-      customerEmail: ledger.student.parentEmail || ledger.student.email || '',
-      status: cfResp.orderStatus === 'ACTIVE' ? 'ACTIVE' : 'CREATED',
-      rawStatusPayload: cfResp.raw,
-      initiatedBy: req.user?._id || req.user?.id || null,
-      initiatedByRole: req.user?.role || '',
-      initiatedByName: req.user?.name || req.user?.username || '',
-    })
-  );
-
-  return {
-    orderId: orderDoc.orderId,
-    cfOrderId: orderDoc.cfOrderId,
-    paymentSessionId: orderDoc.paymentSessionId,
-    mode: orderDoc.mode,
-    amount: orderDoc.amount,
-    currency: orderDoc.currency,
-    studentId,
-  };
-}
-
-async function settleGatewayOrderInternal(
-  req,
-  orderId,
-  {
-    cfPaymentId = '',
-    paymentMethodLabel = 'Cashfree',
-    rawStatusPayload = null,
-    verifiedAmount = null,
-    statusLabel = 'PAID',
-  }
-) {
-  const result = await writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
-    const order = await store.one('feeGatewayOrders', { orderId });
-    if (!order) throw academicError('Gateway order not found.', 404);
-
-    if (order.feePaymentId) {
-      const existingPayment = await store.get('feePayments', String(order.feePaymentId));
-      return { order, payment: existingPayment, alreadySettled: true };
-    }
-
-    if (statusLabel !== 'PAID') {
-      const updated = await store.update('feeGatewayOrders', idOf(order), {
-        status: statusLabel,
-        rawStatusPayload,
-      });
-      return { order: updated, payment: null, alreadySettled: false };
-    }
-
-    const amt = verifiedAmount != null ? roundMoney(verifiedAmount) : roundMoney(order.amount);
-    if (amt + 0.01 < roundMoney(order.amount)) {
-      throw academicError('Verified Cashfree paid amount is less than the order amount.', 409);
-    }
-
-    const session = await store.get('academicSessions', String(order.sessionId));
-    if (!session) throw academicError('Academic session not found for payment settlement.', 404);
-
-    const receiptResult = await applyReceiptInStore(store, req, {
-      session,
-      studentId: String(order.studentId),
-      tenders: [
-        {
-          method: 'Cashfree',
-          amount: amt,
-          reference: cfPaymentId || orderId,
-          gatewayOrderId: orderId,
-          gatewayPaymentId: cfPaymentId,
-        },
-      ],
-      useWalletCredit: Boolean(order.applyWallet),
-      selectedInvoiceIds: order.selectedInvoiceIds || [],
-      selectedItemKeys: order.selectedItemKeys || [],
-      idempotencyKey: `cashfree:${orderId}`,
-      gatewayProvider: 'cashfree',
-      gatewayMode: order.mode,
-      gatewayOrderId: orderId,
-      gatewayPaymentId: cfPaymentId,
-      notes: `Paid online via Cashfree (${paymentMethodLabel || 'PG'})`,
-      collectedByOverride: {
-        _id: order.initiatedBy,
-        name: order.initiatedByName || 'Cashfree Gateway',
-      },
-    });
-
-    const updatedOrder = await store.update('feeGatewayOrders', idOf(order), {
-      status: 'PAID',
-      cfPaymentId,
-      paymentMethod: paymentMethodLabel,
-      feePaymentId: idOf(receiptResult.payment),
-      receiptNumber: receiptResult.payment.receiptNumber,
-      settledAt: new Date(),
-      rawStatusPayload,
-    });
-
-    return {
-      order: updatedOrder,
-      ...receiptResult,
-      alreadySettled: Boolean(receiptResult.duplicate),
-    };
-  });
-
-  if (!result.alreadySettled && result.payment) {
-    const cur = result.globalPolicies?.currencySymbol || '₹';
-    await dispatchFeeAlertSafe({
-      schoolId: getSchool(req),
-      sessionId: result.payment.sessionId,
-      eventKey: 'fees.receipt_issued',
-      title: `Online Fee Payment Confirmed — ${result.payment.receiptNumber}`,
-      message: `Online Cashfree payment of ${cur}${result.payment.totalAmount} received for ${result.student?.name || result.order.studentName}. Receipt #${result.payment.receiptNumber}.`,
-      actionUrl: `/students/${result.order.studentId}?tab=fees`,
-      entityId: idOf(result.payment),
-      recipients: result.notifyRecipients || [],
-    });
-  }
-
-  return result;
-}
-
-export async function verifyAndSettleStudentGatewayOrder(req, orderId) {
-  if (!orderId) throw academicError('orderId is required.', 400);
-  const readStore = readProcurement(req);
-  const existingOrder = await readStore.one('feeGatewayOrders', { orderId });
-  if (!existingOrder) throw academicError('Payment order not found for this school.', 404);
-
-  // Enforce ownership for student/parent callers
-  await resolveAuthorizedStudentId(req, String(existingOrder.studentId));
-
-  if (existingOrder.status === 'PAID' && existingOrder.feePaymentId) {
-    const payment = await readStore.get('feePayments', String(existingOrder.feePaymentId));
-    return { order: existingOrder, payment, verified: true, alreadySettled: true };
-  }
-
-  const cf = await fetchCashfreeOrderVerification(orderId);
-  if (cf.isPaid) {
-    const cfPayId = cf.successfulPayment?.cf_payment_id ? String(cf.successfulPayment.cf_payment_id) : '';
-    const payGroup = cf.successfulPayment?.payment_group || cf.successfulPayment?.payment_method || 'Cashfree';
-    const methodLabel = typeof payGroup === 'object' ? Object.keys(payGroup)[0] || 'Cashfree' : String(payGroup);
-    const settled = await settleGatewayOrderInternal(req, orderId, {
-      cfPaymentId: cfPayId,
-      paymentMethodLabel: methodLabel,
-      verifiedAmount: cf.order?.order_amount ?? existingOrder.amount,
-      rawStatusPayload: cf,
-      statusLabel: 'PAID',
-    });
-    return { ...settled, verified: true };
-  }
-
-  const mappedStatus = ['EXPIRED', 'TERMINATED'].includes(cf.orderStatus)
-    ? 'EXPIRED'
-    : cf.orderStatus === 'CANCELLED'
-      ? 'CANCELLED'
-      : cf.latestPayment?.payment_status === 'FAILED'
-        ? 'FAILED'
-        : 'ACTIVE';
-
-  const updated = await writeProcurement(req, ['feeGatewayOrders'], async (store) =>
-    store.update('feeGatewayOrders', idOf(existingOrder), {
-      status: mappedStatus,
-      failureReason: cf.latestPayment?.payment_message || '',
-      rawStatusPayload: cf,
-    })
-  );
-
-  return { order: updated, payment: null, verified: false, orderStatus: cf.orderStatus };
-}
-
-export async function handleCashfreeWebhook(req) {
-  const timestamp = req.get('x-webhook-timestamp');
-  const signature = req.get('x-webhook-signature');
-  const rawBody = req.rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
-
-  const valid = verifyCashfreeWebhookSignature({ rawBody, timestamp, signature });
-  if (!valid) {
-    throw academicError('Invalid Cashfree webhook signature.', 401);
-  }
-
-  const eventType = String(req.body?.type || '').toUpperCase();
-  const orderData = req.body?.data?.order || {};
-  const payData = req.body?.data?.payment || {};
-  const orderId = cleanText(orderData.order_id, 120);
-  if (!orderId) return { ignored: true, reason: 'Missing order_id' };
-
-  let orderDoc = null;
-  if (checkFallback()) {
-    const { FallbackDb } = await import('./dbFallback.js');
-    orderDoc = (FallbackDb.findAll ? FallbackDb.findAll('feeGatewayOrders') : FallbackDb.find('feeGatewayOrders'))
-      .find((o) => o.orderId === orderId) || null;
-  } else {
-    orderDoc = await FeeGatewayOrder.findOne({ orderId }).setOptions({ skipTenantFilter: true }).lean();
-  }
-  if (!orderDoc) return { ignored: true, reason: 'Order not found in RGES' };
-
-  const schoolId = String(orderDoc.schoolId || orderData.order_tags?.schoolId || 'IQRA_P01001').toUpperCase();
-
-  return tenantContext.run({ schoolId }, async () => {
-    const fakeReq = {
-      schoolId,
-      user: { _id: orderDoc.initiatedBy, name: orderDoc.initiatedByName || 'Cashfree Webhook' },
-      ip: req.ip,
-      headers: req.headers,
-    };
-    const cfPayStatus = String(payData.payment_status || '').toUpperCase();
-    const isPaid = eventType.includes('PAYMENT_SUCCESS') || cfPayStatus === 'SUCCESS';
-    const nextStatus = isPaid
-      ? 'PAID'
-      : eventType.includes('FAILED') || cfPayStatus === 'FAILED'
-        ? 'FAILED'
-        : eventType.includes('USER_DROPPED')
-          ? 'CANCELLED'
-          : 'ACTIVE';
-
-    return settleGatewayOrderInternal(fakeReq, orderId, {
-      cfPaymentId: payData.cf_payment_id ? String(payData.cf_payment_id) : '',
-      paymentMethodLabel: payData.payment_group || 'Cashfree',
-      verifiedAmount: orderData.order_amount ?? payData.payment_amount ?? orderDoc.amount,
-      rawStatusPayload: req.body,
-      statusLabel: nextStatus,
-    });
-  });
-}
-
 // ─── Refunds, Concessions Master, Institutional Finance & Dashboards ─────────
 export async function listConcessionMasters(req) {
   const store = readProcurement(req);
@@ -1345,7 +1150,7 @@ export async function saveConcessionMaster(req, id, body = {}) {
 }
 
 export async function issueFeeRefund(req, body = {}) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settingsDoc);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store, body.sessionId);
@@ -1548,7 +1353,7 @@ export async function getFinanceDashboardSummary(req) {
   const store = readProcurement(req);
   const session = await resolveBillingSession(store, req.query?.sessionId);
   const sessionId = idOf(session);
-  const settings = await readSettingsDoc(req);
+  const settings = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settings);
 
   const [invoices, payments, expenses, miscIncomes, ledgerEntries, refunds, plans] =
@@ -1648,7 +1453,7 @@ export async function getFinanceDashboardSummary(req) {
   return {
     session,
     globalPolicies,
-    gatewayStatus: getPublicGatewayStatus(),
+    paymentRequests: await store.find('feePaymentRequests', { sessionId }),
     kpis: {
       totalReceivable,
       totalCollected,
@@ -1809,7 +1614,7 @@ export async function sendManualFeeReminders(req, body = {}) {
   const store = readProcurement(req);
   const session = await resolveBillingSession(store, body.sessionId);
   const sessionId = idOf(session);
-  const settings = await readSettingsDoc(req);
+  const settings = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settings);
   const cur = globalPolicies.currencySymbol || '₹';
 
@@ -1848,7 +1653,7 @@ export async function sendManualFeeReminders(req, body = {}) {
         : `Fee Payment Reminder — ${student.name}`,
       message:
         cleanText(body.customMessage, 300) ||
-        `Pending fee balance of ${cur}${entry.due}${dueStr ? ` (due ${dueStr})` : ''} for ${student.name} (${student.admissionNumber}). You can pay securely online or at the school counter.`,
+        `Pending fee balance of ${cur}${entry.due}${dueStr ? ` (due ${dueStr})` : ''} for ${student.name} (${student.admissionNumber}). Pay at the school counter or follow the payment instructions in Fees.`,
       actionUrl: `/students/${idOf(student)}?tab=fees`,
       entityId: entry.studentId,
       recipients,

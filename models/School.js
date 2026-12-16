@@ -95,6 +95,16 @@ const SchoolSchema = new mongoose.Schema(
       enabled: { type: Boolean, default: true },
       dailyRequestLimit: { type: Number, default: null, min: 0 },
     },
+    accountBilling: {
+      enabled: { type: Boolean, default: false },
+      userAmount: { type: Number, default: 0 },
+      studentAmount: { type: Number, default: 0 },
+      termDays: { type: Number, default: 30 },
+      reminderDays: { type: Number, default: 7 },
+      revision: { type: Number, default: 0 },
+      updatedBy: String,
+      updatedAt: Date,
+    },
     subscriptionPlan: {
       type: String,
       enum: ["trial", "standard", "enterprise"],

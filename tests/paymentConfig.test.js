@@ -158,6 +158,7 @@ try {
       /overlap/i
     );
     const globalSaved = await paymentConfig.saveGlobalPaymentPolicies(req, {
+      feePaymentInstructions: 'Transfer to school one',
       currencySymbol: '₹',
       feePaymentCycle: 'Quarterly',
       invoiceGraceDays: 5,
@@ -169,6 +170,8 @@ try {
     });
     assert.equal(globalSaved.globalPolicies.lateFeeMaxCap, 500);
     assert.equal(globalSaved.globalPolicies.chequeBouncePenalty, 600);
+    assert.equal((await paymentConfig.readPaymentSettings(req)).feePaymentInstructions, 'Transfer to school one');
+    assert.equal((await paymentConfig.readPaymentSettings({ schoolId: 'ANOTHER' })).feePaymentInstructions, '');
 
     // 3. Other / Custom Fee Head builder & safety guards
     const depositHead = await paymentConfig.saveFeeHead(req, null, {

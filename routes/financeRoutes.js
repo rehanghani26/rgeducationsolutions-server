@@ -7,9 +7,10 @@ import {
   chargeFromInventoryIssuance,
   chargeFromLibraryFine,
   collectFee,
+  submitFeePayment,
+  reviewFeePayment,
   createConcession,
   createExpense,
-  createGatewayOrder,
   deleteStudentConcession,
   downloadInvoicePdf,
   downloadReceiptPdf,
@@ -20,7 +21,6 @@ import {
   getFeeActivity,
   getFeeById,
   getFees,
-  getGatewayStatus,
   getMiscIncome,
   getMyFees,
   getStudentClearance,
@@ -37,13 +37,24 @@ import {
   updateCheque,
   updateConcession,
   updateFee,
-  verifyGatewayOrder,
   voidReceipt,
   waiveInvoice,
 } from '../controllers/financeController.js';
 import * as paymentConfig from '../controllers/paymentConfigController.js';
 
 const router = express.Router();
+
+const rejectPortalRoles = (req, res, next) => {
+  if (['student', 'parent'].includes(normalizeRole(req.user?.role))) {
+    return res.status(403).json({
+      success: false,
+      message: 'This finance endpoint is restricted to authorized finance staff.',
+    });
+  }
+  return next();
+};
+
+const protectStaff = [protect, rejectPortalRoles];
 
 // Payment Configuration (Settings -> Payment Configuration 4-Tab Engine)
 const requireConfigRead = requireRoleAccess('settings');
@@ -54,17 +65,17 @@ const requireConfigWrite = requireRoleAccess(
   'school-admin'
 );
 
-router.get('/config', protect, requireConfigRead, paymentConfig.getWorkspace);
-router.put('/config/global', protect, requireConfigWrite, paymentConfig.saveGlobalPolicies);
-router.put('/config/school-fees', protect, requireConfigWrite, paymentConfig.saveClassStructure);
-router.post('/config/school-fees/bulk', protect, requireConfigWrite, paymentConfig.bulkApplyClassStructure);
-router.put('/config/transport', protect, requireConfigWrite, paymentConfig.saveTransportConfig);
-router.post('/config/transport/simulate', protect, requireConfigRead, paymentConfig.simulateTransportFare);
-router.put('/config/hostel', protect, requireConfigWrite, paymentConfig.saveHostelConfig);
-router.post('/config/fee-heads', protect, requireConfigWrite, paymentConfig.createFeeHead);
-router.put('/config/fee-heads/:id', protect, requireConfigWrite, paymentConfig.updateFeeHead);
-router.delete('/config/fee-heads/:id', protect, requireConfigWrite, paymentConfig.deleteFeeHead);
-router.post('/config/clone', protect, requireConfigWrite, paymentConfig.cloneFromSession);
+router.get('/config', protectStaff, requireConfigRead, paymentConfig.getWorkspace);
+router.put('/config/global', protectStaff, requireConfigWrite, paymentConfig.saveGlobalPolicies);
+router.put('/config/school-fees', protectStaff, requireConfigWrite, paymentConfig.saveClassStructure);
+router.post('/config/school-fees/bulk', protectStaff, requireConfigWrite, paymentConfig.bulkApplyClassStructure);
+router.put('/config/transport', protectStaff, requireConfigWrite, paymentConfig.saveTransportConfig);
+router.post('/config/transport/simulate', protectStaff, requireConfigRead, paymentConfig.simulateTransportFare);
+router.put('/config/hostel', protectStaff, requireConfigWrite, paymentConfig.saveHostelConfig);
+router.post('/config/fee-heads', protectStaff, requireConfigWrite, paymentConfig.createFeeHead);
+router.put('/config/fee-heads/:id', protectStaff, requireConfigWrite, paymentConfig.updateFeeHead);
+router.delete('/config/fee-heads/:id', protectStaff, requireConfigWrite, paymentConfig.deleteFeeHead);
+router.post('/config/clone', protectStaff, requireConfigWrite, paymentConfig.cloneFromSession);
 
 // Fees & Finance RBAC Middleware
 const requireFeesRead = requireRoleAccess('fees');
@@ -90,56 +101,44 @@ const requireExpenseWrite = requireRoleAccess(
   'school-admin',
   'accountant'
 );
-const rejectPortalRoles = (req, res, next) => {
-  if (['student', 'parent'].includes(normalizeRole(req.user?.role))) {
-    return res.status(403).json({
-      success: false,
-      message: 'This finance endpoint is restricted to authorized finance staff.',
-    });
-  }
-  return next();
-};
-
 // Dynamic Ledger, Dashboard & Directory
-router.get('/dashboard', protect, requireFeesRead, rejectPortalRoles, getDashboardSummary);
-router.get('/directory', protect, requireFeesRead, rejectPortalRoles, getStudentFeeDirectory);
+router.get('/dashboard', protectStaff, requireFeesRead, getDashboardSummary);
+router.get('/directory', protectStaff, requireFeesRead, getStudentFeeDirectory);
 router.get('/my-fees', protect, requireFeesRead, getMyFees);
 router.get('/students/:studentId/ledger', protect, requireFeesRead, getStudentLedger);
-router.post('/students/:studentId/sync', protect, requireCollect, syncStudentLedger);
+router.post('/students/:studentId/sync', protectStaff, requireCollect, syncStudentLedger);
 router.post('/students/:studentId/opt-in', protect, requireFeesRead, toggleStudentOptIn);
-router.post('/students/:studentId/concessions', protect, requireEditFee, postStudentConcession);
-router.delete('/students/:studentId/concessions/:entryId', protect, requireEditFee, deleteStudentConcession);
-router.post('/students/:studentId/hostel-rebate', protect, requireEditFee, applyHostelRebate);
-router.post('/sync-bulk', protect, requireEditFee, syncBulkLedgers);
+router.post('/students/:studentId/concessions', protectStaff, requireEditFee, postStudentConcession);
+router.delete('/students/:studentId/concessions/:entryId', protectStaff, requireEditFee, deleteStudentConcession);
+router.post('/students/:studentId/hostel-rebate', protectStaff, requireEditFee, applyHostelRebate);
+router.post('/sync-bulk', protectStaff, requireEditFee, syncBulkLedgers);
 
 // Custom Charges & Cross-Module Posting
-router.post('/charges/custom', protect, requireCollect, addCustomCharge);
-router.post('/charges/from-library/:loanId', protect, requireCollect, chargeFromLibraryFine);
-router.post('/charges/from-inventory/:issuanceId', protect, requireCollect, chargeFromInventoryIssuance);
+router.post('/charges/custom', protectStaff, requireCollect, addCustomCharge);
+router.post('/charges/from-library/:loanId', protectStaff, requireCollect, chargeFromLibraryFine);
+router.post('/charges/from-inventory/:issuanceId', protectStaff, requireCollect, chargeFromInventoryIssuance);
 
 // Invoices & Waivers & Challans
-router.post('/invoices/:id/waive', protect, requireEditFee, waiveInvoice);
+router.post('/invoices/:id/waive', protectStaff, requireEditFee, waiveInvoice);
 router.get('/invoices/:id/pdf', protect, requireFeesRead, downloadInvoicePdf);
 
 // Payments, Cheques, Voids & Official Receipt PDFs
-router.post('/payments', protect, requireCollect, postPaymentCollection);
-router.post('/payments/:id/cheque', protect, requireEditFee, updateCheque);
-router.post('/payments/:id/void', protect, requireEditFee, voidReceipt);
+router.post('/payments', protectStaff, requireCollect, postPaymentCollection);
+router.post('/payments/:id/cheque', protectStaff, requireEditFee, updateCheque);
+router.post('/payments/:id/void', protectStaff, requireEditFee, voidReceipt);
 router.get('/payments/:id/receipt-pdf', protect, requireFeesRead, downloadReceiptPdf);
 
-// Cashfree Payment Gateway (supports Admin/Accountant + Student/Parent self-pay; ownership enforced in service!)
-router.get('/gateway/status', protect, requireFeesRead, getGatewayStatus);
-router.post('/gateway/cashfree/create-order', protect, requireFeesRead, createGatewayOrder);
-router.post('/gateway/cashfree/verify', protect, requireFeesRead, verifyGatewayOrder);
+router.post('/payment-requests', protect, requireRoleAccess('fees', 'PAY_ONLINE_FEE', 'student'), submitFeePayment);
+router.post('/payment-requests/:id/review', protectStaff, requireCollect, reviewFeePayment);
 
 // Concessions Master, Refunds, Misc Income, Reminders, Clearance
-router.get('/concessions', protect, requireFeesRead, rejectPortalRoles, getConcessions);
-router.post('/concessions', protect, requireEditFee, createConcession);
-router.put('/concessions/:id', protect, requireEditFee, updateConcession);
-router.post('/refunds', protect, requireEditFee, postFeeRefund);
-router.get('/misc-income', protect, requireFeesRead, rejectPortalRoles, getMiscIncome);
-router.post('/misc-income', protect, requireExpenseWrite, postMiscIncome);
-router.post('/reminders/send', protect, requireCollect, rejectPortalRoles, sendFeeReminders);
+router.get('/concessions', protectStaff, requireFeesRead, getConcessions);
+router.post('/concessions', protectStaff, requireEditFee, createConcession);
+router.put('/concessions/:id', protectStaff, requireEditFee, updateConcession);
+router.post('/refunds', protectStaff, requireEditFee, postFeeRefund);
+router.get('/misc-income', protectStaff, requireFeesRead, getMiscIncome);
+router.post('/misc-income', protectStaff, requireExpenseWrite, postMiscIncome);
+router.post('/reminders/send', protectStaff, requireCollect, sendFeeReminders);
 router.get('/clearance/:studentId', protect, requireFeesRead, getStudentClearance);
 
 // Backward-Compatible Legacy Routes (/finance/fees*, /finance/expenses)
@@ -150,12 +149,12 @@ router.get(
   rejectPortalRoles,
   exportFees
 );
-router.get('/fees', protect, requireFeesRead, rejectPortalRoles, getFees);
-router.get('/fees/:id/activity', protect, requireFeesRead, rejectPortalRoles, getFeeActivity);
+router.get('/fees', protectStaff, requireFeesRead, getFees);
+router.get('/fees/:id/activity', protectStaff, requireFeesRead, getFeeActivity);
 router.get('/fees/:id', protect, requireFeesRead, getFeeById);
-router.put('/fees/:id', protect, requireEditFee, updateFee);
-router.post('/fees/collect', protect, requireCollect, collectFee);
-router.get('/expenses', protect, requireFeesRead, rejectPortalRoles, getExpenses);
-router.post('/expenses', protect, requireExpenseWrite, createExpense);
+router.put('/fees/:id', protectStaff, requireEditFee, updateFee);
+router.post('/fees/collect', protectStaff, requireCollect, collectFee);
+router.get('/expenses', protectStaff, requireFeesRead, getExpenses);
+router.post('/expenses', protectStaff, requireExpenseWrite, createExpense);
 
 export default router;

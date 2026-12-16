@@ -12,7 +12,7 @@ import Curriculum from '../models/Curriculum.js';
 import Expense from '../models/Expense.js';
 import Fee from '../models/Fee.js';
 import FeeConcessionMaster from '../models/FeeConcessionMaster.js';
-import FeeGatewayOrder from '../models/FeeGatewayOrder.js';
+import FeePaymentRequest from '../models/FeePaymentRequest.js';
 import FeeHead from '../models/FeeHead.js';
 import FeeInvoice from '../models/FeeInvoice.js';
 import FeePayment from '../models/FeePayment.js';
@@ -68,7 +68,7 @@ const models = {
   expenses: Expense,
   fees: Fee,
   feeConcessionMasters: FeeConcessionMaster,
-  feeGatewayOrders: FeeGatewayOrder,
+  feePaymentRequests: FeePaymentRequest,
   feeHeads: FeeHead,
   feeInvoices: FeeInvoice,
   feePayments: FeePayment,

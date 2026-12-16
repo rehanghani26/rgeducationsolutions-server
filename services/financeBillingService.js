@@ -1,15 +1,13 @@
 import { randomUUID } from 'crypto';
-import mongoose from 'mongoose';
-import { checkFallback } from '../config/db.js';
-import Setting from '../models/Setting.js';
 import { normalizeClassName } from '../utils/academicClass.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
-import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
+import { readProcurement, writeProcurement } from './procurementStore.js';
 import { schoolAddress } from './schoolSettingsService.js';
 import { activeAcademicSession } from './academicSessionService.js';
 import {
   ensureSystemFeeHeads,
   normalizeGlobalPolicies,
+  readPaymentSettings,
   resolveTransportFare,
 } from './paymentConfigService.js';
 import {
@@ -39,7 +37,7 @@ export const FINANCE_COLLECTIONS = [
   'studentFeePlans',
   'feeInvoices',
   'feePayments',
-  'feeGatewayOrders',
+  'feePaymentRequests',
   'feeRefunds',
   'financeLedgerEntries',
   'fees',
@@ -53,15 +51,6 @@ export const FINANCE_COLLECTIONS = [
   'library',
   'inventoryIssuances',
 ];
-
-async function readSettingsDoc(req) {
-  const schoolId = getSchool(req);
-  if (checkFallback()) {
-    const { FallbackDb } = await import('./dbFallback.js');
-    return FallbackDb.getSettings() || {};
-  }
-  return (await Setting.findOne({ schoolId }).lean()) || {};
-}
 
 export async function resolveBillingSession(store, sessionIdArg = '') {
   const scope = getAcademicScope();
@@ -853,7 +842,7 @@ export async function syncStudentLedgerInStore(
   const student = await store.get('students', studentId);
   if (!student) throw academicError('Student not found.', 404);
 
-  const settings = settingsDoc || (await readSettingsDoc(reqOrCtx));
+  const settings = settingsDoc || (await readPaymentSettings(reqOrCtx));
   const globalPolicies = normalizeGlobalPolicies(settings);
   const campusLocation = schoolAddress(settings);
 
@@ -1043,7 +1032,7 @@ export async function syncStudentLedgerInStore(
   }
 
   const allNumberDocs = [...allSessionInvoices, ...workingInvoices];
-  for (const [bucketKey, lines] of newLinesByBucket.entries()) {
+  for (const lines of newLinesByBucket.values()) {
     const sample = lines[0];
     const targetInv = workingInvoices.find(
       (inv) =>
@@ -1230,7 +1219,7 @@ export async function syncStudentFeesSafely(req, studentId, opts = {}) {
 }
 
 export async function syncAllClassOrSessionFees(req, { className = '', sessionId = '' } = {}) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store, sessionId);
     const sid = idOf(session);
@@ -1276,7 +1265,7 @@ export async function addCustomFeeCharge(req, body = {}) {
     sourceRefId = '',
   } = body;
 
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settingsDoc);
 
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
@@ -1397,7 +1386,7 @@ export async function addCustomFeeCharge(req, body = {}) {
 }
 
 export async function postLibraryFineToFees(req, loanId) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settingsDoc);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const loan = await store.get('library', loanId);
@@ -1484,7 +1473,7 @@ export async function postLibraryFineToFees(req, loanId) {
 }
 
 export async function postInventoryIssuanceToFees(req, issuanceId) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settingsDoc);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const issuance = await store.get('inventoryIssuances', issuanceId);
@@ -1567,7 +1556,7 @@ export async function postInventoryIssuanceToFees(req, issuanceId) {
 }
 
 export async function applyStudentConcession(req, studentId, body = {}) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store, body.sessionId);
     const sessionId = idOf(session);
@@ -1641,7 +1630,6 @@ export async function applyStudentConcession(req, studentId, body = {}) {
 }
 
 export async function removeStudentConcession(req, studentId, concessionEntryId) {
-  const settingsDoc = await readSettingsDoc(req);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store);
     const sessionId = idOf(session);
@@ -1700,10 +1688,9 @@ export async function waiveInvoiceBalance(req, invoiceId, { amount, reason = '',
 }
 
 export async function toggleOptionalOptIn(req, studentId, { feeHeadId, feeHeadCode, optIn = true } = {}) {
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store);
-    const sessionId = idOf(session);
     const heads = await ensureSystemFeeHeads(req);
     const head = heads.find(
       (h) =>
@@ -1739,7 +1726,6 @@ export async function applyHostelMessRebate(req, studentId, { days, reason = '' 
   if (!Number.isInteger(absentDays) || absentDays < 1 || absentDays > 90) {
     throw academicError('Enter valid approved leave days (1–90).');
   }
-  const settingsDoc = await readSettingsDoc(req);
   return writeProcurement(req, FINANCE_COLLECTIONS, async (store) => {
     const session = await resolveBillingSession(store);
     const sessionId = idOf(session);
@@ -1808,7 +1794,7 @@ export async function applyHostelMessRebate(req, studentId, { days, reason = '' 
 
 export async function checkStudentNoDuesClearance(req, studentId) {
   const store = readProcurement(req);
-  const settingsDoc = await readSettingsDoc(req);
+  const settingsDoc = await readPaymentSettings(req);
   const globalPolicies = normalizeGlobalPolicies(settingsDoc);
   const session = await resolveBillingSession(store).catch(() => null);
   const sessionId = session ? idOf(session) : null;

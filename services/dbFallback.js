@@ -24,6 +24,7 @@ const initialDb = {
   subjects: [],
   attendance: [],
   fees: [],
+  schoolFeePolicies: [],
   expenses: [],
   inventory: [],
   vendors: [],
@@ -55,7 +56,8 @@ const initialDb = {
   studentFeePlans: [],
   feeInvoices: [],
   feePayments: [],
-  feeGatewayOrders: [],
+  feePaymentRequests: [],
+  accountSubscriptions: [],
   feeRefunds: [],
   financeLedgerEntries: [],
   miscIncomes: [],
@@ -132,7 +134,6 @@ const loadData = () => {
       if (!db.studentFeePlans) db.studentFeePlans = [];
       if (!db.feeInvoices) db.feeInvoices = [];
       if (!db.feePayments) db.feePayments = [];
-      if (!db.feeGatewayOrders) db.feeGatewayOrders = [];
       if (!db.feeRefunds) db.feeRefunds = [];
       if (!db.financeLedgerEntries) db.financeLedgerEntries = [];
       if (!db.miscIncomes) db.miscIncomes = [];

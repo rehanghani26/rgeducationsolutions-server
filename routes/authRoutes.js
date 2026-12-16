@@ -2,7 +2,7 @@
 import express from "express";
 
 // 5. Middleware
-import { protect } from "../middleware/auth.js";
+import { authenticateAccount } from "../middleware/auth.js";
 
 // 8. Controllers
 import {
@@ -92,6 +92,6 @@ router.post('/refresh', refresh);
  * @desc    Get currently authenticated user profile
  * @access  Private
  */
-router.get('/me', protect, getMe);
+router.get('/me', authenticateAccount, getMe);
 
 export default router;
