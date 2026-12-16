@@ -37,7 +37,7 @@ export async function findSchoolAccess(identifier) {
   return School.findOne({
     $or: [{ _id: key }, { schoolId: key }, { schoolCode: key }, { collectionName: key.toLowerCase() }],
   })
-    .select('schoolId schoolName schoolCode collectionName address status subscriptionPlan schoolLogo schoolMotto disabledModules holdReason accessRevision aiSettings locationSettings')
+    .select('schoolId schoolName schoolCode collectionName address status subscriptionPlan accountBilling schoolLogo schoolMotto disabledModules holdReason accessRevision aiSettings locationSettings')
     .lean();
 }
 

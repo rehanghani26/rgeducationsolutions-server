@@ -57,7 +57,7 @@ const extractModule = (path = "") => {
  * @param {import('express').NextFunction} next - Express next middleware callback.
  */
 export const auditMiddleware = (req, res, next) => {
-  if (/^\/admin\/(?:operations\/|schools\/[^/]+\/(?:access|status|usage)(?:\/|$))/.test(req.path)) return next();
+  if (/^\/admin\/(?:operations\/|schools\/[^/]+\/(?:access|status|usage|subscriptions)(?:\/|$))/.test(req.path)) return next();
   const start = Date.now();
   const originalJson = res.json.bind(res);
 
@@ -79,7 +79,8 @@ export const auditMiddleware = (req, res, next) => {
         metadata: {
           statusCode: res.statusCode,
           durationMs: Date.now() - start,
-          body: !req.path.startsWith('/ai/') && ["POST", "PUT", "PATCH"].includes(req.method)
+          body: !/^\/api\/v1\/(?:ai|subscriptions|finance\/payment-requests)(?:\/|$)/.test(req.originalUrl) &&
+            ["POST", "PUT", "PATCH"].includes(req.method)
             ? sanitizeBody(req.body)
             : undefined,
         },

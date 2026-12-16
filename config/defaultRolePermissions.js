@@ -72,7 +72,7 @@ export const ALL_ACTION_BUTTONS = [
 
   // Fees & Finance
   { id: 'COLLECT_FEE', label: 'Collect Fee Payment', module: 'fees' },
-  { id: 'PAY_ONLINE_FEE', label: 'Pay Fees Online (Cashfree)', module: 'fees' },
+  { id: 'PAY_ONLINE_FEE', label: 'Report a Manual Fee Payment', module: 'fees' },
   { id: 'ADD_EXPENSE', label: 'Record New Expense', module: 'fees' },
   { id: 'EDIT_FEE_RECORD', label: 'Edit Fee Record', module: 'fees' },
   { id: 'DELETE_FEE_RECORD', label: 'Delete Fee Record', module: 'fees' },

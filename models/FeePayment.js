@@ -8,6 +8,7 @@ export const PAYMENT_TENDER_METHODS = [
   'UPI',
   'Bank Transfer',
   'Card',
+  // Retained for receipts issued before manual-only fee collection.
   'Online',
   'Cashfree',
   'Wallet Credit',

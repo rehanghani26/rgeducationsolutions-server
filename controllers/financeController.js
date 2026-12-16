@@ -1,9 +1,7 @@
 import { checkFallback } from '../config/db.js';
 import Expense from '../models/Expense.js';
 import Fee from '../models/Fee.js';
-import Student from '../models/Student.js';
 import { FallbackDb } from '../services/dbFallback.js';
-import { getPublicGatewayStatus } from '../services/cashfreeService.js';
 import { normalizeRole } from '../services/roleAccessService.js';
 import {
   addCustomFeeCharge,
@@ -26,12 +24,12 @@ import {
 import {
   clearOrBounceCheque,
   collectFeePayment,
+  submitManualPayment,
+  reviewManualPayment,
   createEnhancedExpense,
   createMiscIncome,
-  createStudentGatewayOrder,
   getFinanceDashboardSummary,
   getStudentFeeLedger,
-  handleCashfreeWebhook,
   issueFeeRefund,
   listConcessionMasters,
   listSelfChildrenFeeSummaries,
@@ -39,7 +37,6 @@ import {
   resolveAuthorizedStudentId,
   saveConcessionMaster,
   sendManualFeeReminders,
-  verifyAndSettleStudentGatewayOrder,
   verifyReceiptByToken,
   voidFeePayment,
 } from '../services/financeOperationsService.js';
@@ -50,7 +47,6 @@ import { logActivity, getRecordActivity } from '../utils/activityLogger.js';
 import { escapeRegex } from '../utils/commonUtil.js';
 import { parsePagination, paginateResult } from '../utils/paginateQuery.js';
 import {
-  sendBadRequest,
   sendCreated,
   sendError,
   sendNotFound,
@@ -354,7 +350,7 @@ export const getStudentFeeDirectory = async (req, res) => {
 export const getMyFees = async (req, res) => {
   try {
     const children = await listSelfChildrenFeeSummaries(req);
-    return sendSuccess(res, undefined, { children, gatewayStatus: getPublicGatewayStatus() });
+    return sendSuccess(res, undefined, { children });
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
   }
@@ -476,6 +472,24 @@ export const postPaymentCollection = async (req, res) => {
   }
 };
 
+export const submitFeePayment = async (req, res, next) => {
+  try {
+    const report = await submitManualPayment(req, req.body || {});
+    return sendCreated(res, 'Payment submitted for review.', { report });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const reviewFeePayment = async (req, res, next) => {
+  try {
+    const report = await reviewManualPayment(req, req.params.id, req.body || {});
+    return sendSuccess(res, 'Payment reviewed.', { report });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const updateCheque = async (req, res) => {
   try {
     const result = await clearOrBounceCheque(req, req.params.id, req.body);
@@ -523,42 +537,6 @@ export const downloadInvoicePdf = async (req, res) => {
     return res.send(buffer);
   } catch (error) {
     return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
-  }
-};
-
-export const getGatewayStatus = async (_req, res) => {
-  return sendSuccess(res, undefined, { gateway: getPublicGatewayStatus() });
-};
-
-export const createGatewayOrder = async (req, res) => {
-  try {
-    const data = await createStudentGatewayOrder(req, req.body);
-    return sendCreated(res, 'Cashfree payment session created.', data);
-  } catch (error) {
-    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
-  }
-};
-
-export const verifyGatewayOrder = async (req, res) => {
-  try {
-    const data = await verifyAndSettleStudentGatewayOrder(req, req.body?.orderId || req.params.orderId);
-    return sendSuccess(
-      res,
-      data.verified ? 'Online payment verified and receipt issued.' : 'Payment status checked.',
-      data
-    );
-  } catch (error) {
-    return sendError(res, error.statusCode ? error.message : 'Server error', error.statusCode || 500, error);
-  }
-};
-
-export const cashfreeWebhookHandler = async (req, res) => {
-  try {
-    const data = await handleCashfreeWebhook(req);
-    return res.status(200).json({ success: true, ...data });
-  } catch (error) {
-    const code = error.statusCode || 400;
-    return res.status(code).json({ success: false, message: error.message });
   }
 };
 

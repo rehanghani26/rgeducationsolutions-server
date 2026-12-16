@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -24,14 +23,6 @@ fs.renameSync = (file, target) => {
   memFiles.delete(file);
 };
 
-// Configure deterministic Cashfree sandbox env for integration verification
-process.env.PAYMENT_GATEWAY_ENABLED = 'true';
-process.env.PAYMENT_GATEWAY_PROVIDER = 'cashfree';
-process.env.PAYMENT_GATEWAY_MODE = 'sandbox';
-process.env.CASHFREE_APP_ID = 'TEST_APP_ID_12345';
-process.env.CASHFREE_SECRET_KEY = 'TEST_SECRET_KEY_ABCDEF';
-process.env.CASHFREE_BASE_URL = 'https://sandbox.cashfree.com/pg';
-process.env.CASHFREE_API_VERSION = '2025-01-01';
 
 try {
   const { default: express } = await import('express');
@@ -44,7 +35,7 @@ try {
   const financeOps = await import('../services/financeOperationsService.js');
   const pdfSvc = await import('../services/feeReceiptPdfService.js');
   const { default: financeRoutes } = await import('../routes/financeRoutes.js');
-  const { cashfreeWebhookHandler, verifyReceiptPublic } = await import('../controllers/financeController.js');
+  const { verifyReceiptPublic } = await import('../controllers/financeController.js');
 
   const schoolId = 'FIN-ENGINE-TEST';
   const adminReq = {
@@ -391,94 +382,6 @@ try {
     const updatedLoan = FallbackDb.findById('library', loan._id);
     assert.equal(updatedLoan.fineStatus, 'paid', 'Paying Fee invoice clears Library fineStatus!');
 
-    // 5. Cashfree PG 2025-01-01 Order Creation + Verify Settlement + Webhook Signature Check (mocking fetch!)
-    const originalFetch = globalThis.fetch;
-    let cfOrderCreatedId = '';
-    globalThis.fetch = async (url, init = {}) => {
-      if (String(url).endsWith('/pg/orders') && init.method === 'POST') {
-        const body = JSON.parse(init.body);
-        cfOrderCreatedId = body.order_id;
-        assert.equal(init.headers['x-api-version'], '2025-01-01');
-        assert.equal(init.headers['x-client-id'], 'TEST_APP_ID_12345');
-        return new Response(
-          JSON.stringify({
-            order_id: body.order_id,
-            cf_order_id: 'cf_ord_987',
-            payment_session_id: 'session_cf_test_xyz',
-            order_status: 'ACTIVE',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (String(url).includes(`/pg/orders/${cfOrderCreatedId}/payments`)) {
-        return new Response(
-          JSON.stringify([
-            { cf_payment_id: 'cf_pay_555', payment_status: 'SUCCESS', payment_group: 'upi' },
-          ]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      if (String(url).includes(`/pg/orders/${cfOrderCreatedId}`)) {
-        return new Response(
-          JSON.stringify({
-            order_id: cfOrderCreatedId,
-            order_status: 'PAID',
-            order_amount: 5000,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      return originalFetch(url, init);
-    };
-
-    try {
-      const gwOrder = await financeOps.createStudentGatewayOrder(adminReq, {
-        studentId: s1._id,
-        amount: 5000,
-      });
-      assert.equal(gwOrder.paymentSessionId, 'session_cf_test_xyz');
-
-      const verified = await financeOps.verifyAndSettleStudentGatewayOrder(adminReq, gwOrder.orderId);
-      assert.equal(verified.verified, true);
-      assert.equal(verified.payment.gatewayProvider, 'cashfree');
-      assert.equal(verified.payment.gatewayPaymentId, 'cf_pay_555');
-
-      // Re-verifying / webhook firing on already-settled order stays strictly idempotent (zero duplicate receipts!)
-      const webhookPayload = JSON.stringify({
-        type: 'PAYMENT_SUCCESS_WEBHOOK',
-        data: {
-          order: { order_id: gwOrder.orderId, order_amount: 5000, order_tags: { schoolId } },
-          payment: { cf_payment_id: 'cf_pay_555', payment_status: 'SUCCESS', payment_group: 'upi' },
-        },
-      });
-      const ts = String(Date.now());
-      const sig = crypto
-        .createHmac('sha256', process.env.CASHFREE_SECRET_KEY)
-        .update(`${ts}${webhookPayload}`, 'utf8')
-        .digest('base64');
-
-      const webhookReq = {
-        headers: { 'x-webhook-timestamp': ts, 'x-webhook-signature': sig },
-        get: (name) => ({ 'x-webhook-timestamp': ts, 'x-webhook-signature': sig }[name.toLowerCase()]),
-        rawBody: webhookPayload,
-        body: JSON.parse(webhookPayload),
-        ip: '127.0.0.1',
-      };
-      const webhookRes = await financeOps.handleCashfreeWebhook(webhookReq);
-      assert.equal(webhookRes.alreadySettled, true);
-
-      // Invalid HMAC signature MUST be rejected with 401!
-      await assert.rejects(
-        financeOps.handleCashfreeWebhook({
-          ...webhookReq,
-          get: (name) => (name.toLowerCase() === 'x-webhook-signature' ? 'bad-sig' : ts),
-        }),
-        { statusCode: 401 }
-      );
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-
     // 6. PDF Receipt Generation & Public QR Verify
     const receipts = FallbackDb.find('feePayments', { studentId: s1._id });
     assert.ok(receipts.length >= 2);
@@ -489,12 +392,7 @@ try {
 
     // 7. Live Express Router & Student Cross-Student Isolation (403)
     const app = express();
-    app.use(express.json({
-      verify: (r, _s, buf) => {
-        if (r.originalUrl.includes('/webhook')) r.rawBody = buf.toString('utf8');
-      },
-    }));
-    app.post('/api/v1/finance/gateway/webhook/cashfree', cashfreeWebhookHandler);
+    app.use(express.json());
     app.get('/api/v1/finance/verify-receipt/:token', verifyReceiptPublic);
     app.use('/api/v1/finance', (r, _s, next) => {
       r.schoolId = schoolId;
@@ -528,6 +426,46 @@ try {
         name: 'Principal Admin',
       });
       const adminToken = generateTokens(adminUser).accessToken;
+      const cashier = FallbackDb.create('users', { schoolId, role: 'accountant', name: 'Accounts' });
+      const cashierToken = generateTokens(cashier).accessToken;
+      async function post(path, token, body, expected) {
+        const response = await fetch(baseUrl + '/api/v1/finance/' + path, {
+          method: 'POST', body: JSON.stringify(body),
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'x-school-id': schoolId },
+        });
+        const json = await response.json();
+        assert.equal(response.status, expected, path + ' ' + json.message);
+        return json.data?.report;
+      }
+      const report = {
+        studentId: s1._id, sessionId, requestKey: 'payment-001', amount: 100, method: 'UPI', reference: 'UPI12345',
+      };
+      const current = () => FallbackDb.find('feePayments').filter(row => row.schoolId === schoolId);
+      const count = current().length;
+      await post('payments', s1Token, report, 403);
+      await post('payments', adminToken, { ...report, method: 'Online' }, 400);
+      await post('payment-requests', s1Token, { ...report, studentId: s2._id }, 403);
+      await post('payment-requests', s1Token, { ...report, amount: 10000000 }, 409);
+      const pending = await post('payment-requests', s1Token, report, 201);
+      assert.equal(pending.status, 'pending');
+      await post('payments', cashierToken, report, 409);
+      await post('payment-requests', s1Token, { ...report, amount: 1 }, 409);
+      assert.equal((await post('payment-requests', s1Token, report, 201))._id, pending._id);
+      await post('payment-requests', s1Token, { ...report, requestKey: 'duplicate' }, 409);
+      const review = 'payment-requests/' + pending._id + '/review';
+      await post(review, s1Token, { decision: 'approved' }, 403);
+      await post(review, cashierToken, { decision: 'rejected', reason: 'Check the reference' }, 200);
+      assert.equal(current().length, count);
+      const next = await post('payment-requests', s1Token, { ...report, requestKey: 'payment-002' }, 201);
+      const approve = 'payment-requests/' + next._id + '/review';
+      const approved = await post(approve, cashierToken, { decision: 'approved' }, 200);
+      assert.ok(approved.receiptNumber);
+      await post(approve, adminToken, { decision: 'approved' }, 200);
+      await post('payment-requests', s1Token, { ...report, requestKey: 'payment-003' }, 409);
+      assert.equal(current().length, count + 1, 'Only one verified receipt was issued');
+      const ledger = await financeOps.getStudentFeeLedger(adminReq, s1._id);
+      assert.equal(ledger.paymentRequests.length, 2);
+      assert.equal(ledger.paymentRequests.find(row => row._id === pending._id).reason, 'Check the reference');
       await financeOps.createEnhancedExpense(adminReq, {
         title: 'Generator Fuel',
         amount: 2500,

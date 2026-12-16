@@ -11,12 +11,12 @@ export function getCashfreeConfig() {
     : 'sandbox';
   const appId = String(process.env.CASHFREE_APP_ID || '').trim();
   const secretKey = String(process.env.CASHFREE_SECRET_KEY || '').trim();
-  const defaultBaseUrl = mode === 'production'
+  const baseUrl = mode === 'production'
     ? 'https://api.cashfree.com/pg'
     : 'https://sandbox.cashfree.com/pg';
-  const baseUrl = String(process.env.CASHFREE_BASE_URL || defaultBaseUrl).trim().replace(/\/+$/, '');
   const apiVersion = String(process.env.CASHFREE_API_VERSION || '2025-01-01').trim();
-  const webhookUrl = String(process.env.CASHFREE_WEBHOOK_URL || '').trim();
+  const webhookUrl = String(process.env.CASHFREE_WEBHOOK_URL || '').trim()
+    .replace('/finance/gateway/webhook/cashfree', '/subscriptions/webhook/cashfree');
 
   const hasCredentials =
     Boolean(appId) &&
@@ -84,31 +84,36 @@ export function normalizeGatewayPhone(rawPhone, mode = 'sandbox') {
   throw academicError('A valid 10-digit mobile number is required for online payment checkout.');
 }
 
-async function cashfreeRequest(cfg, path, { method = 'GET', body } = {}) {
+async function cashfreeRequest(cfg, path, { method = 'GET', body, idempotencyKey } = {}) {
   const response = await fetch(`${cfg.baseUrl}${path}`, {
     method,
+    signal: AbortSignal.timeout(15000),
     headers: {
       'Content-Type': 'application/json',
       'x-client-id': cfg.appId,
       'x-client-secret': cfg.secretKey,
       'x-api-version': cfg.apiVersion,
+      ...(idempotencyKey && { 'x-idempotency-key': idempotencyKey }),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
-  const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const errMsg =
-      payload?.message ||
-      payload?.error_description ||
-      `Cashfree API rejected the request (HTTP ${response.status}).`;
-    throw academicError(errMsg, response.status >= 400 && response.status < 500 ? 400 : 502);
+    const rejected = [400, 422].includes(response.status);
+    const message = rejected ? 'Checkout was rejected. Check the payment details or contact your school.'
+      : 'Unable to reach the payment provider. Please check the status again shortly.';
+    throw Object.assign(academicError(message, rejected ? 400 : 502), { providerStatus: response.status });
   }
-  return payload;
+  return response.json();
+}
+
+export function fetchCashfreeOrder(orderId) {
+  return cashfreeRequest(assertGatewayReady(), '/orders/' + encodeURIComponent(orderId));
 }
 
 export async function createCashfreeOrder({
   orderId,
+  idempotencyKey,
   amount,
   currency = 'INR',
   customer = {},
@@ -135,12 +140,9 @@ export async function createCashfreeOrder({
     order_amount: orderAmount,
     order_currency: String(currency || 'INR').toUpperCase(),
     customer_details: {
-      customer_id: String(customer.id || 'student').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48),
-      customer_name: String(customer.name || 'Student').slice(0, 100),
-      customer_email:
-        customer.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)
-          ? customer.email
-          : 'fees@rgeducationsolutions.in',
+      customer_id: String(customer.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48),
+      customer_name: String(customer.name || 'RGES user').slice(0, 100),
+      ...(customer.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email) && { customer_email: customer.email }),
       customer_phone: normalizeGatewayPhone(customer.phone, cfg.mode),
     },
     ...(Object.keys(orderMeta).length ? { order_meta: orderMeta } : {}),
@@ -148,40 +150,24 @@ export async function createCashfreeOrder({
     ...(tags && Object.keys(tags).length ? { order_tags: tags } : {}),
   };
 
-  const data = await cashfreeRequest(cfg, '/orders', { method: 'POST', body: payload });
+  const data = await cashfreeRequest(cfg, '/orders', { method: 'POST', body: payload, idempotencyKey });
   return {
-    cfg,
     orderId: data.order_id || orderId,
-    cfOrderId: data.cf_order_id ? String(data.cf_order_id) : '',
     paymentSessionId: data.payment_session_id || '',
-    orderStatus: data.order_status || 'ACTIVE',
-    raw: data,
   };
 }
 
 export async function fetchCashfreeOrderVerification(orderId) {
   const cfg = assertGatewayReady();
   const encoded = encodeURIComponent(String(orderId));
-  const [order, payments] = await Promise.all([
-    cashfreeRequest(cfg, `/orders/${encoded}`),
-    cashfreeRequest(cfg, `/orders/${encoded}/payments`).catch(() => []),
-  ]);
+  const order = await fetchCashfreeOrder(orderId);
+  const orderStatus = String(order.order_status || '').toUpperCase();
+  if (orderStatus !== 'PAID') return { order, orderStatus };
+  const payments = await cashfreeRequest(cfg, `/orders/${encoded}/payments`);
   const list = Array.isArray(payments) ? payments : [];
   const successfulPayment =
     list.find((p) => String(p.payment_status || '').toUpperCase() === 'SUCCESS') || null;
-  const latestPayment = list[0] || null;
-
-  return {
-    cfg,
-    order,
-    payments: list,
-    successfulPayment,
-    latestPayment,
-    orderStatus: String(order?.order_status || '').toUpperCase(),
-    isPaid:
-      String(order?.order_status || '').toUpperCase() === 'PAID' ||
-      Boolean(successfulPayment),
-  };
+  return { order, orderStatus, successfulPayment };
 }
 
 export function verifyCashfreeWebhookSignature({ rawBody, timestamp, signature }) {

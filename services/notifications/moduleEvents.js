@@ -1,10 +1,3 @@
-/**
- * @file moduleEvents.js
- * @description Central registry of ERP notification modules and event definitions.
- * New modules (fees, exams, homework, payroll, library, etc.) can register events here
- * and invoke dispatchNotification() without duplicating delivery logic.
- */
-
 export const NOTIFICATION_MODULES = [
   {
     key: 'attendance',
@@ -40,7 +33,7 @@ export const NOTIFICATION_MODULES = [
     key: 'fees',
     label: 'Fees & Finance',
     type: 'finance',
-    description: 'Fee due reminders, Cashfree & offline payment receipts, cheque alerts, and refunds.',
+    description: 'Fee due reminders, manual payment receipts, cheque alerts, and refunds.',
     active: true,
     defaultRoute: '/fees',
     events: {
@@ -128,7 +121,8 @@ export const NOTIFICATION_MODULES = [
     key: 'security',
     label: 'Password & Security',
     type: 'security',
-    description: 'Password change requests, review decisions, cancellations, and direct security resets.',
+    description:
+      'Password change requests, review decisions, cancellations, and direct security resets.',
     active: true,
     defaultRoute: '/settings/password-security',
     events: {
@@ -147,7 +141,11 @@ const MODULE_MAP = new Map(NOTIFICATION_MODULES.map((m) => [m.key, m]));
 export const getRegisteredModules = () => NOTIFICATION_MODULES;
 
 export const getModuleMeta = (moduleKey) =>
-  MODULE_MAP.get(String(moduleKey || '').trim().toLowerCase()) || {
+  MODULE_MAP.get(
+    String(moduleKey || '')
+      .trim()
+      .toLowerCase()
+  ) || {
     key: String(moduleKey || 'general').toLowerCase(),
     label: 'General',
     type: 'general',

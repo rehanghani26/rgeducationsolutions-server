@@ -34,7 +34,7 @@ export const getMyRolePermissions = async (req, res, next) => {
           locationSettings: req.schoolAccess.locationSettings || { enabled: true, dailyRequestLimit: null },
         }
       : null;
-    return sendSuccess(res, undefined, { role, permissions, allButtons: getRoleCatalog().allButtons, schoolControls });
+    return sendSuccess(res, undefined, { role, permissions, allButtons: getRoleCatalog().allButtons, schoolControls, subscription: req.accountSubscription });
   } catch (error) {
     return next(error);
   }

@@ -24,8 +24,14 @@ import tenantContext from "./utils/tenantContext.js";
 import { startAcademicRolloverJob } from "./services/sessionRolloverService.js";
 import { startNoticeSchedulerJob } from "./services/noticeSchedulerService.js";
 import { startFeeSchedulerJob } from "./services/feeSchedulerService.js";
+<<<<<<< HEAD
 import { getPublicGatewayStatus } from "./services/cashfreeService.js";
 import { cashfreeWebhookHandler, verifyReceiptPublic } from "./controllers/financeController.js";
+=======
+import { verifyReceiptPublic } from "./controllers/financeController.js";
+import { subscriptionWebhook } from './controllers/subscriptionController.js';
+import subscriptionRoutes from './routes/subscriptionRoutes.js';
+>>>>>>> 257880d5d4581fd7dddd82cfa4c1fd818faa597a
 
 // 8. Other internal modules (Routes)
 import adminRoutes from "./routes/adminRoutes.js";
@@ -91,7 +97,7 @@ app.use(
   express.json({
     limit: "50mb",
     verify: (req, _res, buf) => {
-      if (req.originalUrl && req.originalUrl.includes("/finance/gateway/webhook")) {
+      if (req.originalUrl?.includes("/subscriptions/webhook/cashfree")) {
         req.rawBody = buf.toString("utf8");
       }
     },
@@ -187,7 +193,7 @@ app.use("/api/v1", auditMiddleware);
 app.use("/api/v1/admin", adminRoutes);
 
 // Public / S2S Cashfree Payment Webhook & Receipt QR Verification (signature / token gated)
-app.post("/api/v1/finance/gateway/webhook/cashfree", cashfreeWebhookHandler);
+app.post("/api/v1/subscriptions/webhook/cashfree", subscriptionWebhook);
 app.get("/api/v1/finance/verify-receipt/:token", verifyReceiptPublic);
 
 // Multi-tenant resolution middleware for School ERP routes
@@ -195,6 +201,7 @@ app.use(["/api/v1", "/api"], tenantMiddleware);
 
 // Register API Routes
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/subscriptions", subscriptionRoutes);
 app.use('/api/v1/telemetry', usageRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/students", studentRoutes);

@@ -384,6 +384,7 @@ const SettingSchema = new mongoose.Schema(
       enum: ["consolidated_period", "separate_by_service"],
       default: "consolidated_period",
     },
+    feePaymentInstructions: { type: String, trim: true, maxlength: 500, default: '' },
     allowPartialPayment: {
       type: Boolean,
       default: true,
