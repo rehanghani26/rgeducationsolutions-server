@@ -24,6 +24,7 @@ import tenantContext from "./utils/tenantContext.js";
 import { startAcademicRolloverJob } from "./services/sessionRolloverService.js";
 import { startNoticeSchedulerJob } from "./services/noticeSchedulerService.js";
 import { startFeeSchedulerJob } from "./services/feeSchedulerService.js";
+import { getPublicGatewayStatus } from "./services/cashfreeService.js";
 import { cashfreeWebhookHandler, verifyReceiptPublic } from "./controllers/financeController.js";
 
 // 8. Other internal modules (Routes)
@@ -254,28 +255,39 @@ function readDeployMetadata() {
   }
 }
 
-// Health check endpoint
-app.get("/api/health", (req, res) => {
+// Health check endpoint (mounted at both /api/health and /health for reverse-proxy compatibility)
+app.get(["/api/health", "/health"], (req, res) => {
   const dbStatus = getDbState();
   const deployMeta = readDeployMetadata();
   const commit = deployMeta?.commit || process.env.DEPLOY_SHA || null;
   const shortCommit =
     deployMeta?.shortCommit || (commit ? String(commit).slice(0, 7) : null);
   const slot = deployMeta?.slot || process.env.DEPLOY_SLOT || null;
+  const environment =
+    deployMeta?.environment || process.env.DEPLOY_ENV || process.env.NODE_ENV || "development";
+  const gateway = getPublicGatewayStatus();
 
   return res.json({
     status: "healthy",
     timestamp: new Date().toISOString(),
+    environment,
     database: dbStatus.isConnected
       ? "MongoDB Connected"
       : "Fallback Engine (Active JSON File)",
     dbDetail: dbStatus,
+    paymentGateway: {
+      enabled: gateway.enabled,
+      provider: gateway.provider,
+      mode: gateway.mode,
+      configured: gateway.configured,
+    },
     ...(commit || slot
       ? {
           deploy: {
             commit,
             shortCommit,
             slot,
+            environment,
             port: Number(PORT),
             deployedAt: deployMeta?.deployedAt || null,
           },

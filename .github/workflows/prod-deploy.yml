@@ -1,0 +1,235 @@
+name: Deploy Production / Staging (Blue-Green)
+
+on:
+  push:
+    branches:
+      - prod
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target GitHub Environment to deploy"
+        type: choice
+        required: true
+        default: production
+        options:
+          - production
+          - staging
+      target_ref:
+        description: "Optional commit SHA or branch to deploy (defaults to pushed branch)"
+        type: string
+        required: false
+        default: ""
+      allow_rollback:
+        description: "Allow deploying an older commit than what is currently live"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'production' }}-bluegreen
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Blue-Green Deploy (${{ github.event.inputs.environment || 'production' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.event.inputs.environment || 'production' }}
+      url: https://${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || vars.PROD_DOMAIN || secrets.PROD_DOMAIN || 'api.rgeducationsolutions.in' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies and run full test suite
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          find . -maxdepth 4 -name '*.js' -not -path './node_modules/*' -not -path './uploads/*' -print0 | xargs -0 -P 4 -n 1 node --check
+          node --test tests/*.test.js
+
+      - name: Resolve target deployment SHA and branch
+        id: target
+        env:
+          TARGET_REF: ${{ inputs.target_ref }}
+          DEFAULT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          ALLOW_ROLLBACK_INPUT: ${{ inputs.allow_rollback }}
+          DEPLOY_ENV_INPUT: ${{ github.event.inputs.environment }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TARGET_REF" ]; then
+            resolved=$(git rev-parse --verify "${TARGET_REF}^{commit}")
+          else
+            resolved=$(git rev-parse --verify "${DEFAULT_SHA}^{commit}")
+          fi
+          case "$resolved" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;;
+            *) echo "::error::Invalid resolved SHA: $resolved"; exit 1 ;;
+          esac
+          allow_rb="false"
+          if [ "$ALLOW_ROLLBACK_INPUT" = "true" ]; then
+            allow_rb="true"
+          fi
+          deploy_env="${DEPLOY_ENV_INPUT:-production}"
+          echo "sha=$resolved" >> "$GITHUB_OUTPUT"
+          echo "branch=${REF_NAME:-main}" >> "$GITHUB_OUTPUT"
+          echo "allow_rollback=$allow_rb" >> "$GITHUB_OUTPUT"
+          echo "deploy_env=$deploy_env" >> "$GITHUB_OUTPUT"
+          echo "Resolved deployment SHA: $resolved (env=$deploy_env, branch=${REF_NAME:-main}, allow_rollback=$allow_rb)"
+
+      - name: Validate deployment secrets and target domain
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST || secrets.PROD_LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER || secrets.PROD_LIGHTSAIL_USER }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY || secrets.PROD_LIGHTSAIL_SSH_KEY }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || vars.PROD_DOMAIN || secrets.PROD_DOMAIN }}
+        run: |
+          missing=0
+          if [ -z "$LIGHTSAIL_HOST" ]; then echo "::error::Missing secret LIGHTSAIL_HOST (or PROD_LIGHTSAIL_HOST)"; missing=1; fi
+          if [ -z "$LIGHTSAIL_USER" ]; then echo "::error::Missing secret LIGHTSAIL_USER (or PROD_LIGHTSAIL_USER)"; missing=1; fi
+          if [ -z "$LIGHTSAIL_SSH_KEY" ]; then echo "::error::Missing secret LIGHTSAIL_SSH_KEY (or PROD_LIGHTSAIL_SSH_KEY)"; missing=1; fi
+          if [ -z "$APP_DOMAIN" ]; then echo "::error::Missing variable/secret APP_DOMAIN (or PROD_DOMAIN) for the target Blue-Green server"; missing=1; fi
+          exit $missing
+
+      - name: Configure SSH
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST || secrets.PROD_LIGHTSAIL_HOST }}
+          LIGHTSAIL_SSH_KEY: ${{ secrets.LIGHTSAIL_SSH_KEY || secrets.PROD_LIGHTSAIL_SSH_KEY }}
+        run: |
+          host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$LIGHTSAIL_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$host" >> ~/.ssh/known_hosts
+
+      - name: Execute zero-downtime Blue-Green deploy (${{ steps.target.outputs.deploy_env }})
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST || secrets.PROD_LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER || secrets.PROD_LIGHTSAIL_USER }}
+          DEPLOY_ENV: ${{ steps.target.outputs.deploy_env }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || vars.PROD_DOMAIN || secrets.PROD_DOMAIN }}
+          VERIFY_SCHEME: ${{ vars.VERIFY_SCHEME || 'https' }}
+          BLUE_PORT: ${{ vars.BLUE_PORT || '5001' }}
+          GREEN_PORT: ${{ vars.GREEN_PORT || '5002' }}
+          SHARED_DIR: ${{ vars.SHARED_DIR || '' }}
+          DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT || '' }}
+          UPSTREAM_CONF: ${{ vars.UPSTREAM_CONF || '' }}
+          UPSTREAM_NAME: ${{ vars.UPSTREAM_NAME || '' }}
+          PM2_PREFIX: ${{ vars.PM2_PREFIX || '' }}
+          DEPLOY_BRANCH: ${{ steps.target.outputs.branch }}
+          DEPLOY_SHA: ${{ steps.target.outputs.sha }}
+          ALLOW_ROLLBACK: ${{ steps.target.outputs.allow_rollback }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          ENV_FILE_RAW: ${{ secrets.ENV_FILE || secrets.PROD_ENV_FILE }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ secrets.JWT_REFRESH_SECRET }}
+          CLIENT_ORIGIN: ${{ vars.CLIENT_ORIGIN || secrets.CLIENT_ORIGIN }}
+          PAYMENT_GATEWAY_ENABLED: ${{ vars.PAYMENT_GATEWAY_ENABLED || secrets.PAYMENT_GATEWAY_ENABLED }}
+          PAYMENT_GATEWAY_PROVIDER: ${{ vars.PAYMENT_GATEWAY_PROVIDER || secrets.PAYMENT_GATEWAY_PROVIDER }}
+          PAYMENT_GATEWAY_MODE: ${{ vars.PAYMENT_GATEWAY_MODE || secrets.PAYMENT_GATEWAY_MODE }}
+          CASHFREE_APP_ID: ${{ secrets.CASHFREE_APP_ID }}
+          CASHFREE_SECRET_KEY: ${{ secrets.CASHFREE_SECRET_KEY }}
+          CASHFREE_BASE_URL: ${{ vars.CASHFREE_BASE_URL || secrets.CASHFREE_BASE_URL }}
+          CASHFREE_API_VERSION: ${{ vars.CASHFREE_API_VERSION || secrets.CASHFREE_API_VERSION }}
+          CASHFREE_WEBHOOK_URL: ${{ vars.CASHFREE_WEBHOOK_URL || secrets.CASHFREE_WEBHOOK_URL }}
+          AWS_LOCATION_API_KEY: ${{ secrets.AWS_LOCATION_API_KEY }}
+          AWS_LOCATION_REGION: ${{ vars.AWS_LOCATION_REGION || secrets.AWS_LOCATION_REGION }}
+          GOOGLE_MAPS_SERVER_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
+        run: |
+          set -euo pipefail
+          host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
+          user="$(printf '%s' "$LIGHTSAIL_USER" | tr -d '\r\n ')"
+          ENV_FILE_B64=""
+          if [ -n "${ENV_FILE_RAW}" ]; then
+            ENV_FILE_B64="$(printf '%s' "$ENV_FILE_RAW" | base64 -w 0)"
+          fi
+          ENV_OVERRIDES_JSON_B64="$(python3 -c '
+          import base64, json, os
+          keys = [
+            "MONGODB_URI", "JWT_SECRET", "JWT_REFRESH_SECRET", "CLIENT_ORIGIN",
+            "PAYMENT_GATEWAY_ENABLED", "PAYMENT_GATEWAY_PROVIDER", "PAYMENT_GATEWAY_MODE",
+            "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY", "CASHFREE_BASE_URL",
+            "CASHFREE_API_VERSION", "CASHFREE_WEBHOOK_URL",
+            "AWS_LOCATION_API_KEY", "AWS_LOCATION_REGION", "GOOGLE_MAPS_SERVER_KEY",
+          ]
+          payload = {k: os.environ.get(k, "") for k in keys if os.environ.get(k, "").strip()}
+          print(base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii"))
+          ')"
+          {
+            printf 'export ENV_FILE_B64=%q\n' "$ENV_FILE_B64"
+            printf 'export ENV_OVERRIDES_JSON_B64=%q\n' "$ENV_OVERRIDES_JSON_B64"
+            printf 'export DEPLOY_ENV=%q APP_DOMAIN=%q VERIFY_SCHEME=%q BLUE_PORT=%q GREEN_PORT=%q\n' \
+              "$DEPLOY_ENV" "$APP_DOMAIN" "$VERIFY_SCHEME" "$BLUE_PORT" "$GREEN_PORT"
+            if [ -n "$SHARED_DIR" ]; then printf 'export SHARED_DIR=%q\n' "$SHARED_DIR"; fi
+            if [ -n "$DEPLOY_ROOT" ]; then printf 'export DEPLOY_ROOT=%q\n' "$DEPLOY_ROOT"; fi
+            if [ -n "$UPSTREAM_CONF" ]; then printf 'export UPSTREAM_CONF=%q\n' "$UPSTREAM_CONF"; fi
+            if [ -n "$UPSTREAM_NAME" ]; then printf 'export UPSTREAM_NAME=%q\n' "$UPSTREAM_NAME"; fi
+            if [ -n "$PM2_PREFIX" ]; then printf 'export PM2_PREFIX=%q\n' "$PM2_PREFIX"; fi
+            printf 'export DEPLOY_BRANCH=%q DEPLOY_SHA=%q ALLOW_ROLLBACK=%q GITHUB_EVENT_NAME=%q GITHUB_RUN_ATTEMPT=%q REPO_URL=%q\n' \
+              "$DEPLOY_BRANCH" "$DEPLOY_SHA" "$ALLOW_ROLLBACK" "$GITHUB_EVENT_NAME" "$GITHUB_RUN_ATTEMPT" "https://github.com/${GITHUB_REPOSITORY}.git"
+            cat .github/scripts/deploy-blue-green.sh
+          } | tr -d '\r' | \
+            ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "${user}@${host}" "bash -s"
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+      - name: Verify external health and route checks
+        env:
+          EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || vars.PROD_DOMAIN || secrets.PROD_DOMAIN }}
+          VERIFY_SCHEME: ${{ vars.VERIFY_SCHEME || 'https' }}
+        run: |
+          set -euo pipefail
+          sleep 2
+
+          echo "Checking Nginx gateway liveness..."
+          gw_code=$(curl -sS -o /tmp/gw.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/gateway-health")
+          cat /tmp/gw.json && echo ""
+          [ "$gw_code" = "200" ]
+
+          echo "Checking /health (app + MongoDB + commit $EXPECTED_SHA)..."
+          for attempt in $(seq 1 6); do
+            health_code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/health" || true)
+            cat /tmp/health.json && echo ""
+            if [ "$health_code" = "200" ] && python3 -c "import json, os; d=json.load(open('/tmp/health.json')); assert d.get('status')=='healthy' and d.get('dbDetail',{}).get('isConnected') is True and (d.get('deploy') or {}).get('commit') == os.environ['EXPECTED_SHA']"; then
+              echo "External health & commit check passed on attempt $attempt!"
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "::error::External health or commit check failed (status=$health_code, expected=$EXPECTED_SHA)"
+              exit 1
+            fi
+            sleep 3
+          done
+
+          echo "Checking public setup endpoint..."
+          api_code=$(curl -sS -o /tmp/setup.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/auth/setup-status")
+          cat /tmp/setup.json && echo ""
+          [ "$api_code" = "200" ]
+
+          echo "Checking protected Notice, Library, Finance Gateway & Config routes (expect 401, never 404)..."
+          roles_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/notices/roles")
+          library_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/erp/library/workspace")
+          fin_gw_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/gateway/status")
+          fin_cfg_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/config")
+          echo "notices=$roles_code library=$library_code finance/gateway=$fin_gw_code finance/config=$fin_cfg_code"
+          [ "$roles_code" = "401" ]
+          [ "$library_code" = "401" ]
+          [ "$fin_gw_code" = "401" ]
+          [ "$fin_cfg_code" = "401" ]

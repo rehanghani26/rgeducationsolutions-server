@@ -23,9 +23,12 @@ concurrency:
 
 jobs:
   deploy:
-    name: Blue-Green Deploy to Lightsail
+    name: Blue-Green Deploy to Lightsail (Dev)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment:
+      name: dev
+      url: https://${{ vars.APP_DOMAIN || 'api.rgeducationsolutions.in' }}
 
     steps:
       - name: Checkout repository
@@ -44,10 +47,7 @@ jobs:
           set -euo pipefail
           npm ci --no-audit --no-fund
           find . -maxdepth 4 -name '*.js' -not -path './node_modules/*' -not -path './uploads/*' -print0 | xargs -0 -P 4 -n 1 node --check
-          node tests/address.test.js
-          node tests/notices.test.js
-          node tests/library.test.js
-          node tests/transport.test.js
+          node --test tests/*.test.js
 
       - name: Resolve target deployment SHA
         id: target
@@ -98,20 +98,61 @@ jobs:
           chmod 600 ~/.ssh/lightsail_key
           ssh-keyscan -H "$host" >> ~/.ssh/known_hosts
 
-      - name: Execute zero-downtime Blue-Green deploy on Lightsail
+      - name: Execute zero-downtime Blue-Green deploy on Lightsail (Dev)
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || 'api.rgeducationsolutions.in' }}
+          VERIFY_SCHEME: ${{ vars.VERIFY_SCHEME || 'https' }}
+          BLUE_PORT: ${{ vars.BLUE_PORT || '5001' }}
+          GREEN_PORT: ${{ vars.GREEN_PORT || '5002' }}
           DEPLOY_SHA: ${{ steps.target.outputs.sha }}
           ALLOW_ROLLBACK: ${{ steps.target.outputs.allow_rollback }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          ENV_FILE_RAW: ${{ secrets.ENV_FILE }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          JWT_REFRESH_SECRET: ${{ secrets.JWT_REFRESH_SECRET }}
+          CLIENT_ORIGIN: ${{ vars.CLIENT_ORIGIN || secrets.CLIENT_ORIGIN }}
+          PAYMENT_GATEWAY_ENABLED: ${{ vars.PAYMENT_GATEWAY_ENABLED || secrets.PAYMENT_GATEWAY_ENABLED }}
+          PAYMENT_GATEWAY_PROVIDER: ${{ vars.PAYMENT_GATEWAY_PROVIDER || secrets.PAYMENT_GATEWAY_PROVIDER }}
+          PAYMENT_GATEWAY_MODE: ${{ vars.PAYMENT_GATEWAY_MODE || secrets.PAYMENT_GATEWAY_MODE }}
+          CASHFREE_APP_ID: ${{ secrets.CASHFREE_APP_ID }}
+          CASHFREE_SECRET_KEY: ${{ secrets.CASHFREE_SECRET_KEY }}
+          CASHFREE_BASE_URL: ${{ vars.CASHFREE_BASE_URL || secrets.CASHFREE_BASE_URL }}
+          CASHFREE_API_VERSION: ${{ vars.CASHFREE_API_VERSION || secrets.CASHFREE_API_VERSION }}
+          CASHFREE_WEBHOOK_URL: ${{ vars.CASHFREE_WEBHOOK_URL || secrets.CASHFREE_WEBHOOK_URL }}
+          AWS_LOCATION_API_KEY: ${{ secrets.AWS_LOCATION_API_KEY }}
+          AWS_LOCATION_REGION: ${{ vars.AWS_LOCATION_REGION || secrets.AWS_LOCATION_REGION }}
+          GOOGLE_MAPS_SERVER_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
         run: |
+          set -euo pipefail
           host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
           user="$(printf '%s' "$LIGHTSAIL_USER" | tr -d '\r\n ')"
-          tr -d '\r' < .github/scripts/deploy-blue-green.sh | \
+          ENV_FILE_B64=""
+          if [ -n "${ENV_FILE_RAW}" ]; then
+            ENV_FILE_B64="$(printf '%s' "$ENV_FILE_RAW" | base64 -w 0)"
+          fi
+          ENV_OVERRIDES_JSON_B64="$(python3 -c '
+          import base64, json, os
+          keys = [
+            "MONGODB_URI", "JWT_SECRET", "JWT_REFRESH_SECRET", "CLIENT_ORIGIN",
+            "PAYMENT_GATEWAY_ENABLED", "PAYMENT_GATEWAY_PROVIDER", "PAYMENT_GATEWAY_MODE",
+            "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY", "CASHFREE_BASE_URL",
+            "CASHFREE_API_VERSION", "CASHFREE_WEBHOOK_URL",
+            "AWS_LOCATION_API_KEY", "AWS_LOCATION_REGION", "GOOGLE_MAPS_SERVER_KEY",
+          ]
+          payload = {k: os.environ.get(k, "") for k in keys if os.environ.get(k, "").strip()}
+          print(base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii"))
+          ')"
+          {
+            printf 'export ENV_FILE_B64=%q\n' "$ENV_FILE_B64"
+            printf 'export ENV_OVERRIDES_JSON_B64=%q\n' "$ENV_OVERRIDES_JSON_B64"
+            cat .github/scripts/deploy-blue-green.sh
+          } | tr -d '\r' | \
             ssh -i ~/.ssh/lightsail_key -o BatchMode=yes -o ConnectTimeout=15 "${user}@${host}" \
-              "DEPLOY_BRANCH=dev DEPLOY_SHA='${DEPLOY_SHA}' ALLOW_ROLLBACK='${ALLOW_ROLLBACK}' GITHUB_EVENT_NAME='${GITHUB_EVENT_NAME}' GITHUB_RUN_ATTEMPT='${GITHUB_RUN_ATTEMPT}' bash -s"
+              "DEPLOY_ENV=dev APP_DOMAIN='${APP_DOMAIN}' VERIFY_SCHEME='${VERIFY_SCHEME}' BLUE_PORT='${BLUE_PORT}' GREEN_PORT='${GREEN_PORT}' DEPLOY_BRANCH=dev DEPLOY_SHA='${DEPLOY_SHA}' ALLOW_ROLLBACK='${ALLOW_ROLLBACK}' GITHUB_EVENT_NAME='${GITHUB_EVENT_NAME}' GITHUB_RUN_ATTEMPT='${GITHUB_RUN_ATTEMPT}' REPO_URL='https://github.com/${GITHUB_REPOSITORY}.git' bash -s"
 
       - name: Clean up SSH key
         if: always()
@@ -120,38 +161,44 @@ jobs:
       - name: Verify external HTTPS health and route checks
         env:
           EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || secrets.APP_DOMAIN || 'api.rgeducationsolutions.in' }}
+          VERIFY_SCHEME: ${{ vars.VERIFY_SCHEME || 'https' }}
         run: |
           set -euo pipefail
           sleep 2
 
           echo "Checking Nginx gateway liveness..."
-          gw_code=$(curl -sS -o /tmp/gw.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/gateway-health)
+          gw_code=$(curl -sS -o /tmp/gw.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/gateway-health")
           cat /tmp/gw.json && echo ""
           [ "$gw_code" = "200" ]
 
           echo "Checking /health (app + MongoDB + commit $EXPECTED_SHA)..."
           for attempt in $(seq 1 6); do
-            health_code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/health || true)
+            health_code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/health" || true)
             cat /tmp/health.json && echo ""
             if [ "$health_code" = "200" ] && python3 -c "import json, os; d=json.load(open('/tmp/health.json')); assert d.get('status')=='healthy' and d.get('dbDetail',{}).get('isConnected') is True and (d.get('deploy') or {}).get('commit') == os.environ['EXPECTED_SHA']"; then
               echo "External health & commit check passed on attempt $attempt!"
               break
             fi
             if [ "$attempt" -eq 6 ]; then
-              echo "::error::External HTTPS health or commit check failed (status=$health_code, expected=$EXPECTED_SHA)"
+              echo "::error::External health or commit check failed (status=$health_code, expected=$EXPECTED_SHA)"
               exit 1
             fi
             sleep 3
           done
 
           echo "Checking public API endpoint..."
-          api_code=$(curl -sS -o /tmp/setup.json -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/auth/setup-status)
+          api_code=$(curl -sS -o /tmp/setup.json -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/auth/setup-status")
           cat /tmp/setup.json && echo ""
           [ "$api_code" = "200" ]
 
-          echo "Checking protected Notice Board & Library routes are mounted (expect 401, never 404)..."
-          roles_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/notices/roles)
-          library_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 https://api.rgeducationsolutions.in/api/v1/erp/library/workspace)
-          echo "notices/roles=$roles_code library/workspace=$library_code"
+          echo "Checking protected Notice, Library, Finance Gateway & Config routes (expect 401, never 404)..."
+          roles_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/notices/roles")
+          library_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/erp/library/workspace")
+          fin_gw_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/gateway/status")
+          fin_cfg_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/config")
+          echo "notices=$roles_code library=$library_code finance/gateway=$fin_gw_code finance/config=$fin_cfg_code"
           [ "$roles_code" = "401" ]
           [ "$library_code" = "401" ]
+          [ "$fin_gw_code" = "401" ]
+          [ "$fin_cfg_code" = "401" ]
