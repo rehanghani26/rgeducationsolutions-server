@@ -29,6 +29,7 @@ import {
 } from "../middleware/platformAdmin.js";
 import { resolveAddress, reverseAddress, suggestAddresses } from "../services/addressLookup.js";
 import { sendError, sendSuccess } from "../utils/responseUtil.js";
+import { listSchoolEmailUsage, readSchoolEmails, updateSchoolEmailPolicy } from '../controllers/platformEmailController.js';
 
 const router = express.Router();
 
@@ -37,6 +38,9 @@ router.post('/login', adminLogin);
 router.use(requirePlatformAdmin);
 router.get('/subscriptions', getSubscriptions);
 router.get('/operations/usage', getOperationsUsage);
+router.get('/operations/email', listSchoolEmailUsage);
+router.get('/schools/:id/email', readSchoolEmails);
+router.patch('/schools/:id/email', requirePlatformAccessWrite, updateSchoolEmailPolicy);
 
 router.get('/addresses', async (req, res) => {
   try {

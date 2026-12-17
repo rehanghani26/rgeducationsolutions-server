@@ -13,6 +13,10 @@ import * as hostel from "../controllers/hostelController.js";
 import * as library from "../controllers/libraryController.js";
 import * as transport from "../controllers/transportController.js";
 import noticeRoutes from "./noticeRoutes.js";
+import {
+  readEmailSettings, updateEmailSettings, previewEmailSettings, testEmailSettings,
+  listMailRecipients, reviewSchoolMail, sendSchoolMailBatch,
+} from "../controllers/emailConfigurationController.js";
 
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
@@ -196,6 +200,14 @@ router.get('/notifications', protect, requireNotificationsRead, getNotifications
 
 // System settings Routes
 router.get('/settings', protect, requireRoleAccess('settings'), getSettings);
+const manageEmailSettings = requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin');
+router.get('/settings/email', protect, manageEmailSettings, readEmailSettings);
+router.put('/settings/email', protect, manageEmailSettings, updateEmailSettings);
+router.post('/settings/email/preview', protect, manageEmailSettings, previewEmailSettings);
+router.post('/settings/email/test', protect, manageEmailSettings, testEmailSettings);
+router.get('/settings/email/recipients', protect, manageEmailSettings, listMailRecipients);
+router.post('/settings/email/mailings', protect, manageEmailSettings, reviewSchoolMail);
+router.post('/settings/email/mailings/:id/send', protect, manageEmailSettings, sendSchoolMailBatch);
 router.get('/school', protect, getSchoolProfile);
 router.put(
   '/settings',

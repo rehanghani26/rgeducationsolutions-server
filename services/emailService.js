@@ -1,5 +1,10 @@
 // 1. External packages
 import nodemailer from "nodemailer";
+import { fillEmailTemplate } from "./notifications/emailConfiguration.js";
+import { trackSchoolEmail } from "./schoolEmailService.js";
+import tenantContext from "../utils/tenantContext.js";
+import { activeEmailTemplate } from "./notifications/emailTypes.js";
+import { getTenantNotificationSettings } from "./notifications/tenantSettings.js";
 
 /**
  * @file emailService.js
@@ -165,7 +170,7 @@ const renderOtpEmailHtml = ({
  * @param {string} [params.from] - Sender address override
  * @returns {Promise<{ success: boolean, id: string }>}
  */
-export async function sendEmail({ to, subject, html, text, from }) {
+export async function sendEmail({ to, subject, html, text, from, schoolId, event = "notification" }) {
   const sender = from || process.env.EMAIL_FROM;
   if (!sender) {
     throw new Error("AWS SES sender address missing: set EMAIL_FROM in .env");
@@ -176,14 +181,18 @@ export async function sendEmail({ to, subject, html, text, from }) {
     : sender;
 
   try {
-    const transporter = getTransporter();
-    const info = await transporter.sendMail({
+    const submit = () => getTransporter().sendMail({
       from: senderWithCurrentBrand,
       to: Array.isArray(to) ? to.join(", ") : to,
       subject,
       html,
       ...(text ? { text } : {}),
     });
+    // Registration can precede school provisioning. All tenant mail passes through the quota gate.
+    const isPlatformRegistration = event === "platform.registration_otp" && !schoolId && !tenantContext.getSchoolId();
+    const info = isPlatformRegistration ? await submit() : await trackSchoolEmail({
+      schoolId, event, to, subject, sender: senderWithCurrentBrand, sensitiveSubject: event.endsWith("_otp"),
+    }, submit);
 
     return { success: true, id: info.messageId };
   } catch (error) {
@@ -216,7 +225,7 @@ export async function sendOtpEmail({ to, name, otp }) {
     outro: "If you did not initiate this setup request, you can safely ignore this email.",
   });
 
-  return await sendEmail({ to, subject, html });
+  return await sendEmail({ to, subject, html, event: "platform.registration_otp" });
 }
 
 /**
@@ -228,23 +237,14 @@ export async function sendOtpEmail({ to, name, otp }) {
  * @param {string} params.otp - 6-digit OTP code
  * @returns {Promise<{ success: boolean, id: string }>}
  */
-export async function sendStudentOtpEmail({ to, name = "Student", otp }) {
-  const safeName = escapeHtml(name);
-  const subject = `🔐 ${otp} is your RGES Student Email Verification Code`;
-
-  const html = renderOtpEmailHtml({
-    title: "RGES Student Verification",
-    heading: "Verify Student Email",
-    bodyParagraphs: [
-      `Hello${safeName ? ` <strong>${safeName}</strong>` : ""},`,
-      "A request was made to verify this email address for student registration/profile update. Please use the 6-digit verification code below to complete email verification:",
-    ],
-    otp,
-    otpNote: "Valid for 10 minutes",
-    outro: "If you did not request this verification code, please ignore this email.",
+export async function sendStudentOtpEmail({ to, name = "Student", otp, schoolId }) {
+  const settings = await getTenantNotificationSettings(schoolId);
+  const mail = renderNotificationEmail({
+    template: activeEmailTemplate(settings.emailConfiguration, 'verification'), schoolName: settings.schoolName,
+    title: 'Verify your email', module: 'Student verification', message: 'Verify your student email address.',
+    values: { name: name || 'Student', otp, minutes: '10' },
   });
-
-  return await sendEmail({ to, subject, html });
+  return sendEmail({ to, ...mail, schoolId, event: "student.verification_otp" });
 }
 
 export const isEmailConfigured = () =>
@@ -258,8 +258,9 @@ export const isEmailConfigured = () =>
 /**
  * Sends a modular ERP notification email via AWS SES SMTP.
  */
-export async function sendNotificationEmail({
-  to,
+export function renderNotificationEmail({
+  template,
+  values = {},
   schoolName = "RGES",
   title,
   message,
@@ -268,21 +269,24 @@ export async function sendNotificationEmail({
   actionUrl = "",
   details = [],
 }) {
-  if (!to || !isEmailConfigured()) {
-    return { success: false, skipped: true };
-  }
-
-  const safeTitle = escapeHtml(title);
-  const safeMessage = escapeHtml(message);
   const senderName = schoolName || "RGES";
+  const content = fillEmailTemplate(template, { name: 'School community', ...values, school: senderName, title, message, module });
+  const safeTitle = escapeHtml(content.heading);
+  let safeMessage = escapeHtml(content.body).replace(/\r?\n/g, '<br>');
+  const code = String(values.otp || '');
+  if (/^\d{6}$/.test(code)) {
+    safeMessage = safeMessage.split(code).join(`<strong style="display:inline-block;letter-spacing:3px;padding:2px 8px;border-radius:4px;background:#ffedd5;color:#7c2d12;">${code}</strong>`);
+  }
   const safeSchool = escapeHtml(senderName);
   const safeModule = escapeHtml(String(module || "general").toUpperCase());
-  const priorityColor =
-    priority === "urgent"
-      ? "#ef4444"
-      : priority === "high"
-        ? "#f97316"
-        : "#4f46e5";
+  const dark = template?.style === '4';
+  const ink = dark ? '#faf7f2' : '#292524';
+  const muted = dark ? '#e7e5e4' : '#57534e';
+  const letter = template?.style === '2';
+  const centered = template?.style === '3';
+  const ruled = template?.style === '5';
+  const card = dark ? '#292524' : letter ? '#fffaf1' : '#ffffff';
+  const band = ({ '2': '#1c1917', '3': '#f59e0b', '4': '#fb923c', '5': '#a8a29e' })[template?.style] || '#f97316';
 
   const rawOrigins = String(process.env.CLIENT_ORIGIN || "")
     .split(",")
@@ -303,8 +307,8 @@ export async function sendNotificationEmail({
         .map(
           (d) =>
             `<tr>
-              <td style="padding:8px 12px;border-bottom:1px solid #1f2937;color:#94a3b8;font-size:13px;width:36%;">${escapeHtml(d.label)}</td>
-              <td style="padding:8px 12px;border-bottom:1px solid #1f2937;color:#f8fafc;font-size:13px;font-weight:600;">${escapeHtml(d.value)}</td>
+              <td style="padding:8px 12px;border-bottom:1px solid #e7e0d6;color:${muted};font-size:13px;width:36%;">${escapeHtml(d.label)}</td>
+              <td style="padding:8px 12px;border-bottom:1px solid #e7e0d6;color:${ink};font-size:13px;font-weight:600;">${escapeHtml(d.value)}</td>
             </tr>`
         )
         .join("")
@@ -317,42 +321,41 @@ export async function sendNotificationEmail({
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${safeTitle}</title>
+    <style>@media(max-width:480px){body{padding:8px!important}.email-card{padding:16px!important}}</style>
   </head>
-  <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#0b0f19;margin:0;padding:24px;color:#f1f5f9;">
-    <div style="max-width:560px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:16px;padding:32px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.45);">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-        <span style="display:inline-block;background:#f97316;color:#ffffff;font-weight:800;font-size:12px;letter-spacing:0.8px;padding:5px 12px;border-radius:8px;">${safeSchool}</span>
-        <span style="display:inline-block;background:${priorityColor}22;color:${priorityColor};border:1px solid ${priorityColor}55;font-weight:700;font-size:11px;padding:4px 10px;border-radius:999px;">${safeModule}</span>
+  <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#faf7f2;margin:0;padding:24px;color:${ink};">
+    <div class="email-card" style="max-width:560px;margin:0 auto;background:${card};border:1px solid #e7e0d6;${letter ? 'border-left' : 'border-top'}:5px solid ${band};border-radius:${ruled || letter ? 4 : 16}px;padding:32px;overflow-wrap:anywhere;word-wrap:break-word;text-align:${centered ? 'center' : 'left'};">
+      <div style="margin-bottom:20px;${ruled ? 'border-bottom:1px solid #d6cdc0;padding-bottom:16px;' : ''}">
+        <span style="display:inline-block;background:#c2410c;color:#ffffff;font-weight:800;font-size:12px;letter-spacing:0.8px;padding:5px 12px;border-radius:8px;">${safeSchool}</span>
+        <span style="display:inline-block;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;font-weight:700;font-size:11px;padding:4px 10px;border-radius:999px;">${safeModule}</span>
       </div>
-      <h1 style="font-size:20px;font-weight:700;color:#ffffff;margin:0 0 12px 0;">${safeTitle}</h1>
-      <p style="font-size:14px;line-height:1.65;color:#cbd5e1;margin:0 0 20px 0;">${safeMessage}</p>
+      <h1 style="font-size:${letter ? 26 : 22}px;${letter ? 'font-family:Georgia,serif;' : ''}font-weight:700;color:${ink};margin:0 0 12px 0;">${safeTitle}</h1>
+      <p style="font-size:14px;line-height:1.65;color:${muted};margin:0 0 20px 0;">${safeMessage}</p>
       ${
         detailRows
-          ? `<table style="width:100%;border-collapse:collapse;background:#0f172a;border:1px solid #1e293b;border-radius:12px;overflow:hidden;margin:0 0 22px 0;">${detailRows}</table>`
+          ? `<table style="width:100%;table-layout:fixed;border-collapse:collapse;background:${dark ? '#1c1917' : '#faf7f2'};border:1px solid #1e293b;border-radius:12px;overflow:hidden;margin:0 0 22px 0;">${detailRows}</table>`
           : ""
       }
       ${
-        fullActionLink
+        fullActionLink && content.button
           ? `<div style="margin:24px 0 8px 0;">
-              <a href="${escapeHtml(fullActionLink)}" style="display:inline-block;background:#f97316;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;padding:11px 20px;border-radius:10px;">Open in Portal</a>
+              <a href="${escapeHtml(fullActionLink)}" style="display:inline-block;background:#c2410c;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;padding:11px 20px;border-radius:10px;">${escapeHtml(content.button)}</a>
             </div>`
           : ""
       }
-      <div style="border-top:1px solid #1f2937;padding-top:18px;margin-top:24px;font-size:12px;color:#64748b;">
-        This automated alert was delivered through RGES by rgeducationSolutions. You can manage notification channels in System Settings.
-      </div>
+      ${content.footer ? `<div style="border-top:1px solid #e7e0d6;padding-top:18px;margin-top:24px;font-size:12px;color:${muted};">${escapeHtml(content.footer).replace(/\r?\n/g, '<br>')}</div>` : ''}
     </div>
   </body>
   </html>`;
 
-  const text = `${title}\n\n${message}${
-    fullActionLink ? `\n\nView details: ${fullActionLink}` : ""
-  }`;
+  const detailText = (Array.isArray(details) ? details : []).filter(d => d?.label && d.value != null && d.value !== '')
+    .map(d => `${d.label}: ${d.value}`).join('\n');
+  const text = [content.heading, content.body, detailText, fullActionLink && content.button && `${content.button}: ${fullActionLink}`, content.footer]
+    .filter(Boolean).join('\n\n');
+  return { subject: content.subject.replace(/[\r\n]+/g, ' '), html, text };
+}
 
-  return await sendEmail({
-    to,
-    subject: `[${senderName}] ${title}`,
-    html,
-    text,
-  });
+export async function sendNotificationEmail({ to, schoolId, event, ...notification }) {
+  if (!to || !isEmailConfigured()) return { success: false, skipped: true };
+  return sendEmail({ to, schoolId, event, ...renderNotificationEmail(notification) });
 }

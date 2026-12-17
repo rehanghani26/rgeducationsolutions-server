@@ -85,6 +85,17 @@ const SchoolSchema = new mongoose.Schema(
     },
     disabledModules: { type: [String], default: [] },
     accessRevision: { type: Number, default: 0 },
+    emailPolicy: {
+      type: new mongoose.Schema({
+        enabled: Boolean, dailyLimit: Number, monthlyLimit: Number, revision: Number,
+        updatedAt: Date, updatedBy: String, reason: String,
+      }, { _id: false }), select: false,
+    },
+    emailMeter: {
+      type: new mongoose.Schema({
+        day: String, month: String, daily: Number, monthly: Number,
+      }, { _id: false }), select: false,
+    },
     holdReason: { type: String, default: "" },
     aiSettings: {
       provider: { type: String, enum: ["auto", "groq", "nvidia", "gemini"], default: "auto" },

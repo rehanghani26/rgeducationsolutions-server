@@ -461,6 +461,7 @@ const SettingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    emailConfiguration: { type: mongoose.Schema.Types.Mixed, select: false },
     enableEmailAlerts: {
       type: Boolean,
       default: true,

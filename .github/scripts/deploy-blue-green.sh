@@ -373,10 +373,11 @@ fi
 echo "=== Verifying route registration on $TARGET_PM2 ==="
 ROLES_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/notices/roles" || true)
 LIB_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/erp/library/workspace" || true)
-FIN_GW_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/finance/gateway/status" || true)
+EMAIL_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/erp/settings/email" || true)
 FIN_CFG_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/finance/config" || true)
-if [ "$ROLES_CODE" != "401" ] || [ "$LIB_CODE" != "401" ] || [ "$FIN_GW_CODE" != "401" ] || [ "$FIN_CFG_CODE" != "401" ]; then
-  echo "ERROR: Route verification failed on $TARGET_PM2 (notices=$ROLES_CODE, library=$LIB_CODE, finance/gateway=$FIN_GW_CODE, finance/config=$FIN_CFG_CODE; expected 401)"
+SUB_CODE=$(curl -sS -X POST -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:${TARGET_PORT}/api/v1/subscriptions/order" || true)
+if [ "$ROLES_CODE" != "401" ] || [ "$LIB_CODE" != "401" ] || [ "$EMAIL_CODE" != "401" ] || [ "$FIN_CFG_CODE" != "401" ] || [ "$SUB_CODE" != "401" ]; then
+  echo "ERROR: Route verification failed on $TARGET_PM2 (notices=$ROLES_CODE, library=$LIB_CODE, email=$EMAIL_CODE, finance/config=$FIN_CFG_CODE, subscriptions/order=$SUB_CODE; expected 401)"
   pm2 logs "$TARGET_PM2" --lines 40 --nostream || true
   pm2 delete "$TARGET_PM2" >/dev/null 2>&1 || true
   exit 1
@@ -411,8 +412,9 @@ for i in $(seq 1 10); do
   GW_BODY=$(curl -k -sS -m 5 --resolve "${DOMAIN}:${SCHEME_PORT}:127.0.0.1" "${VERIFY_SCHEME}://${DOMAIN}/health" 2>/dev/null || true)
   if [ -n "$GW_BODY" ] && echo "$GW_BODY" | check_health_json "" 2>/dev/null; then
     GW_ROLES_CODE=$(curl -k -sS -o /dev/null -w "%{http_code}" -m 5 --resolve "${DOMAIN}:${SCHEME_PORT}:127.0.0.1" "${VERIFY_SCHEME}://${DOMAIN}/api/v1/notices/roles" || true)
-    GW_FIN_CODE=$(curl -k -sS -o /dev/null -w "%{http_code}" -m 5 --resolve "${DOMAIN}:${SCHEME_PORT}:127.0.0.1" "${VERIFY_SCHEME}://${DOMAIN}/api/v1/finance/gateway/status" || true)
-    if [ "$GW_ROLES_CODE" = "401" ] && [ "$GW_FIN_CODE" = "401" ]; then
+    GW_FIN_CODE=$(curl -k -sS -o /dev/null -w "%{http_code}" -m 5 --resolve "${DOMAIN}:${SCHEME_PORT}:127.0.0.1" "${VERIFY_SCHEME}://${DOMAIN}/api/v1/finance/config" || true)
+    GW_EMAIL_CODE=$(curl -k -sS -o /dev/null -w "%{http_code}" -m 5 --resolve "${DOMAIN}:${SCHEME_PORT}:127.0.0.1" "${VERIFY_SCHEME}://${DOMAIN}/api/v1/erp/settings/email" || true)
+    if [ "$GW_ROLES_CODE" = "401" ] && [ "$GW_FIN_CODE" = "401" ] && [ "$GW_EMAIL_CODE" = "401" ]; then
       echo "Gateway health & route check passed on attempt $i: $GW_BODY"
       GW_OK=1
       break

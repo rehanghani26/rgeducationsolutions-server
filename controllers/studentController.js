@@ -18,7 +18,6 @@ import {
 // 4. Models
 import AcademicSession from '../models/AcademicSession.js';
 import ClassRoom from '../models/ClassRoom.js';
-import Otp from '../models/Otp.js';
 import Parent from '../models/Parent.js';
 import Student from '../models/Student.js';
 import StudentSessionHistory from '../models/StudentSessionHistory.js';
@@ -33,7 +32,7 @@ import { CLASS_ENUM } from '../constants/index.js';
 import { formatClassName, formatSectionName, gradeByValue, normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
 import tenantContext from '../utils/tenantContext.js';
-import { sendStudentOtpEmail } from '../services/emailService.js';
+import { consumeStudentEmailCode, issueStudentEmailCode } from '../services/studentEmailVerification.js';
 
 // 7. Utilities
 import { logActivity, getRecordActivity } from '../utils/activityLogger.js';
@@ -926,35 +925,14 @@ export const sendStudentEmailOtp = async (req, res) => {
     }
 
     const normalizedEmail = normalizeEmail(email);
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(normalizedEmail)) {
+    if (!isValidEmail(normalizedEmail) || /[,;<>"\s]/.test(normalizedEmail)) {
       return sendBadRequest(res, 'Please provide a valid email address');
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
-    if (!checkFallback()) {
-      await Otp.deleteMany({ email: normalizedEmail });
-      await Otp.create({
-        email: normalizedEmail,
-        name: (name || 'Student').trim(),
-        otp,
-        purpose: 'student-email-verification',
-      });
-    } else {
-      FallbackDb.create('otps', {
-        email: normalizedEmail,
-        name: (name || 'Student').trim(),
-        otp,
-        purpose: 'student-email-verification',
-        createdAt: new Date(),
-      });
-    }
-
-    await sendStudentOtpEmail({
-      to: normalizedEmail,
+    await issueStudentEmailCode({
+      schoolId: req.user.schoolId,
+      email: normalizedEmail,
       name: (name || 'Student').trim(),
-      otp,
     });
 
     return res.json({
@@ -963,7 +941,7 @@ export const sendStudentEmailOtp = async (req, res) => {
       email: normalizedEmail,
     });
   } catch (error) {
-    return sendError(res, error.message || 'Failed to send verification code', 500, error);
+    return sendError(res, error.message || 'Failed to send verification code', error.statusCode || 500);
   }
 };
 
@@ -982,48 +960,33 @@ export const verifyStudentEmailOtp = async (req, res) => {
     const normalizedEmail = normalizeEmail(email);
     const enteredOtp = String(otp).trim();
 
-    if (!checkFallback()) {
-      const otpRecord = await Otp.findOne({
-        email: normalizedEmail,
-        otp: enteredOtp,
-      }).sort({ createdAt: -1 });
-
-      if (!otpRecord) {
-        return sendBadRequest(
-          res,
-          'Invalid or expired verification code. Please request a new code.'
-        );
-      }
-
-      await Otp.deleteMany({ email: normalizedEmail });
-    } else {
-      const allOtps = FallbackDb.find('otps') || [];
-      const idx = allOtps.findIndex(
-        (o) => o.email === normalizedEmail && String(o.otp).trim() === enteredOtp
-      );
-      if (idx === -1) {
-        return sendBadRequest(
-          res,
-          'Invalid or expired verification code. Please request a new code.'
-        );
-      }
-      FallbackDb.delete('otps', allOtps[idx].id);
+    const schoolId = req.user.schoolId;
+    const fallback = checkFallback();
+    const filter = { _id: studentId, schoolId, email: normalizedEmail };
+    if (studentId && ((!fallback && !mongoose.Types.ObjectId.isValid(studentId)) ||
+      !(fallback ? FallbackDb.findOne('students', filter) : await Student.exists(filter)))) {
+      return sendNotFound(res, 'Student with that email address not found.');
     }
-
+    if (!/^\d{6}$/.test(enteredOtp) || !await consumeStudentEmailCode({ schoolId, email: normalizedEmail, otp: enteredOtp })) {
+      return sendBadRequest(res, 'Invalid or expired verification code. Please request a new code.');
+    }
     if (studentId) {
-      if (checkFallback() || !mongoose.Types.ObjectId.isValid(studentId)) {
+      if (fallback) {
+        const match = FallbackDb.findOne('students', filter);
+        if (!match) return sendNotFound(res, 'Student email address changed.');
         const updated = FallbackDb.update('students', studentId, { isEmailVerified: true });
-        if (updated?.user) {
+        if (updated?.user && FallbackDb.findOne('users', { _id: updated.user, schoolId, email: normalizedEmail })) {
           FallbackDb.update('users', updated.user, { isEmailVerified: true });
         }
       } else {
-        const student = await Student.findByIdAndUpdate(
-          studentId,
+        const student = await Student.findOneAndUpdate(
+          filter,
           { isEmailVerified: true },
           { new: true }
         );
-        if (student?.user) {
-          await User.findByIdAndUpdate(student.user, { isEmailVerified: true });
+        if (!student) return sendNotFound(res, 'Student email address changed.');
+        if (student.user) {
+          await User.updateOne({ _id: student.user, schoolId, email: normalizedEmail }, { isEmailVerified: true });
         }
       }
     }

@@ -1,3 +1,5 @@
+import { getTenantNotificationSettings } from './notifications/tenantSettings.js';
+export { getTenantNotificationSettings };
 import { checkFallback } from '../config/db.js';
 import Notification from '../models/Notification.js';
 import NotificationEndpoint from '../models/NotificationEndpoint.js';
@@ -6,6 +8,7 @@ import School from '../models/School.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from './dbFallback.js';
 import { isEmailConfigured, sendNotificationEmail } from './emailService.js';
+import { activeEmailTemplate, typeForEvent } from './notifications/emailTypes.js';
 import {
   getSnsStatus,
   normalizePhoneNumber,
@@ -53,56 +56,6 @@ export function resolveUserIdentityIds(reqUser) {
     if (str) ids.add(str);
   }
   return Array.from(ids);
-}
-
-/**
- * Loads tenant notification settings & school display name.
- */
-export async function getTenantNotificationSettings(schoolId) {
-  const cleanSchool = String(schoolId || tenantContext.getSchoolId() || '')
-    .trim()
-    .toUpperCase();
-
-  let settings = null;
-  let school = null;
-
-  if (checkFallback()) {
-    settings = FallbackDb.getSettings() || {};
-  } else {
-    const filter = cleanSchool ? { schoolId: cleanSchool } : {};
-    [settings, school] = await Promise.all([
-      Setting.findOne(filter).setOptions({ skipTenantFilter: true }).lean().catch(() => null),
-      cleanSchool
-        ? School.findOne({ $or: [{ schoolId: cleanSchool }, ...(isValidObjectId(cleanSchool) ? [{ _id: cleanSchool }] : [])] })
-            .lean()
-            .catch(() => null)
-        : null,
-    ]);
-  }
-
-  return {
-    schoolId: cleanSchool || settings?.schoolId || 'GLOBAL',
-    schoolName: school?.schoolName || settings?.schoolName || 'RGES',
-    enableInAppNotifications: settings?.enableInAppNotifications ?? true,
-    enableEmailAlerts: settings?.enableEmailAlerts ?? true,
-    enableSmsAlerts: settings?.enableSmsAlerts ?? false,
-    enablePushNotifications: settings?.enablePushNotifications ?? true,
-    enableBrowserPush: settings?.enableBrowserPush ?? true,
-    notifyParentOnAbsence: settings?.notifyParentOnAbsence ?? true,
-    notifyParentOnLeaveReview: settings?.notifyParentOnLeaveReview ?? true,
-    snsPlatformApplicationArn:
-      settings?.snsPlatformApplicationArn ||
-      process.env.AWS_SNS_PLATFORM_APPLICATION_ARN ||
-      '',
-    snsPlatformApplicationArnIos:
-      settings?.snsPlatformApplicationArnIos ||
-      process.env.AWS_SNS_PLATFORM_APPLICATION_ARN_IOS ||
-      '',
-    snsSmsSenderId:
-      settings?.snsSmsSenderId || process.env.AWS_SNS_SMS_SENDER_ID || 'RGES',
-    snsSmsType: settings?.snsSmsType || 'Transactional',
-    notificationModuleSettings: settings?.notificationModuleSettings || {},
-  };
 }
 
 /**
@@ -738,7 +691,7 @@ export async function dispatchNotification({
       const rawEmail = String(r.email || '').trim().toLowerCase();
       if (rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
         if (!emailTargets.has(rawEmail)) {
-          emailTargets.set(rawEmail, { email: rawEmail, userId: rIds[0] || '' });
+          emailTargets.set(rawEmail, { email: rawEmail, name: r.name, userId: rIds[0] || '' });
         }
       }
 
@@ -859,7 +812,8 @@ export async function dispatchNotification({
           ? Boolean(channelsOverride.email)
           : isChannelAllowed(settings, moduleMeta.key, 'email');
 
-      if (allowEmailGlobal && isEmailConfigured() && emailTargets.size > 0) {
+      const eventMuted = settings.emailConfiguration?.disabledEvents?.includes(eventKey);
+      if (allowEmailGlobal && !eventMuted && isEmailConfigured() && emailTargets.size > 0) {
         for (const target of emailTargets.values()) {
           const pref = target.userId ? prefByUser.get(target.userId) : null;
           if (
@@ -870,7 +824,11 @@ export async function dispatchNotification({
           }
           tasks.push(
             sendNotificationEmail({
+              schoolId: cleanSchool,
+              event: eventKey || moduleMeta.key,
               to: target.email,
+              template: activeEmailTemplate(settings.emailConfiguration, typeForEvent(eventKey)),
+              values: { name: target.name || 'School community' },
               schoolName: settings.schoolName,
               title,
               message,

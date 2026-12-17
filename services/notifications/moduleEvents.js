@@ -50,7 +50,7 @@ export const NOTIFICATION_MODULES = [
     label: 'Exams & Results',
     type: 'academic',
     description: 'Exam timetable announcements and published result notifications.',
-    active: false,
+    active: true,
     defaultRoute: '/exams',
     events: {
       SCHEDULED: 'exams.scheduled',

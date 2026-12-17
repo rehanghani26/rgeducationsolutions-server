@@ -62,6 +62,7 @@ const ResultSchema = new mongoose.Schema({
     default: 'draft',
   },
   publishedAt: { type: Date },
+  publication: { type: String, select: false },
   publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, {

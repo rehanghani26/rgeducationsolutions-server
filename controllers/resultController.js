@@ -13,6 +13,8 @@ import Student from '../models/Student.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { randomUUID } from 'node:crypto';
+import { notifyAcademicEmail } from '../services/notifications/academicEmail.js';
 
 // 7. Utilities
 import { parsePagination, paginateResult, paginateArray } from '../utils/paginateQuery.js';
@@ -512,16 +514,20 @@ export const publishResults = async (req, res) => {
       : null;
 
     if (checkFallback()) {
-      const allResults = FallbackDb.find('results') || [];
-      allResults.forEach((r) => {
-        if (String(r.examId) === String(examId) && r.className === className) {
-          if (!targetSec || (normalizeSectionName(r.sectionName || r.section) || r.section) === targetSec) {
-            r.status = 'published';
-            r.publishedAt = new Date().toISOString();
-          }
+      const selected = FallbackDb.find('results').filter(row => String(row.examId) === String(examId) &&
+        row.className === className && (!targetSec || (normalizeSectionName(row.sectionName || row.section) || row.section) === targetSec));
+      const selectedIds = new Set(selected.map(row => row._id || row.id));
+      const publishedIds = await FallbackDb.transaction(['results'], ({ results }) => {
+        const drafts = results.filter(row => selectedIds.has(row._id || row.id) && row.status === 'draft');
+        for (const row of drafts) {
+          row.status = 'published';
+          row.publishedAt = new Date().toISOString();
+          row.publishedBy = req.user?._id || req.user?.id;
         }
+        return drafts.map(row => row.studentId);
       });
-      return sendSuccess(res, 'Results published successfully');
+      if (publishedIds.length) void notifyAcademicEmail(req, { publishedIds, className });
+      return sendSuccess(res, 'Results published successfully', { published: publishedIds.length });
     }
 
     const filter = {
@@ -537,11 +543,13 @@ export const publishResults = async (req, res) => {
       ];
     }
 
+    const publication = randomUUID();
     const updated = await Result.updateMany(
       filter,
       {
         $set: {
           status: 'published',
+          publication,
           publishedAt: new Date(),
           publishedBy: req.user?._id || req.user?.id,
         },
@@ -558,6 +566,7 @@ export const publishResults = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    if (updated.modifiedCount) void notifyAcademicEmail(req, { publication, className });
     return sendSuccess(res, `Published ${updated.modifiedCount} results`, { published: updated.modifiedCount });
   } catch (err) {
     return sendError(res, err.message || 'Server error', 500, err);

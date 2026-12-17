@@ -115,6 +115,7 @@ jobs:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           JWT_REFRESH_SECRET: ${{ secrets.JWT_REFRESH_SECRET }}
           CLIENT_ORIGIN: ${{ vars.CLIENT_ORIGIN || secrets.CLIENT_ORIGIN }}
+          ADMIN_UI_URL: ${{ vars.ADMIN_UI_URL || secrets.ADMIN_UI_URL }}
           PAYMENT_GATEWAY_ENABLED: ${{ vars.PAYMENT_GATEWAY_ENABLED || secrets.PAYMENT_GATEWAY_ENABLED }}
           PAYMENT_GATEWAY_PROVIDER: ${{ vars.PAYMENT_GATEWAY_PROVIDER || secrets.PAYMENT_GATEWAY_PROVIDER }}
           PAYMENT_GATEWAY_MODE: ${{ vars.PAYMENT_GATEWAY_MODE || secrets.PAYMENT_GATEWAY_MODE }}
@@ -123,9 +124,27 @@ jobs:
           CASHFREE_BASE_URL: ${{ vars.CASHFREE_BASE_URL || secrets.CASHFREE_BASE_URL }}
           CASHFREE_API_VERSION: ${{ vars.CASHFREE_API_VERSION || secrets.CASHFREE_API_VERSION }}
           CASHFREE_WEBHOOK_URL: ${{ vars.CASHFREE_WEBHOOK_URL || secrets.CASHFREE_WEBHOOK_URL }}
+          SES_SMTP_HOST: ${{ vars.SES_SMTP_HOST || secrets.SES_SMTP_HOST }}
+          SES_SMTP_PORT: ${{ vars.SES_SMTP_PORT || secrets.SES_SMTP_PORT }}
+          SES_SMTP_USER: ${{ secrets.SES_SMTP_USER }}
+          SES_SMTP_PASS: ${{ secrets.SES_SMTP_PASS }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM || secrets.EMAIL_FROM }}
+          AWS_REGION: ${{ vars.AWS_REGION || secrets.AWS_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_S3_BUCKET_NAME: ${{ vars.AWS_S3_BUCKET_NAME || secrets.AWS_S3_BUCKET_NAME }}
           AWS_LOCATION_API_KEY: ${{ secrets.AWS_LOCATION_API_KEY }}
           AWS_LOCATION_REGION: ${{ vars.AWS_LOCATION_REGION || secrets.AWS_LOCATION_REGION }}
           GOOGLE_MAPS_SERVER_KEY: ${{ secrets.GOOGLE_MAPS_SERVER_KEY }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER || secrets.AI_PROVIDER }}
+          AI_FALLBACK_PROVIDER: ${{ vars.AI_FALLBACK_PROVIDER || secrets.AI_FALLBACK_PROVIDER }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_BASE_URL: ${{ vars.NVIDIA_BASE_URL || secrets.NVIDIA_BASE_URL }}
+          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL || secrets.NVIDIA_MODEL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ vars.GROQ_MODEL || secrets.GROQ_MODEL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || secrets.GEMINI_MODEL }}
         run: |
           set -euo pipefail
           host="$(printf '%s' "$LIGHTSAIL_HOST" | tr -d '\r\n ')"
@@ -137,11 +156,16 @@ jobs:
           ENV_OVERRIDES_JSON_B64="$(python3 -c '
           import base64, json, os
           keys = [
-            "MONGODB_URI", "JWT_SECRET", "JWT_REFRESH_SECRET", "CLIENT_ORIGIN",
+            "MONGODB_URI", "JWT_SECRET", "JWT_REFRESH_SECRET", "CLIENT_ORIGIN", "ADMIN_UI_URL",
             "PAYMENT_GATEWAY_ENABLED", "PAYMENT_GATEWAY_PROVIDER", "PAYMENT_GATEWAY_MODE",
             "CASHFREE_APP_ID", "CASHFREE_SECRET_KEY", "CASHFREE_BASE_URL",
             "CASHFREE_API_VERSION", "CASHFREE_WEBHOOK_URL",
+            "SES_SMTP_HOST", "SES_SMTP_PORT", "SES_SMTP_USER", "SES_SMTP_PASS", "EMAIL_FROM",
+            "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_S3_BUCKET_NAME",
             "AWS_LOCATION_API_KEY", "AWS_LOCATION_REGION", "GOOGLE_MAPS_SERVER_KEY",
+            "AI_PROVIDER", "AI_FALLBACK_PROVIDER",
+            "NVIDIA_API_KEY", "NVIDIA_BASE_URL", "NVIDIA_MODEL",
+            "GROQ_API_KEY", "GROQ_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL",
           ]
           payload = {k: os.environ.get(k, "") for k in keys if os.environ.get(k, "").strip()}
           print(base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii"))
@@ -192,13 +216,15 @@ jobs:
           cat /tmp/setup.json && echo ""
           [ "$api_code" = "200" ]
 
-          echo "Checking protected Notice, Library, Finance Gateway & Config routes (expect 401, never 404)..."
+          echo "Checking protected Notice, Library, Email Config, Finance Config & Subscription routes (expect 401, never 404)..."
           roles_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/notices/roles")
           library_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/erp/library/workspace")
-          fin_gw_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/gateway/status")
+          email_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/erp/settings/email")
           fin_cfg_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/finance/config")
-          echo "notices=$roles_code library=$library_code finance/gateway=$fin_gw_code finance/config=$fin_cfg_code"
+          sub_code=$(curl -sS -X POST -o /dev/null -w "%{http_code}" --max-time 10 "${VERIFY_SCHEME}://${APP_DOMAIN}/api/v1/subscriptions/order")
+          echo "notices=$roles_code library=$library_code email=$email_code finance/config=$fin_cfg_code subscriptions/order=$sub_code"
           [ "$roles_code" = "401" ]
           [ "$library_code" = "401" ]
-          [ "$fin_gw_code" = "401" ]
+          [ "$email_code" = "401" ]
           [ "$fin_cfg_code" = "401" ]
+          [ "$sub_code" = "401" ]
