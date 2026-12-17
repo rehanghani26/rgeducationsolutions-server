@@ -141,9 +141,12 @@ export async function trackSchoolEmail({ schoolId, event, to, sender, subject, s
   } catch (error) {
     const uncertain = ['ETIMEDOUT', 'ECONNECTION', 'ESOCKET', 'ECONNRESET', 'EPIPE'].includes(error.code) && !error.responseCode;
     error.smtpOutcomeUnknown = uncertain;
+    const detail = error.code === 'EDNS' && error.hostname
+      ? `EDNS (${error.hostname})`
+      : [error.code || 'SMTP error', error.responseCode].filter(Boolean).join(' ');
     await recordOutcome(attempt, {
       status: uncertain ? 'unknown' : 'failed',
-      reason: [error.code || 'SMTP error', error.responseCode].filter(Boolean).join(' '),
+      reason: String(detail || 'SMTP error').slice(0, 180),
     });
     throw error;
   }

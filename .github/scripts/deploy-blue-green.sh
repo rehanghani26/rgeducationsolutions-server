@@ -156,6 +156,12 @@ deploy_env = sys.argv[3]
 env_file_b64 = os.environ.get("ENV_FILE_B64", "").strip()
 overrides_b64 = os.environ.get("ENV_OVERRIDES_JSON_B64", "").strip()
 
+def strip_wrapping_quotes(raw):
+    s = str(raw or "").strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        s = s[1:-1].strip()
+    return s
+
 def parse_dotenv_lines(raw_text):
     parsed = {}
     for line in raw_text.splitlines():
@@ -165,7 +171,7 @@ def parse_dotenv_lines(raw_text):
         k, v = s.split("=", 1)
         k = k.strip()
         if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k):
-            parsed[k] = v.strip()
+            parsed[k] = strip_wrapping_quotes(v)
     return parsed
 
 updates = {}
@@ -177,8 +183,15 @@ if overrides_b64:
     raw_overrides = json.loads(base64.b64decode(overrides_b64).decode("utf-8"))
     if isinstance(raw_overrides, dict):
         for k, v in raw_overrides.items():
-            if v is not None and str(v).strip() != "":
-                updates[str(k).strip()] = str(v).strip()
+            cleaned = strip_wrapping_quotes(v) if v is not None else ""
+            if cleaned != "":
+                updates[str(k).strip()] = cleaned
+
+if "SES_SMTP_HOST" in updates:
+    host = re.sub(r"^(?:smtps?|https?)://", "", updates["SES_SMTP_HOST"], flags=re.I).split("/")[0].strip()
+    if ":" in host and not host.startswith("["):
+        host = host.split(":", 1)[0].strip()
+    updates["SES_SMTP_HOST"] = host
 
 updates.setdefault("NODE_ENV", target_node_env)
 updates["DEPLOY_ENV"] = deploy_env

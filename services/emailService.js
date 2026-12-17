@@ -14,28 +14,70 @@ import { getTenantNotificationSettings } from "./notifications/tenantSettings.js
 // ─── SMTP Transporter (lazy-initialised so the server boots without SES vars) ─
 
 let _transporter = null;
+let _transporterKey = "";
+
+const PLACEHOLDER_VALUE = /^(YOUR_|CHANGE_ME|REPLACE_|<)/i;
+
+const cleanEnvValue = (value = "") => {
+  let s = String(value ?? "").trim();
+  if (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+};
+
+export const cleanSmtpHost = (rawHost = process.env.SES_SMTP_HOST) => {
+  let host = cleanEnvValue(rawHost)
+    .replace(/^(?:smtps?|https?):\/\//i, "")
+    .split("/")[0]
+    .trim();
+  if (host.includes(":") && !host.startsWith("[")) {
+    host = host.split(":")[0].trim();
+  }
+  return host;
+};
+
+const getSmtpSettings = () => {
+  const host = cleanSmtpHost(process.env.SES_SMTP_HOST);
+  const port = Number(cleanEnvValue(process.env.SES_SMTP_PORT) || 587) || 587;
+  const user = cleanEnvValue(process.env.SES_SMTP_USER);
+  const pass = cleanEnvValue(process.env.SES_SMTP_PASS);
+  const from = cleanEnvValue(process.env.EMAIL_FROM);
+  return { host, port, user, pass, from };
+};
+
+const isUsableEnv = (val) => Boolean(val) && !PLACEHOLDER_VALUE.test(val);
 
 const validateEnv = () => {
-  const required = ["SES_SMTP_HOST", "SES_SMTP_USER", "SES_SMTP_PASS"];
-  const missing = required.filter((key) => !process.env[key]);
+  const { host, user, pass } = getSmtpSettings();
+  const missing = [
+    !isUsableEnv(host) && "SES_SMTP_HOST",
+    !isUsableEnv(user) && "SES_SMTP_USER",
+    !isUsableEnv(pass) && "SES_SMTP_PASS",
+  ].filter(Boolean);
   if (missing.length) {
-    throw new Error(`AWS SES SMTP configuration missing: ${missing.join(", ")}`);
+    throw Object.assign(
+      new Error(`AWS SES SMTP configuration missing or placeholder: ${missing.join(", ")}`),
+      { statusCode: 503 }
+    );
   }
 };
 
 const getTransporter = () => {
-  if (!_transporter) {
-    validateEnv();
-    const port = Number(process.env.SES_SMTP_PORT || 587);
+  validateEnv();
+  const { host, port, user, pass } = getSmtpSettings();
+  const nextKey = `${host}:${port}:${user}:${pass.length}`;
+  if (!_transporter || _transporterKey !== nextKey) {
+    _transporterKey = nextKey;
     _transporter = nodemailer.createTransport({
-      host: process.env.SES_SMTP_HOST,
+      host,
       port,
       secure: port === 465,
       requireTLS: port !== 465,
-      auth: {
-        user: process.env.SES_SMTP_USER,
-        pass: process.env.SES_SMTP_PASS,
-      },
+      auth: { user, pass },
     });
   }
   return _transporter;
@@ -171,9 +213,12 @@ const renderOtpEmailHtml = ({
  * @returns {Promise<{ success: boolean, id: string }>}
  */
 export async function sendEmail({ to, subject, html, text, from, schoolId, event = "notification" }) {
-  const sender = from || process.env.EMAIL_FROM;
-  if (!sender) {
-    throw new Error("AWS SES sender address missing: set EMAIL_FROM in .env");
+  const sender = cleanEnvValue(from || process.env.EMAIL_FROM);
+  if (!isUsableEnv(sender)) {
+    throw Object.assign(
+      new Error("AWS SES sender address missing: set EMAIL_FROM in server/.env"),
+      { statusCode: 503 }
+    );
   }
   // Older deployments may still have the former display name in their SMTP config.
   const senderWithCurrentBrand = typeof sender === "string"
@@ -247,13 +292,10 @@ export async function sendStudentOtpEmail({ to, name = "Student", otp, schoolId 
   return sendEmail({ to, ...mail, schoolId, event: "student.verification_otp" });
 }
 
-export const isEmailConfigured = () =>
-  Boolean(
-    process.env.SES_SMTP_HOST &&
-      process.env.SES_SMTP_USER &&
-      process.env.SES_SMTP_PASS &&
-      process.env.EMAIL_FROM
-  );
+export const isEmailConfigured = () => {
+  const { host, user, pass, from } = getSmtpSettings();
+  return [host, user, pass, from].every(isUsableEnv);
+};
 
 /**
  * Sends a modular ERP notification email via AWS SES SMTP.

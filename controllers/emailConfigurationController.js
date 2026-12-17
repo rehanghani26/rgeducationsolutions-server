@@ -1,7 +1,7 @@
 import { checkFallback } from '../config/db.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from '../services/dbFallback.js';
-import { isEmailConfigured, renderNotificationEmail, sendEmail } from '../services/emailService.js';
+import { cleanSmtpHost, isEmailConfigured, renderNotificationEmail, sendEmail } from '../services/emailService.js';
 import { getTenantNotificationSettings } from '../services/notificationService.js';
 import {
   emailEvents, emailTokens, getEmailConfiguration, invalidEmailConfiguration, validateEmailConfiguration,
@@ -108,6 +108,44 @@ export async function previewEmailSettings(req, res) {
   }
 }
 
+function describeSmtpTestFailure(error) {
+  if (error?.statusCode) return { message: error.message, statusCode: error.statusCode };
+  const code = String(error?.code || '').toUpperCase();
+  const host = cleanSmtpHost() || '(unset)';
+  const sender = String(process.env.EMAIL_FROM || '').trim() || '(unset)';
+  const port = String(process.env.SES_SMTP_PORT || '587').trim();
+  const rawResponse = String(error?.response || error?.message || '').replace(/\s+/g, ' ').trim();
+
+  if (code === 'EDNS' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return {
+      statusCode: 502,
+      message: `SMTP DNS lookup failed for host "${host}" (${code}). Check SES_SMTP_HOST in server/.env.`,
+    };
+  }
+  if (code === 'EAUTH' || error?.responseCode === 535) {
+    return {
+      statusCode: 502,
+      message: 'Amazon SES SMTP authentication failed. Check SES_SMTP_USER and SES_SMTP_PASS in server/.env.',
+    };
+  }
+  if (code === 'EENVELOPE' || error?.responseCode === 554 || error?.responseCode === 550 || /not verified/i.test(rawResponse)) {
+    return {
+      statusCode: 502,
+      message: `Amazon SES rejected sender "${sender}" or recipient (verify the sender/recipient identity in AWS SES).`,
+    };
+  }
+  if (['ETIMEDOUT', 'ECONNREFUSED', 'ECONNECTION', 'ESOCKET'].includes(code)) {
+    return {
+      statusCode: 502,
+      message: `Could not reach Amazon SES SMTP server ${host}:${port} (${code}).`,
+    };
+  }
+  return {
+    statusCode: 500,
+    message: 'Test email failed. Check the server email log.',
+  };
+}
+
 export async function testEmailSettings(req, res) {
   try {
     const { recipient } = req.body || {};
@@ -119,6 +157,7 @@ export async function testEmailSettings(req, res) {
     await sendEmail({ to: recipient, ...message, schoolId: schoolIdFrom(req), event: 'settings.test' });
     return sendSuccess(res, 'Amazon SES accepted the test email.', { recipient });
   } catch (error) {
-    return respondToError(res, error, 'Test email failed. Check the server email log.');
+    const diagnosed = describeSmtpTestFailure(error);
+    return sendError(res, diagnosed.message, diagnosed.statusCode);
   }
 }
