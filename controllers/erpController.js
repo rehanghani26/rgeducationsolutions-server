@@ -430,6 +430,10 @@ export const updateSettings = async (req, res) => {
     delete data._id;
     delete data.__v;
     delete data.schoolId;
+    // This versioned setting is saved independently by the email configuration editor.
+    for (const key of Object.keys(data)) {
+      if (key === 'emailConfiguration' || key.startsWith('emailConfiguration.')) delete data[key];
+    }
     delete data.createdAt;
     delete data.updatedAt;
     data.currencySymbol = '₹';

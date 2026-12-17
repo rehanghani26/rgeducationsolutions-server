@@ -6,6 +6,7 @@ import Exam from '../models/Exam.js';
 
 // 6. Services
 import { FallbackDb } from '../services/dbFallback.js';
+import { notifyAcademicEmail } from '../services/notifications/academicEmail.js';
 
 // 7. Utilities
 import { parsePagination, buildSearchFilter, paginateResult, paginateArray } from '../utils/paginateQuery.js';
@@ -145,6 +146,7 @@ export const createExam = async (req, res) => {
       userAgent: req.headers['user-agent'],
     });
 
+    if (exam.status === 'upcoming') void notifyAcademicEmail(req, { exam });
     return sendCreated(res, 'Exam created', { exam });
   } catch (error) {
     return sendError(res, error.message || 'Server error', error.statusCode || 500, error);
