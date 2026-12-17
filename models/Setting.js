@@ -594,6 +594,7 @@ const SettingSchema = new mongoose.Schema(
         type: String,
         default: "Quality Education for a Better Future",
       },
+      heroImageOriginalName: { type: String, default: "" },
       heroImage: {
         type: String,
         default:
@@ -621,6 +622,7 @@ const SettingSchema = new mongoose.Schema(
         default:
           "Education is not merely the transmission of facts, but the ignition of curiosity, compassion, and leadership in every young mind that walks through our gates.",
       },
+      principalImageOriginalName: { type: String, default: "" },
       principalImage: {
         type: String,
         default:

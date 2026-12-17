@@ -1,4 +1,4 @@
-import { generateS3Key, getPresignedUrl, uploadToS3 } from '../config/s3.js';
+import { uploadManagedFile, getStoredFileId } from '../config/s3.js';
 import { createStockItems, moveStock, removeStockItem, updateStockItem } from '../services/inventoryStockService.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
 import { postPurchase } from '../services/purchaseService.js';
@@ -39,8 +39,9 @@ function vendorSummary(vendor) {
 }
 
 async function resolveAttachment(file) {
-  if (!file?.key) return file;
-  return { ...file, url: await getPresignedUrl(file.key) };
+  if (!file) return file;
+  const id = getStoredFileId(file.id || file.key || file.url);
+  return id ? { ...file, id, key: id, url: id } : file;
 }
 
 async function inventoryView(store, items) {
@@ -325,16 +326,8 @@ export const uploadInventoryAttachments = async (req, res) => {
     }
 
     const files = await Promise.all(uploadedFiles.map(async (file) => {
-      const key = generateS3Key('school-erp/inventory', file.originalname);
-      await uploadToS3({ buffer: file.buffer, key, contentType: file.mimetype });
-      return {
-        key,
-        filename: file.originalname,
-        originalName: file.originalname,
-        url: await getPresignedUrl(key),
-        mimeType: file.mimetype,
-        size: file.size,
-      };
+      const uploaded = await uploadManagedFile(req, 'school-erp/inventory', file);
+      return { ...uploaded, key: uploaded.id, filename: uploaded.originalName };
     }));
 
     return sendCreated(res, 'Attachment(s) uploaded successfully', { files });

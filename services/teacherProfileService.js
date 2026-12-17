@@ -1,3 +1,4 @@
+import { uploadManagedFile, isS3Key } from '../config/s3.js';
 import { postedAddress } from '../utils/address.js';
 import { allowsRoleAccess } from './roleAccessService.js';
 import Teacher from '../models/Teacher.js';
@@ -120,25 +121,35 @@ function profileFields(raw, creating) {
   return fields;
 }
 
-function attachmentFields(files = {}) {
+export async function uploadTeacherAttachment(req, kind, file) {
+  const magic = file.buffer.subarray(0, 12).toString('hex');
+  let mimeType;
+  if (kind === 'aadhaar' && magic.startsWith('255044462d')) mimeType = 'application/pdf';
+  if (kind === 'photo') {
+    if (magic.startsWith('ffd8ff')) mimeType = 'image/jpeg';
+    else if (magic.startsWith('89504e470d0a1a0a')) mimeType = 'image/png';
+    else if (magic.startsWith('52494646') && magic.endsWith('57454250')) mimeType = 'image/webp';
+  }
+  if (!mimeType) throw procurementError(kind === 'photo' ? 'Choose a JPG, PNG, or WebP photo.' : 'Choose a valid Aadhaar PDF.');
+  return uploadManagedFile(req, 'school-erp/teachers/' + kind, file, mimeType);
+}
+
+async function attachmentFields(req, raw, files = {}) {
   const fields = {};
+  const school = encodeURIComponent(getSchool(req));
+  const owner = encodeURIComponent(idOf(req.user));
   for (const [kind, field, metadata] of [
     ['photo', 'photoFile', 'photoName'], ['aadhaar', 'aadhaarFile', 'aadhaarFileName'],
   ]) {
-    const file = files[kind]?.[0];
+    const selected = files[kind]?.[0];
+    const file = selected ? await uploadTeacherAttachment(req, kind, selected) : raw[field];
     if (!file) continue;
-    const bytes = file.buffer;
-    const magic = bytes.subarray(0, 12).toString('hex');
-    let mimeType;
-    if (kind === 'aadhaar' && magic.startsWith('255044462d')) mimeType = 'application/pdf';
-    if (kind === 'photo') {
-      if (magic.startsWith('ffd8ff')) mimeType = 'image/jpeg';
-      else if (magic.startsWith('89504e470d0a1a0a')) mimeType = 'image/png';
-      else if (magic.startsWith('52494646') && magic.endsWith('57454250')) mimeType = 'image/webp';
+    if (!isS3Key(file.id) || !file.id.startsWith('school-erp/teachers/' + kind + '/tenant/' + school + '/' + owner + '/')) {
+      throw procurementError('Invalid teacher file reference.');
     }
-    if (!mimeType) throw procurementError(kind === 'photo' ? 'Choose a JPG, PNG, or WebP photo.' : 'Choose a valid Aadhaar PDF.');
-    const name = file.originalname.split(/[/\\]/).at(-1).replace(/[^\w.() -]/g, '_').slice(-120) || kind;
-    fields[field] = { name, mimeType, data: bytes.toString('base64') };
+    const name = String(file.originalName || '').trim();
+    if (!name) throw procurementError('Missing file name.');
+    fields[field] = { id: file.id, originalName: name, name, mimeType: String(file.mimeType || '') };
     fields[metadata] = name;
   }
   return fields;
@@ -176,7 +187,7 @@ function accountFields(teacher) {
 }
 
 export async function registerTeacher(req, raw, { files, allowGeneratedPassword = false } = {}) {
-  const profile = { ...profileFields(raw, true), ...attachmentFields(files) };
+  const profile = { ...profileFields(raw, true), ...await attachmentFields(req, raw, files) };
   profile.name = profile.firstName + ' ' + profile.lastName;
   const generate = raw.generateRandomPassword === true || (allowGeneratedPassword && !raw.password);
   const password = generate ? generateSecurePassword('Tch@') : raw.password;
@@ -197,7 +208,7 @@ export async function registerTeacher(req, raw, { files, allowGeneratedPassword 
 }
 
 export async function saveTeacherProfile(req, id, raw, files) {
-  const changes = { ...profileFields(raw, false), ...attachmentFields(files) };
+  const changes = { ...profileFields(raw, false), ...await attachmentFields(req, raw, files) };
   return writeProcurement(req, ['teachers', 'users'], async (store) => {
     await store.lockAcademicSettings();
     const teacher = await store.get('teachers', id) || await store.one('teachers', { employeeId: id.toUpperCase() });

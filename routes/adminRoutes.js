@@ -7,6 +7,7 @@ import {
   getOnboardingClasses,
   getSchools,
   getSchoolById,
+  getSchoolLogo,
   setSchoolClasses,
   updateSchool,
   updateSchoolSession,
@@ -68,6 +69,7 @@ router.get('/schools', getSchools);
 router.get('/schools/check-slug', checkSlugAvailability);
 router.get('/schools/class-master', getOnboardingClasses);
 router.get('/schools/:id', getSchoolById);
+router.get('/schools/:id/logo', getSchoolLogo);
 router.put('/schools/:id/class-range', setSchoolClasses);
 router.put('/schools/:id/session', updateSchoolSession);
 router.put('/schools/:id', updateSchool);

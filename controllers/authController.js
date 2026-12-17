@@ -1,6 +1,6 @@
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
-import { resolveFileUrl } from '../config/s3.js';
+import { getStoredFileId, resolveFileUrl } from '../config/s3.js';
 
 // 4. Models
 import Otp from '../models/Otp.js';
@@ -422,6 +422,9 @@ export const login = async (req, res) => {
       }
     }
 
+    if (getStoredFileId(resolvedImagesRef?.id)) {
+      resolvedAvatar = resolvedImagesRef.img = resolvedImagesRef.id;
+    }
     if (resolvedAvatar) {
       try {
         resolvedAvatar = await resolveFileUrl(resolvedAvatar, 3600);

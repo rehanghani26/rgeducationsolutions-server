@@ -1,3 +1,4 @@
+import { storedFileValue, validateManagedReference } from '../config/s3.js';
 import { catalogFields, findCatalogItem, recordMovement } from './inventoryStockService.js';
 import { writeProcurement } from './procurementStore.js';
 import {
@@ -85,6 +86,7 @@ const purchaseCollections = ['academicSessions', 'budgetAllocations', 'inventory
 
 export async function postPurchase(req) {
   const input = req.body || {};
+  validateManagedReference(req, input.invoiceAttachmentUrl, 'school-erp/inventory');
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > 100) {
     throw procurementError('Add between 1 and 100 items to the bill.');
   }
@@ -199,7 +201,7 @@ export async function postPurchase(req) {
       dueDate,
       poNumber: cleanText(input.poNumber),
       notes: cleanText(input.notes),
-      invoiceAttachmentUrl: cleanText(input.invoiceAttachmentUrl),
+      invoiceAttachmentUrl: storedFileValue(cleanText(input.invoiceAttachmentUrl)),
       transactionReference: cleanText(input.transactionReference),
       receivedBy: actorInfo.id,
       receivedByName: actorInfo.name,

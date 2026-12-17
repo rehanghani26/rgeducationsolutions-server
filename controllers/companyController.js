@@ -2,10 +2,10 @@ import { schoolAddress } from '../services/schoolSettingsService.js';
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 import {
-  generateS3Key,
-  getPresignedUrl,
+  uploadManagedFile,
+  validateManagedReference,
+  getStoredFileId,
   resolveFileUrl,
-  uploadToS3,
 } from "../config/s3.js";
 
 // 4. Models
@@ -47,15 +47,16 @@ const ALLOWED_MIME_TYPES = new Set([
  *
  * @param {string} logoValue - S3 key (new uploads) or empty string (removal)
  */
-const saveCompanyLogo = async (req, logoValue) => {
+const saveCompanyLogo = async (req, logoValue, originalName = "") => {
   const updateData = {
     companyLogo: logoValue || "",
     schoolLogo: logoValue || "",
     schoolLogoPublicId: logoValue || "",
+    schoolLogoName: originalName,
   };
 
   if (checkFallback()) {
-    return FallbackDb.updateSettings(updateData);
+    return FallbackDb.updateSettings({ ...updateData, schoolId: req.schoolId || req.user?.schoolId });
   }
 
   const schoolId = req.user?.schoolId || req.schoolId;
@@ -137,24 +138,31 @@ export const uploadCompanyLogo = async (req, res) => {
       return sendError(res, "AWS S3 is not configured on the server", 500);
     }
 
-    const s3Key = generateS3Key("company/logos", req.file.originalname);
-    await uploadToS3({
-      buffer: req.file.buffer,
-      key: s3Key,
-      contentType: req.file.mimetype,
-    });
-
-    await saveCompanyLogo(req, s3Key);
-
-    const presignedUrl = await getPresignedUrl(s3Key, 3600);
-
+    const file = await uploadManagedFile(req, "company/logos", req.file);
     return sendCreated(res, "Company logo uploaded successfully", null, {
-      companyLogo: presignedUrl,
-      publicId: s3Key,
+      ...file,
+      companyLogo: file.id,
+      publicId: file.id,
     });
   } catch (err) {
     console.error("Company logo upload failed:", err.message);
     return sendError(res, "Failed to upload company logo", 500);
+  }
+};
+
+export const updateCompanyLogo = async (req, res) => {
+  try {
+    const { id, originalName } = req.body;
+    const fileId = getStoredFileId(id);
+    if (!fileId || typeof originalName !== "string" || !originalName.trim()) {
+      return sendBadRequest(res, "Upload a logo before saving it.");
+    }
+    const current = await getCompanySettings(req);
+    validateManagedReference(req, fileId, "company/logos", [current?.schoolLogo, current?.companyLogo]);
+    await saveCompanyLogo(req, fileId, originalName);
+    return sendSuccess(res, "Company logo updated", null, 200, { companyLogo: fileId, id: fileId, originalName });
+  } catch (error) {
+    return sendError(res, error.statusCode ? error.message : "Failed to save company logo", error.statusCode || 500);
   }
 };
 
@@ -166,7 +174,7 @@ export const uploadCompanyLogo = async (req, res) => {
  */
 export const deleteCompanyLogo = async (req, res) => {
   try {
-    await saveCompanyLogo("");
+    await saveCompanyLogo(req, "");
 
     return sendSuccess(res, "Company logo removed successfully", null, 200, {
       companyLogo: "",

@@ -1,3 +1,6 @@
+import { uploadManagedFile } from '../config/s3.js';
+import { allowsRoleAccess } from '../services/roleAccessService.js';
+import { loadRoleAccess } from '../middleware/rbac.js';
 // 2. External packages
 import express from "express";
 import multer from "multer";
@@ -155,6 +158,23 @@ router.post('/transport', protect, requireRoleAccess('transport', 'ADD_ROUTE', '
 router.get('/transport/assignments', protect, requireTransportRead, getTransportAssignments);
 router.post('/transport/assignments', protect, requireRoleAccess('transport', 'ASSIGN_TRANSPORT_STUDENT', 'super-admin', 'school-admin', 'admin', 'principal'), createTransportAssignment);
 router.get('/transport/workspace', protect, requireRoleAccess('transport', 'VIEW_TRANSPORT_WORKSPACE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.workspace);
+router.post('/transport/upload-photo', protect, loadRoleAccess, (req, res, next) => {
+  if (req.roleAccess?.platformDisabledModules?.includes('transport') ||
+      !['ADD_VEHICLE', 'EDIT_VEHICLE'].some((action) => allowsRoleAccess(req.roleAccess, 'transport', action))) {
+    return res.status(403).json({ success: false, message: 'Your role cannot upload vehicle photos.' });
+  }
+  return upload.single('image')(req, res, next);
+}, async (req, res, next) => {
+  try {
+    if (!req.file || !['image/jpeg', 'image/png', 'image/webp'].includes(req.file.mimetype)) {
+      return sendBadRequest(res, 'Choose a JPG, PNG, or WebP photo.');
+    }
+    const file = await uploadManagedFile(req, 'school-erp/transport', req.file);
+    return res.status(201).json({ success: true, ...file });
+  } catch (error) {
+    return next(error);
+  }
+});
 router.post('/transport/vehicles', protect, requireRoleAccess('transport', 'ADD_VEHICLE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveVehicle);
 router.put('/transport/vehicles/:id', protect, requireRoleAccess('transport', 'EDIT_VEHICLE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.saveVehicle);
 router.post('/transport/vehicles/:id/routes', protect, requireRoleAccess('transport', 'REUSE_TRANSPORT_ROUTE', 'super-admin', 'school-admin', 'admin', 'principal'), transport.reuseRoute);

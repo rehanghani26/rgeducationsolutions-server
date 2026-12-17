@@ -1,3 +1,8 @@
+import { uploadTeacherAttachment } from '../services/teacherProfileService.js';
+import { allowsRoleAccess } from '../services/roleAccessService.js';
+import { loadRoleAccess } from '../middleware/rbac.js';
+import { sendProcurementError } from '../utils/procurementValues.js';
+import { sendCreated, sendForbidden } from '../utils/responseUtil.js';
 // 2. External packages
 import express from "express";
 import multer from "multer";
@@ -38,6 +43,23 @@ const uploadProfileFiles = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 1024 * 1024, files: 2, fields: 1, fieldSize: 64 * 1024 },
 }).fields([{ name: 'photo', maxCount: 1 }, { name: 'aadhaar', maxCount: 1 }]);
+
+const uploadTeacherFile = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } }).single('file');
+router.post('/upload-file', protect, loadRoleAccess, (req, res, next) => {
+  if (req.roleAccess?.platformDisabledModules?.includes('teachers') ||
+    !['ADD_TEACHER', 'EDIT_TEACHER'].some((action) => allowsRoleAccess(req.roleAccess, 'teachers', action))) {
+    return sendForbidden(res, 'Your role cannot upload teacher files');
+  }
+  return uploadTeacherFile(req, res, (error) => error ? sendBadRequest(res, 'Each teacher file must be 1 MB or smaller.') : next());
+}, async (req, res) => {
+  try {
+    if (!req.file || !['photo', 'aadhaar'].includes(req.body.kind)) return sendBadRequest(res, 'Choose a teacher file.');
+    const file = await uploadTeacherAttachment(req, req.body.kind, req.file);
+    return sendCreated(res, 'File uploaded successfully', file);
+  } catch (error) {
+    return sendProcurementError(res, error);
+  }
+});
 
 function readTeacherProfile(req, res, next) {
   if (!req.is('multipart/form-data')) return next();
@@ -123,7 +145,8 @@ router.get(
 );
 
 router.get('/:id/activity', protect, requireTeachersRead, getTeacherActivity);
-router.get('/:id/files/:kind', protect, requireRoleAccess('teachers', 'VIEW_TEACHER_FILES', 'super-admin', 'school-admin', 'principal', 'director'), getTeacherFile);
+const readTeacherPrivateFile = requireRoleAccess('teachers', 'VIEW_TEACHER_FILES', 'super-admin', 'school-admin', 'principal', 'director');
+router.get('/:id/files/:kind', protect, (req, res, next) => (req.params.kind === 'photo' ? requireTeachersRead : readTeacherPrivateFile)(req, res, next), getTeacherFile);
 router.get('/:id', protect, requireTeachersRead, getTeacherById);
 router.post(
   '/bulk-delete',

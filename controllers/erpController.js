@@ -1,3 +1,4 @@
+import { normalizePortalFiles } from '../services/portalFileService.js';
 import { normalizePortalAddress } from '../utils/address.js';
 import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
@@ -7,7 +8,7 @@ import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import { standardGrade } from '../utils/academicClass.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
-import { uploadToS3, generateS3Key, getPresignedUrl, resolveFileUrl, isS3Key } from '../config/s3.js';
+import { uploadManagedFile, storedFileValue, resolveFileUrl, isS3Key, validateManagedReference } from '../config/s3.js';
 
 // 4. Models
 import ClassRoom from '../models/ClassRoom.js';
@@ -51,18 +52,6 @@ import {
  * @param {string} mimeType - File MIME type.
  * @returns {Promise<Object>} S3 asset metadata descriptor.
  */
-const uploadBufferToS3 = async (fileBuffer, type, originalName, mimeType) => {
-  const folder = `school-erp/company-profile/${type}`;
-  const key = generateS3Key(folder, originalName);
-  await uploadToS3({ buffer: fileBuffer, key, contentType: mimeType });
-  return {
-    key,
-    secure_url: key,
-    public_id: key,
-    asset_id: '',
-    original_filename: originalName.replace(/\.[^.]+$/, '')
-  };
-};
 
 /**
  * Retrieve all registered academic classes.
@@ -386,36 +375,9 @@ export const getSchoolProfile = async (req, res) => {
   return getSettings(req, res);
 };
 
-const extractS3KeyFromPresignedUrl = (value) => {
-  if (typeof value !== 'string' || !value.startsWith('http')) return '';
-  try {
-    const url = new URL(value);
-    if (!url.searchParams.has('X-Amz-Signature') && !url.searchParams.has('X-Amz-Algorithm')) {
-      return '';
-    }
-    let key = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
-    const bucket = process.env.AWS_S3_BUCKET_NAME;
-    if (bucket && key.startsWith(`${bucket}/`)) {
-      key = key.slice(bucket.length + 1);
-    }
-    return isS3Key(key) ? key : '';
-  } catch {
-    return '';
-  }
-};
-
 const normalizeStoredAssetValue = (value, publicId) => {
-  if (value === '') return '';
-  if (
-    typeof value === 'string' &&
-    value.startsWith('http') &&
-    (value.includes('X-Amz-Signature') || value.includes('X-Amz-Algorithm'))
-  ) {
-    if (isS3Key(publicId)) return publicId;
-    const extracted = extractS3KeyFromPresignedUrl(value);
-    if (extracted) return extracted;
-  }
-  return value;
+  if (value === '' && !isS3Key(publicId)) return '';
+  return storedFileValue(value, publicId);
 };
 
 /**
@@ -468,6 +430,16 @@ export const updateSettings = async (req, res) => {
 
     const schoolId = req.user?.schoolId || req.schoolId;
 
+    const existing = checkFallback() ? FallbackDb.getSettings() : await Setting.findOne({ schoolId }).lean();
+    const previousLogo = [existing?.schoolLogo, existing?.companyLogo, existing?.schoolLogoPublicId, req.tenant?.schoolLogo];
+    const previousBanner = [existing?.schoolBanner, existing?.schoolBannerPublicId];
+    for (const value of [data.schoolLogo, data.companyLogo, data.schoolLogoPublicId]) {
+      validateManagedReference(req, value, ['school-erp/company-profile/logo', 'company/logos'], previousLogo);
+    }
+    for (const value of [data.schoolBanner, data.schoolBannerPublicId]) {
+      validateManagedReference(req, value, 'school-erp/company-profile/banner', previousBanner);
+    }
+    if (data.portalSettings) data.portalSettings = normalizePortalFiles(req, data.portalSettings, existing?.portalSettings || {});
     const config = await saveSchoolSettings(req, data);
 
     const settings = config?.toObject ? config.toObject() : { ...(config || {}) };
@@ -532,50 +504,11 @@ export const uploadProfileImage = async (req, res) => {
       return sendError(res, 'AWS S3 is not configured on the server', 500);
     }
 
-    const result = await uploadBufferToS3(
-      req.file.buffer,
-      type,
-      req.file.originalname,
-      req.file.mimetype
-    );
-
-    const fieldPrefix = type === 'banner' ? 'schoolBanner' : 'schoolLogo';
-
-    const imageData = {
-      [`${fieldPrefix}`]: result.key,
-      [`${fieldPrefix}PublicId`]: result.key,
-      [`${fieldPrefix}AssetId`]: '',
-      [`${fieldPrefix}Name`]: result.original_filename || req.file.originalname
-    };
-    if (type === 'logo') {
-      imageData.companyLogo = result.key;
-    }
-
-    const schoolId = req.user?.schoolId || req.schoolId;
-    let settings = null;
-    if (checkFallback()) {
-      settings = FallbackDb.updateSettings(imageData);
-    } else {
-      const filter = schoolId ? { schoolId } : {};
-      settings = await Setting.findOneAndUpdate(filter, { $set: imageData }, { new: true, upsert: true });
-      if (type === 'logo' && schoolId) {
-        await School.updateOne({ schoolId }, { $set: { schoolLogo: result.key } });
-      }
-    }
-
-    const presignedUrl = await getPresignedUrl(result.key, 3600);
-
+    const file = await uploadManagedFile(req, `school-erp/company-profile/${type}`, req.file);
     return res.status(201).json({
       success: true,
       message: 'Image uploaded successfully',
-      image: {
-        type,
-        url: presignedUrl,
-        publicId: result.key,
-        assetId: '',
-        name: result.original_filename || req.file.originalname
-      },
-      settings
+      image: { ...file, type, publicId: file.id, name: file.originalName },
     });
   } catch (err) {
     return sendError(res, 'Failed to upload image', 500, err);

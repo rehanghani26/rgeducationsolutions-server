@@ -8,11 +8,12 @@ import mongoose from 'mongoose';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
 import {
-  uploadToS3,
-  generateS3Key,
+  uploadManagedFile,
+  storedFileValue,
+  getStoredFileId,
   getPresignedUrl,
   resolveFileUrl,
-  isS3Key,
+  validateManagedReference,
 } from '../config/s3.js';
 
 // 4. Models
@@ -179,7 +180,17 @@ const resolveSection = (val) => {
  * @param {Object} data - Raw request payload.
  * @returns {Promise<Object>} Normalized student model payload.
  */
+function normalizeStudentDocuments(req, documents, previous = []) {
+  return (Array.isArray(documents) ? documents : []).map((document) => {
+    const id = getStoredFileId(document.id || document.url);
+    validateManagedReference(req, id, 'school-erp/students/documents', previous.flatMap((item) => [item.id, item.url]));
+    return { ...document, id, originalName: document.originalName || '', url: id ? '' : document.url || '' };
+  });
+}
+
 const buildStudentPayload = async (data, req) => {
+  validateManagedReference(req, storedFileValue(data.photo || data.imagesRef?.img || data.studentImg, data.imagesRef?.id || data.photoId), 'school-erp/students/photos');
+  validateManagedReference(req, storedFileValue(data.aadhaarDocument || data.AdharRef?.pdf || data.aadhaarPdf || data.adharPdf, data.AdharRef?.id || data.aadhaarRef?.id), 'school-erp/students/aadhaar');
   const admissionNumber = await getNextAdmissionNumber(req);
 
   const matchedClass = resolveClass(data.class || data.className);
@@ -230,22 +241,24 @@ const buildStudentPayload = async (data, req) => {
     parentContact: data.parentContact || data.contactNumber || '',
     parentEmail: normalizeEmail(data.parentEmail),
     aadhaarNumber: data.aadhaarNumber ? String(data.aadhaarNumber).trim() : '',
-    photo: data.photo || data.imagesRef?.img || data.studentImg || '',
+    photo: storedFileValue(data.photo || data.imagesRef?.img || data.studentImg, data.imagesRef?.id || data.photoId),
     aadhaarDocument:
-      data.aadhaarDocument || data.AdharRef?.pdf || data.aadhaarPdf || data.adharPdf || '',
+      storedFileValue(data.aadhaarDocument || data.AdharRef?.pdf || data.aadhaarPdf || data.adharPdf, data.AdharRef?.id || data.aadhaarRef?.id),
     imagesRef: {
       id:
-        data.imagesRef?.id ||
+        getStoredFileId(data.imagesRef?.id || data.photo) || data.imagesRef?.id ||
         data.photoId ||
         (data.photo || data.imagesRef?.img ? `img_${Date.now()}` : ''),
-      img: data.photo || data.imagesRef?.img || data.studentImg || '',
+      originalName: data.imagesRef?.originalName || '',
+      img: storedFileValue(data.photo || data.imagesRef?.img || data.studentImg, data.imagesRef?.id || data.photoId),
     },
     AdharRef: {
       id:
-        data.AdharRef?.id ||
+        getStoredFileId(data.AdharRef?.id || data.aadhaarDocument) || data.AdharRef?.id ||
         data.aadhaarRef?.id ||
         (data.aadhaarDocument || data.AdharRef?.pdf ? `doc_${Date.now()}` : ''),
-      pdf: data.aadhaarDocument || data.AdharRef?.pdf || data.aadhaarPdf || data.adharPdf || '',
+      originalName: data.AdharRef?.originalName || '',
+      pdf: storedFileValue(data.aadhaarDocument || data.AdharRef?.pdf || data.aadhaarPdf || data.adharPdf, data.AdharRef?.id || data.aadhaarRef?.id),
     },
     joiningDate: data.joiningDate || data.admissionDate || new Date(),
     admissionDate: data.admissionDate || data.joiningDate || new Date(),
@@ -281,7 +294,7 @@ const buildStudentPayload = async (data, req) => {
     forcePasswordChange: Boolean(data.forcePasswordChange),
     twoFactorEnabled: Boolean(data.twoFactorEnabled),
     loginRestriction: data.loginRestriction || 'none',
-    documents: data.documents || [],
+    documents: normalizeStudentDocuments(req, data.documents),
     academicHistory: data.academicHistory || [],
     isEmailVerified: Boolean(data.isEmailVerified),
   };
@@ -493,10 +506,10 @@ const enrichStudent = (stud) => {
 };
 
 /**
- * Resolve S3 keys stored in a student record to fresh presigned URLs.
+ * Normalize stored student file references for API readers.
  *
  * @param {Object} student - Plain student object.
- * @returns {Promise<Object>} Student object with resolved URLs.
+ * @returns {Promise<Object>} Student object with durable file references.
  */
 const resolveStudentFileUrls = async (student) => {
   if (!student) return student;
@@ -517,11 +530,13 @@ const resolveStudentFileUrls = async (student) => {
     photo: photoUrl,
     aadhaarDocument: aadhaarUrl,
     imagesRef: {
-      id: student.imagesRef?.id || '',
+      ...student.imagesRef,
+      id: getStoredFileId(photoSource) || student.imagesRef?.id || '',
       img: photoUrl,
     },
     AdharRef: {
-      id: student.AdharRef?.id || '',
+      ...student.AdharRef,
+      id: getStoredFileId(aadhaarSource) || student.AdharRef?.id || '',
       pdf: aadhaarUrl,
     },
   };
@@ -1248,20 +1263,28 @@ export const updateStudent = async (req, res) => {
       updateData.name = `${updateData.firstName || ''} ${updateData.lastName || ''}`.trim();
     }
 
-    if (updateData.imagesRef || updateData.photo) {
-      const pUrl = updateData.imagesRef?.img || updateData.photo || '';
+    const existingFileRecord = (updateData.imagesRef || Object.hasOwn(updateData, 'photo') || updateData.AdharRef ||
+      Object.hasOwn(updateData, 'aadhaarDocument') || Object.hasOwn(updateData, 'documents'))
+      ? await readProcurement(req).get('students', id) : null;
+    if (!existingFileRecord && (updateData.imagesRef || Object.hasOwn(updateData, 'photo') || updateData.AdharRef || Object.hasOwn(updateData, 'aadhaarDocument') || Object.hasOwn(updateData, 'documents'))) return sendNotFound(res, 'Student not found');
+    if (updateData.imagesRef || Object.hasOwn(updateData, 'photo')) {
+      const pUrl = storedFileValue(updateData.imagesRef?.img || updateData.photo, updateData.imagesRef?.id || updateData.photoId);
       const pId =
-        updateData.imagesRef?.id || updateData.photoId || (pUrl ? `img_${Date.now()}` : '');
+        getStoredFileId(pUrl) || updateData.imagesRef?.id || updateData.photoId || (pUrl ? `img_${Date.now()}` : '');
+      validateManagedReference(req, pUrl, 'school-erp/students/photos', [existingFileRecord.photo, existingFileRecord.imagesRef?.id, existingFileRecord.imagesRef?.img]);
       updateData.photo = pUrl;
-      updateData.imagesRef = { id: pId, img: pUrl };
+      updateData.imagesRef = { id: pId, originalName: updateData.imagesRef?.originalName || '', img: pUrl };
     }
-    if (updateData.AdharRef || updateData.aadhaarDocument) {
-      const aUrl = updateData.AdharRef?.pdf || updateData.aadhaarDocument || '';
+    if (updateData.AdharRef || Object.hasOwn(updateData, 'aadhaarDocument')) {
+      const aUrl = storedFileValue(updateData.AdharRef?.pdf || updateData.aadhaarDocument, updateData.AdharRef?.id || updateData.aadhaarDocId);
       const aId =
-        updateData.AdharRef?.id || updateData.aadhaarDocId || (aUrl ? `doc_${Date.now()}` : '');
+        getStoredFileId(aUrl) || updateData.AdharRef?.id || updateData.aadhaarDocId || (aUrl ? `doc_${Date.now()}` : '');
+      validateManagedReference(req, aUrl, 'school-erp/students/aadhaar', [existingFileRecord.aadhaarDocument, existingFileRecord.AdharRef?.id, existingFileRecord.AdharRef?.pdf]);
       updateData.aadhaarDocument = aUrl;
-      updateData.AdharRef = { id: aId, pdf: aUrl };
+      updateData.AdharRef = { id: aId, originalName: updateData.AdharRef?.originalName || '', pdf: aUrl };
     }
+
+    if (Object.hasOwn(updateData, 'documents')) updateData.documents = normalizeStudentDocuments(req, updateData.documents, existingFileRecord.documents);
 
     if (updateData.isEmailVerified !== undefined) {
       updateData.isEmailVerified = Boolean(updateData.isEmailVerified);
@@ -2351,45 +2374,24 @@ export const uploadStudentFile = async (req, res) => {
 
     const uploadType = req.body.type || (isPdf ? 'aadhaar' : 'photo');
     const folder =
-      uploadType === 'photo' ? 'school-erp/students/photos' : 'school-erp/students/aadhaar';
+      uploadType === 'photo' ? 'school-erp/students/photos' : uploadType === 'document' ? 'school-erp/students/documents' : 'school-erp/students/aadhaar';
 
-    {
-      const s3Key = generateS3Key(
-        folder,
-        req.file.originalname || (isPdf ? `aadhaar-${Date.now()}.pdf` : `photo-${Date.now()}.jpg`)
-      );
-
-      await uploadToS3({
-        buffer: req.file.buffer,
-        key: s3Key,
-        contentType: isPdf ? 'application/pdf' : req.file.mimetype,
-        contentDisposition: isPdf ? 'inline' : undefined,
-      });
-
-      const presignedUrl = await getPresignedUrl(s3Key, 3600);
-
-      const ref =
-        uploadType === 'photo'
-          ? { id: s3Key, img: presignedUrl }
-          : { id: s3Key, pdf: presignedUrl };
-
-      return res.json({
-        success: true,
-        message: `${uploadType === 'photo' ? 'Photo' : 'Aadhaar document'} uploaded successfully`,
-        url: presignedUrl,
-        id: s3Key,
-        publicId: s3Key,
-        format: isPdf ? 'pdf' : req.file.originalname?.split('.').pop() || 'jpg',
-        bytes: req.file.size,
-        originalName: req.file.originalname,
-        type: uploadType,
-        imagesRef: uploadType === 'photo' ? ref : undefined,
-        AdharRef: uploadType !== 'photo' ? ref : undefined,
-        ref,
-      });
+    if (!['photo', 'aadhaar', 'document'].includes(uploadType) || (uploadType !== 'document' && (uploadType === 'photo') === isPdf)) {
+      return sendBadRequest(res, 'Choose the correct file type.');
     }
+    const file = await uploadManagedFile(req, folder, req.file, isPdf ? 'application/pdf' : req.file.mimetype);
+    const ref = { id: file.id, originalName: file.originalName };
+    return res.json({
+      success: true,
+      message: 'File uploaded successfully',
+      ...file,
+      type: uploadType,
+      imagesRef: uploadType === 'photo' ? ref : undefined,
+      AdharRef: uploadType === 'aadhaar' ? ref : undefined,
+      ref,
+    });
   } catch (error) {
-    return sendError(res, error.message || 'Failed to upload student file', 500, error);
+    return sendError(res, error.message || 'Failed to upload student file', error.statusCode || 500);
   }
 };
 
@@ -2409,7 +2411,7 @@ export const getStudentFileById = async (req, res) => {
     let fileType = 'image';
 
     if (checkFallback()) {
-      const allStudents = FallbackDb.find('students') || [];
+      const allStudents = (FallbackDb.find('students') || []).filter((student) => !student.schoolId || student.schoolId === req.schoolId);
       const studentWithPhoto = allStudents.find(
         (s) => s.imagesRef?.id === fileId || s.photoId === fileId
       );
@@ -2443,9 +2445,9 @@ export const getStudentFileById = async (req, res) => {
       }
     }
 
-    if (fileUrl && isS3Key(fileUrl)) {
+    if (fileUrl && (getStoredFileId(fileId) || getStoredFileId(fileUrl))) {
       try {
-        fileUrl = await getPresignedUrl(fileUrl, 3600);
+        fileUrl = await getPresignedUrl(getStoredFileId(fileId) || getStoredFileId(fileUrl), 3600);
       } catch (err) {
         // Presigned fallback
       }

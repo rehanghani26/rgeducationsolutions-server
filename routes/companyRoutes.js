@@ -14,6 +14,7 @@ import {
   deleteCompanyLogo,
   getCompanyProfile,
   uploadCompanyLogo,
+  updateCompanyLogo,
 } from "../controllers/companyController.js";
 
 const router = express.Router();
@@ -57,6 +58,7 @@ router.post(
   handleLogoUpload,
   uploadCompanyLogo
 );
+router.patch('/logo', protect, requireRoleAccess('settings', 'UPLOAD_COMPANY_LOGO', 'super-admin', 'school-admin'), updateCompanyLogo);
 router.delete(
   '/logo',
   protect,

@@ -63,6 +63,7 @@ const UserSchema = new mongoose.Schema({
   },
   imagesRef: {
     id: { type: String, default: '' },
+    originalName: { type: String, default: '' },
     img: { type: String, default: '' },
   },
   phone: {

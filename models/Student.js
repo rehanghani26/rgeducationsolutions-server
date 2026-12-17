@@ -261,15 +261,19 @@ const StudentSchema = new mongoose.Schema(
     },
     imagesRef: {
       id: { type: String, default: "" },
+      originalName: { type: String, default: "" },
       img: { type: String, default: "" },
     },
     AdharRef: {
       id: { type: String, default: "" },
+      originalName: { type: String, default: "" },
       pdf: { type: String, default: "" },
     },
     documents: [
       {
         name: String,
+        id: String,
+        originalName: String,
         url: String,
       },
     ],

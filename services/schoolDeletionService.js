@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { deleteS3Objects } from '../config/s3.js';
+import { deleteS3Objects, getStoredFileId } from '../config/s3.js';
 import School from '../models/School.js';
 import { purgeSchoolUsageBuffer } from './platformUsageService.js';
 import { closeSchoolSseConnections } from './sseHub.js';
@@ -66,7 +66,9 @@ export function extractS3KeysFromDoc(node, outSet = new Set(), depth = 0, seen =
   if (depth > 6 || node == null) return outSet;
   if (typeof node === 'string') {
     const trimmed = node.trim();
-    if (S3_KEY_PATTERN.test(trimmed)) outSet.add(trimmed);
+    const id = getStoredFileId(trimmed);
+    if (id) outSet.add(id);
+    else if (S3_KEY_PATTERN.test(trimmed)) outSet.add(trimmed);
     return outSet;
   }
   if (typeof node !== 'object' || node instanceof Date || node instanceof RegExp) return outSet;

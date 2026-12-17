@@ -44,6 +44,7 @@ import documentRoutes from './routes/documentRoutes.js';
 import erpRoutes from './routes/erpRoutes.js';
 import examRoutes from './routes/examRoutes.js';
 import financeRoutes from './routes/financeRoutes.js';
+import fileRoutes from './routes/fileRoutes.js';
 import homeworkRoutes from './routes/homeworkRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
@@ -207,6 +208,7 @@ app.use('/api/v1/teachers', teacherRoutes);
 app.use('/api/v1/inventory', inventoryRoutes);
 app.use(['/api/v1/vendors', '/api/v1/inventory/vendors'], vendorRoutes);
 app.use('/api/v1/finance', financeRoutes);
+app.use('/api/v1/files', fileRoutes);
 app.use('/api/v1/erp', erpRoutes);
 
 app.use('/api/v1/company', companyRoutes);

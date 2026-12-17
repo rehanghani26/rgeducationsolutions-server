@@ -9,10 +9,11 @@ import multer from "multer";
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 import {
-  generateS3Key,
-  getPresignedUrl,
+  uploadManagedFile,
+  storedFileValue,
+  getStoredFileId,
+  validateManagedReference,
   resolveFileUrl,
-  uploadToS3,
 } from "../config/s3.js";
 
 // 4. Models
@@ -106,6 +107,9 @@ const getProfileHandler = async (req, res) => {
         return sendNotFound(res, "Profile not found");
       }
       const { password, refreshToken, tempPassword, permissions, ...safeUser } = user;
+      const photo = storedFileValue(safeUser.avatar || safeUser.photo || safeUser.imagesRef?.img, safeUser.imagesRef?.id);
+      safeUser.avatar = safeUser.photo = photo;
+      if (photo) safeUser.imagesRef = { ...safeUser.imagesRef, id: getStoredFileId(photo) || safeUser.imagesRef?.id || "", img: photo };
       return sendSuccess(res, undefined, null, 200, { profile: safeUser });
     }
 
@@ -141,6 +145,7 @@ const getProfileHandler = async (req, res) => {
     safeUser.photo =
       safeUser.photo || safeUser.avatar || safeUser.imagesRef?.img || "";
     safeUser.imagesRef = {
+      ...safeUser.imagesRef,
       id: safeUser.imagesRef?.id || "",
       img: safeUser.imagesRef?.img || safeUser.avatar || safeUser.photo || "",
     };
@@ -180,6 +185,9 @@ const getProfileHandler = async (req, res) => {
       }
     }
 
+    if (getStoredFileId(safeUser.imagesRef?.id)) {
+      safeUser.avatar = safeUser.photo = safeUser.imagesRef.img = safeUser.imagesRef.id;
+    }
     if (safeUser.avatar) {
       try {
         safeUser.avatar = await resolveFileUrl(safeUser.avatar, 3600);
@@ -286,7 +294,7 @@ router.patch('/address', requireRoleAccess('profile', 'EDIT_PROFILE_ADDRESS'), a
  * @access  Private (any authenticated user)
  */
 router.post(
-  '/upload-avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'),
+  ['/upload-avatar', '/upload'], requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'),
   (req, res, next) => {
     avatarUpload.single("file")(req, res, (err) => {
       if (err) {
@@ -305,51 +313,18 @@ router.post(
         return sendBadRequest(res, "No image file uploaded");
       }
 
-      const userId = req.user.id || req.user._id;
-      const fileId = generateS3Key(
-        "school-erp/avatars",
-        req.file.originalname || `avatar-${Date.now()}.jpg`
-      );
-      await uploadToS3({ buffer: req.file.buffer, key: fileId, contentType: req.file.mimetype });
-      const avatarUrl = await getPresignedUrl(fileId, 3600);
-      const imagesRef = { id: fileId, img: fileId };
-
-      if (checkFallback()) {
-        FallbackDb.update("users", userId, {
-          avatar: fileId,
-          photo: fileId,
-          imagesRef,
-        });
-      } else {
-        await User.findByIdAndUpdate(
-          userId,
-          { $set: { avatar: fileId, photo: fileId, imagesRef } },
-          { new: true }
-        );
-      }
-
-      await logActivity({
-        userId,
-        action: "UPDATE",
-        module: "profile",
-        details: "User uploaded a new profile photo",
-        ipAddress: req.ip,
-        userAgent: req.headers["user-agent"],
-      });
-
+      const folder = req.user.role === "student" ? "school-erp/students/photos" : "school-erp/avatars";
+      const file = await uploadManagedFile(req, folder, req.file);
+      const imagesRef = { id: file.id, originalName: file.originalName };
       return sendSuccess(res, "Profile photo uploaded successfully", null, 200, {
-        avatarUrl,
-        url: avatarUrl,
-        id: imagesRef.id,
-        imagesRef: { id: fileId, img: avatarUrl },
-        ref: { id: fileId, img: avatarUrl },
+        ...file, imagesRef, ref: imagesRef,
       });
     } catch (error) {
       console.error("POST /profile/upload-avatar error:", error);
       return sendError(
         res,
         error.message || "Server error uploading avatar",
-        500
+        error.statusCode || 500
       );
     }
   }
@@ -365,47 +340,21 @@ router.patch('/avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), a
     const userId = req.user.id || req.user._id;
     const { avatarUrl, imagesRef } = req.body;
 
-    let targetImg =
-      typeof avatarUrl === "string" ? avatarUrl : imagesRef?.img || "";
-    let targetId = imagesRef?.id || (targetImg ? `img_${Date.now()}` : "");
+    const targetImg = storedFileValue(avatarUrl ?? imagesRef?.img, imagesRef?.id);
+    const isStudent = req.user.role === "student";
+    validateManagedReference(req, targetImg, isStudent ? "school-erp/students/photos" : "school-erp/avatars", [req.user.avatar, req.user.photo, req.user.imagesRef?.id, req.user.imagesRef?.img]);
+    const targetId = getStoredFileId(targetImg) || imagesRef?.id || '';
+    const storedImg = targetImg;
+    const finalImagesRef = { id: targetId, originalName: imagesRef?.originalName || '', img: storedImg };
+    const responseRef = finalImagesRef;
 
-    if (
-      targetImg &&
-      !targetImg.startsWith("http://") &&
-      !targetImg.startsWith("https://") &&
-      !targetImg.startsWith("data:")
-    ) {
-      const origin = `${req.protocol}://${req.get("host")}`;
-      targetImg = `${origin}${targetImg.startsWith("/") ? "" : "/"}${targetImg}`;
-    }
-
-    const storedImg = targetImg && targetId.startsWith("school-erp/avatars/") ? targetId : targetImg;
-    const finalImagesRef = { id: targetId, img: storedImg };
-    const responseRef = { id: targetId, img: targetImg };
-
+    const changes = { photo: storedImg, imagesRef: finalImagesRef, ...(isStudent ? {} : { avatar: storedImg }) };
     if (checkFallback()) {
-      FallbackDb.update("users", userId, {
-        avatar: storedImg,
-        photo: storedImg,
-        imagesRef: finalImagesRef,
-      });
-      return sendSuccess(res, "Profile picture updated", null, 200, {
-        avatarUrl: targetImg,
-        imagesRef: responseRef,
-      });
+      FallbackDb.update(isStudent ? "students" : "users", userId, changes);
+    } else {
+      const model = isStudent ? Student : User;
+      await model.findByIdAndUpdate(userId, { $set: changes }, { new: true });
     }
-
-    await User.findByIdAndUpdate(
-      userId,
-      {
-        $set: {
-          avatar: storedImg,
-          photo: storedImg,
-          imagesRef: finalImagesRef,
-        },
-      },
-      { new: true }
-    );
 
     await logActivity({
       userId,
@@ -428,14 +377,10 @@ router.patch('/avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), a
     );
   } catch (error) {
     console.error("PATCH /profile/avatar error:", error);
-    return sendError(res, "Server error", 500);
+    return sendError(res, error.statusCode ? error.message : "Server error", error.statusCode || 500);
   }
 });
 
-router.post('/upload', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), avatarUpload.single("file"), async (req, res) => {
-  req.url = "/upload-avatar";
-  router.handle(req, res);
-});
 
 /**
  * @desc    Change own password (requires current password verification)

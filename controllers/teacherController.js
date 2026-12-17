@@ -1,3 +1,5 @@
+import { pipeline } from 'node:stream/promises';
+import { getFileObject } from '../config/s3.js';
 // 3. Configuration
 import { checkFallback } from "../config/db.js";
 
@@ -149,6 +151,11 @@ export const getTeacherFile = async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     res.set('X-Content-Type-Options', 'nosniff');
     if (kind === 'aadhaar') res.attachment(file.name);
+    if (file.id) {
+      const object = await getFileObject(file.id);
+      res.type(object.ContentType || file.mimeType || 'application/octet-stream');
+      return await pipeline(object.Body, res);
+    }
     res.type(file.mimeType);
     return res.send(Buffer.from(file.data, 'base64'));
   } catch (error) {

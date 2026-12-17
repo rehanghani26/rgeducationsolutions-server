@@ -65,10 +65,82 @@ const getS3Client = () => {
  */
 export const isS3Key = (value) =>
   typeof value === "string" &&
-  value.length > 0 &&
-  !value.startsWith("http") &&
-  !value.startsWith("/");
+  /^(?:school-erp|company\/logos)\/[A-Za-z0-9_./%-]+$/.test(value) &&
+  !value.split("/").some((part) => part === ".." || part === ".");
 
+export function getStoredFileId(value) {
+  if (isS3Key(value)) return value;
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (/\/api(?:\/v1)?\/portal\/media$/.test(url.pathname)) {
+      const id = url.searchParams.get("id");
+      return isS3Key(id) ? id : "";
+    }
+    const bucket = process.env.AWS_S3_BUCKET_NAME;
+    if (!bucket || !url.hostname.endsWith("amazonaws.com")) return "";
+    let key = decodeURIComponent(url.pathname.slice(1));
+    if (url.hostname.startsWith(bucket + ".s3")) return isS3Key(key) ? key : "";
+    if (url.hostname.startsWith("s3") && key.startsWith(bucket + "/")) {
+      key = key.slice(bucket.length + 1);
+      return isS3Key(key) ? key : "";
+    }
+  } catch { /* Existing non-S3 references are handled by their callers. */ }
+  return "";
+}
+
+export const storedFileValue = (value, id) =>
+  getStoredFileId(id) || getStoredFileId(value) || value || "";
+
+export function validateManagedReference(req, value, folders, previous = []) {
+  const id = getStoredFileId(value);
+  if (!id) return;
+  const school = encodeURIComponent(String(req.schoolId || req.user?.schoolId || "").toUpperCase());
+  const allowedFolders = Array.isArray(folders) ? folders : [folders];
+  const isScoped = allowedFolders.some((folder) => id.startsWith(folder + "/tenant/" + school + "/"));
+  const wasStored = previous.some((reference) => getStoredFileId(reference) === id);
+  if (!isScoped && !wasStored) {
+    const error = new Error("Invalid file reference for this school.");
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+function detectedMimeType(buffer) {
+  const magic = buffer.subarray(0, 12).toString("hex");
+  if (magic.startsWith("ffd8ff")) return "image/jpeg";
+  if (magic.startsWith("89504e470d0a1a0a")) return "image/png";
+  if (magic.startsWith("52494646") && magic.endsWith("57454250")) return "image/webp";
+  if (magic.startsWith("255044462d")) return "application/pdf";
+  return "";
+}
+
+export async function uploadManagedFile(req, folder, file, contentType = file.mimetype) {
+  const school = String(req.schoolId || req.user?.schoolId || "").toUpperCase();
+  const owner = String(req.user?.id || req.user?._id || req.user?.userId || "");
+  if (!school || !owner) throw new Error("File upload requires an authenticated school account");
+  const expected = contentType === "image/jpg" ? "image/jpeg" : contentType;
+  const detected = detectedMimeType(file.buffer);
+  if (["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(expected) && expected !== detected) {
+    const error = new Error("The file contents do not match the selected file type.");
+    error.statusCode = 400;
+    throw error;
+  }
+  contentType = detected || expected || "application/octet-stream";
+  const id = generateS3Key(folder + "/tenant/" + encodeURIComponent(school) + "/" + encodeURIComponent(owner), file.originalname);
+  await uploadToS3({
+    buffer: file.buffer, key: id, contentType,
+    originalName: file.originalname,
+  });
+  return { id, originalName: file.originalname, mimeType: contentType, size: file.size };
+}
+
+export async function getFileObject(id) {
+  return getS3Client().send(new GetObjectCommand({
+    Bucket: process.env.AWS_S3_BUCKET_NAME,
+    Key: id,
+  }));
+}
 
 // ─── Core Functions ───────────────────────────────────────────────────────────
 
@@ -80,7 +152,8 @@ export const isS3Key = (value) =>
  * @returns {string} Unique key
  */
 export const generateS3Key = (folder, originalName = "") => {
-  const ext = path.extname(originalName).toLowerCase() || "";
+  const extension = path.extname(originalName).toLowerCase();
+  const ext = /^\.[a-z0-9]{1,12}$/.test(extension) ? extension : "";
   const uniqueHex = randomBytes(8).toString("hex");
   return `${folder}/${Date.now()}-${uniqueHex}${ext}`;
 };
@@ -100,6 +173,7 @@ export const uploadToS3 = async ({
   key,
   contentType,
   contentDisposition,
+  originalName,
 }) => {
   const client = getS3Client();
   const command = new PutObjectCommand({
@@ -107,6 +181,7 @@ export const uploadToS3 = async ({
     Key: key,
     Body: buffer,
     ContentType: contentType,
+    ...(originalName ? { Metadata: { originalname: encodeURIComponent(originalName) } } : {}),
     ...(contentDisposition ? { ContentDisposition: contentDisposition } : {}),
   });
   await client.send(command);
@@ -131,17 +206,15 @@ export const getPresignedUrl = async (key, expiresIn = 3600) => {
 };
 
 /**
- * Resolve any stored file reference to a viewable URL.
- * Handles S3 keys, Cloudinary URLs, and local uploads transparently.
+ * Normalize managed file references for API responses.
+ * Legacy external URLs and local upload paths remain readable.
  *
  * @param {string} value - Stored URL or S3 key
- * @param {number} [expiresIn=3600] - Validity seconds
  * @returns {Promise<string>}
  */
-export const resolveFileUrl = async (value, expiresIn = 3600) => {
+export const resolveFileUrl = async (value) => {
   if (!value) return "";
-  if (isS3Key(value)) return getPresignedUrl(value, expiresIn);
-  return value; // Cloudinary URL, /uploads/ path — pass through unchanged
+  return getStoredFileId(value) || value; // Cloudinary URL, /uploads/ path — pass through unchanged
 };
 
 /**

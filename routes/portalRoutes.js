@@ -1,3 +1,7 @@
+import multer from 'multer';
+import { pipeline } from 'node:stream/promises';
+import { getFileObject, getStoredFileId, isS3Key, uploadManagedFile } from '../config/s3.js';
+import { normalizePortalFiles, portalImageReferences, publicPortalFiles } from '../services/portalFileService.js';
 import { normalizePortalAddress } from '../utils/address.js';
 import { schoolAddress } from '../services/schoolSettingsService.js';
 // 2. External packages
@@ -140,6 +144,7 @@ const getPortalSettings = async () => {
     affiliation: ps.affiliation || (settings.affiliationNumber ? `Affiliation No. ${settings.affiliationNumber}` : 'Affiliated to Recognized Board'),
     affiliationCode: ps.affiliationCode || settings.affiliationNumber || '',
     tagline: ps.tagline || settings.schoolMotto || 'Knowledge, Character & Excellence',
+    heroImageOriginalName: ps.heroImageOriginalName || '',
     heroImage:
       ps.heroImage ||
       'https://images.unsplash.com/photo-1580582932707-520aed937b7b?q=80&w=1600&auto=format&fit=crop',
@@ -162,6 +167,7 @@ const getPortalSettings = async () => {
     principalMessage:
       ps.principalMessage ||
       'Education is not merely the transmission of facts, but the ignition of curiosity, compassion, and leadership in every young mind that walks through our gates.',
+    principalImageOriginalName: ps.principalImageOriginalName || '',
     principalImage:
       ps.principalImage ||
       'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=400&auto=format&fit=crop',
@@ -536,12 +542,51 @@ const getPortalSettings = async () => {
 router.get('/public', requirePublicPortalAccess, async (req, res) => {
   try {
     const portal = await getPortalSettings();
-    return sendSuccess(res, undefined, null, 200, { portal });
+    const schoolId = tenantContext.getSchoolId();
+    const protocol = req.get('x-forwarded-proto') === 'https' ? 'https' : req.protocol;
+    const origin = process.env.PUBLIC_API_ORIGIN || `${protocol}://${req.get('host')}`;
+    return sendSuccess(res, undefined, null, 200, { portal: publicPortalFiles(portal, origin, schoolId) });
   } catch (err) {
     console.error('Portal public settings error:', err);
     return sendError(res, 'Failed to retrieve portal data', 500);
   }
 });
+
+router.get('/media', requirePublicPortalAccess, async (req, res, next) => {
+  try {
+    const id = req.query.id;
+    if (!isS3Key(id)) return res.sendStatus(404);
+    const schoolId = String(tenantContext.getSchoolId() || '').toUpperCase();
+    const scope = id.match(/\/tenant\/([^/]+)\//);
+    if (scope && scope[1] !== encodeURIComponent(schoolId)) return res.sendStatus(404);
+    const portal = await getPortalSettings();
+    if (portal.enabled === false || ![portal.schoolLogo, ...portalImageReferences(portal)].some((file) => getStoredFileId(file) === id)) {
+      return res.sendStatus(404);
+    }
+    const file = await getFileObject(id);
+    res.set('Cache-Control', 'public, max-age=300');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type(file.ContentType || 'application/octet-stream');
+    return await pipeline(file.Body, res);
+  } catch (error) {
+    if (res.headersSent) return res.destroy(error);
+    return next(error);
+  }
+});
+
+const portalUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }).single('image');
+router.post('/upload-image', protect, requireRoleAccess('portal', 'UPDATE_PORTAL', 'super-admin', 'school-admin', 'principal'),
+  (req, res, next) => portalUpload(req, res, (error) => error ? sendBadRequest(res, 'Choose an image up to 5 MB.') : next()),
+  async (req, res) => {
+    try {
+      if (!req.file || !['image/jpeg', 'image/png', 'image/webp'].includes(req.file.mimetype)) return sendBadRequest(res, 'Choose a JPG, PNG, or WebP image.');
+      const file = await uploadManagedFile(req, 'school-erp/company-profile/portal', req.file);
+      return sendCreated(res, 'Image uploaded', file);
+    } catch (error) {
+      return sendError(res, error.message, error.statusCode || 500);
+    }
+  }
+);
 
 // 1b. Admin: Update portal settings directly
 router.put(
@@ -550,11 +595,12 @@ router.put(
   requireRoleAccess('portal', 'UPDATE_PORTAL', 'super-admin', 'school-admin', 'principal'),
   async (req, res) => {
     try {
-      const portalData = normalizePortalAddress(req.body);
+      const portalData = normalizePortalFiles(req, normalizePortalAddress(req.body), await getPortalSettings());
       if (checkFallback()) {
         const prev = FallbackDb.getSettings();
         const updated = {
           ...prev,
+          schoolId: req.schoolId || req.user?.schoolId,
           portalSettings: {
             ...(prev?.portalSettings || {}),
             ...portalData,

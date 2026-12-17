@@ -1,3 +1,4 @@
+import { uploadManagedFile, getStoredFileId, isS3Key } from '../config/s3.js';
 import { schoolAddress } from './schoolSettingsService.js';
 import { FallbackDb } from './dbFallback.js';
 import { allowsRoleAccess, normalizeRole } from './roleAccessService.js';
@@ -144,7 +145,7 @@ function vehicleFields(body) {
   const plateKey = numberPlateKey(plate);
   if (!plateKey) throw academicError('Enter a valid number plate.');
   const photo = clean(body.photo);
-  if (photo.length > 350000 || (photo && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo))) {
+  if (!isS3Key(photo) && (photo.length > 350000 || (photo && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)))) {
     throw academicError('Choose a JPEG, PNG, or WebP vehicle photo.');
   }
   const driverPhone = field(body.driverPhone, 'driver phone', 30);
@@ -157,7 +158,7 @@ function vehicleFields(body) {
   const rawType = clean(body.vehicleType);
   const vehicleType = !rawType ? 'Non-AC Bus' : VEHICLE_TYPE_OPTIONS.has(rawType) ? rawType : (() => { throw academicError('Choose a valid vehicle type.'); })();
   return {
-    name: field(body.name, 'vehicle name'), plate, registration: plate, plateKey, photo, vehicleType,
+    name: field(body.name, 'vehicle name'), plate, registration: plate, plateKey, photo, photoName: clean(body.photoName), vehicleType,
     capacity: integer(body.capacity, 'student capacity', 1, 250),
     driverName: field(body.driverName, 'driver name'), driverPhone,
     helperName: field(body.helperName, 'helper name', 120, false), helperPhone,
@@ -241,6 +242,18 @@ export function saveVehicle(req, id, body) {
   return change(req, async (store) => {
     const existing = id ? await requireRecord(store, vehicles, id, 'Vehicle') : null;
     const fields = { ...vehicleFields({ ...(existing && vehicleDetails(existing)), ...body }), status: requestedStatus(body.status, existing) };
+    const fileId = getStoredFileId(fields.photo);
+    if (fileId && fileId !== getStoredFileId(existing?.photo)) {
+      const school = encodeURIComponent(getSchool(req));
+      if (!fileId.startsWith('school-erp/transport/tenant/' + school + '/')) throw academicError('Invalid vehicle photo.');
+    } else if (fields.photo.startsWith('data:image/') && fields.photo !== existing?.photo) {
+      const [header, data] = fields.photo.split(',');
+      const mimeType = header.slice(5, -7);
+      const originalname = fields.photoName || 'vehicle.' + mimeType.split('/')[1];
+      const file = await uploadManagedFile(req, 'school-erp/transport', { buffer: Buffer.from(data, 'base64'), originalname, mimetype: mimeType });
+      fields.photo = file.id;
+      fields.photoName = file.originalName;
+    }
     const fleet = (await store.find(vehicles)).map(vehicleDetails);
     if (fleet.some((item) => item.plateKey === fields.plateKey && idOf(item) !== id)) {
       throw academicError('A vehicle already uses this number plate.', 409);

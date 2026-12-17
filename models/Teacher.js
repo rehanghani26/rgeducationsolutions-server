@@ -4,6 +4,8 @@ import tenantPlugin from "../utils/tenantPlugin.js";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const teacherFileSchema = new mongoose.Schema({
+  id: String,
+  originalName: String,
   name: String,
   mimeType: String,
   data: String,

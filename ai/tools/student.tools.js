@@ -1,3 +1,4 @@
+import { getStoredFileId, storedFileValue, validateManagedReference } from '../../config/s3.js';
 import { schoolAddress } from '../../services/schoolSettingsService.js';
 import { postedAddress } from '../../utils/address.js';
 import { createEnrolledStudent, scopedStudentRoster, updateEnrolledStudent } from '../../services/studentEnrollmentService.js';
@@ -817,13 +818,15 @@ export const studentToolExecutors = {
       email: args.email || '',
       ...postedAddress(args),
       bloodGroup: args.bloodGroup ? args.bloodGroup.toUpperCase() : '',
-      photo: args.photo || '',
+      photo: storedFileValue(args.photo),
+      imagesRef: { id: getStoredFileId(args.photo), originalName: '', img: storedFileValue(args.photo) },
       admissionNumber,
       academicYear,
       status: 'active',
       role: 'student',
     };
 
+    validateManagedReference(context, payload.photo, 'school-erp/students/photos');
     const student = await createEnrolledStudent(context, payload);
 
     await logActivity({
@@ -887,6 +890,12 @@ export const studentToolExecutors = {
     }
     if (isStudentUnavailable(updates)) {
       return { success: false, error: 'Use Change Status in the Students directory for Hold and Transfer.' };
+    }
+
+    if (Object.hasOwn(updates, 'photo')) {
+      updates.photo = storedFileValue(updates.photo);
+      validateManagedReference(context, updates.photo, 'school-erp/students/photos', [student.photo, student.imagesRef?.id]);
+      updates.imagesRef = { id: getStoredFileId(updates.photo), originalName: student.imagesRef?.originalName || '', img: updates.photo };
     }
 
     let updated = await updateEnrolledStudent(context, targetId, updates);
@@ -1026,6 +1035,12 @@ export const studentToolExecutors = {
         else updates[f] = args[f];
       }
     });
+
+    if (Object.hasOwn(updates, 'photo')) {
+      updates.photo = storedFileValue(updates.photo);
+      validateManagedReference(context, updates.photo, 'school-erp/students/photos', [student.photo, student.imagesRef?.id]);
+      updates.imagesRef = { id: getStoredFileId(updates.photo), originalName: student.imagesRef?.originalName || '', img: updates.photo };
+    }
 
     let updated;
     if (checkFallback()) {

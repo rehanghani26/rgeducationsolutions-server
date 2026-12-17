@@ -18,7 +18,7 @@ const point = new Schema({
 }, { _id: false });
 
 const vehicle = new Schema({
-  schoolId, name: String, plate: String, registration: String, plateKey: String, photo: String, capacity: Number,
+  schoolId, name: String, plate: String, registration: String, plateKey: String, photo: String, photoName: String, capacity: Number,
   vehicleType: { type: String, default: 'Non-AC Bus' },
   driverName: String, driverPhone: String, helperName: String, helperPhone: String,
   status, routeIds: [String],

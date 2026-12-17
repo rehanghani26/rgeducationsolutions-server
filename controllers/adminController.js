@@ -1,3 +1,5 @@
+import { pipeline } from 'node:stream/promises';
+import { getFileObject, getStoredFileId, storedFileValue } from '../config/s3.js';
 import mongoose from 'mongoose';
 import School from '../models/School.js';
 import CommonProduct from '../models/CommonProduct.js';
@@ -236,6 +238,17 @@ export const getSchoolById = handle('Failed to load school details.', async (req
   return sendSuccess(res, undefined, data, 200, data);
 });
 
+export const getSchoolLogo = handle('Unable to load the school logo.', async (req, res) => {
+  const school = await findSchool(req.params.id);
+  const id = getStoredFileId(school.schoolLogo);
+  if (!id) throw procurementError('School logo not found.', 404);
+  const file = await getFileObject(id);
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.type(file.ContentType || 'application/octet-stream');
+  return pipeline(file.Body, res);
+});
+
 export const setSchoolClasses = handle('Failed to save the school class range.', async (req, res) => {
   const school = await findSchool(req.params.id);
   const curriculum = await saveSchoolCurriculum({ schoolId: school.schoolId || school._id, body: req.body }, { allowFallback: false });
@@ -259,6 +272,7 @@ export const updateSchool = handle('Failed to update school profile.', async (re
   ];
   const changes = Object.fromEntries(fields.filter((field) => Object.hasOwn(req.body, field))
     .map((field) => [field, req.body[field]]));
+  if (Object.hasOwn(changes, 'schoolLogo')) changes.schoolLogo = storedFileValue(changes.schoolLogo);
   const save = async (session) => {
     const options = { new: true, runValidators: true, session };
     if (!Object.hasOwn(changes, 'address')) return School.findByIdAndUpdate(req.params.id, { $set: changes }, options);

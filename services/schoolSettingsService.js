@@ -26,7 +26,7 @@ export async function saveSchoolSettings(req, data) {
   const changesAddress = [...postalAddressFields, 'addressDetails'].some((key) => Object.hasOwn(data, key));
   if (checkFallback()) {
     const current = FallbackDb.getSettings();
-    return FallbackDb.updateSettings({ ...data, ...projectPostalAddress(data, current) });
+    return FallbackDb.updateSettings({ ...data, ...projectPostalAddress(data, current), schoolId: req.schoolId || req.user?.schoolId || current.schoolId });
   }
 
   const schoolId = tenantContext.getSchoolId() || req.schoolId || req.user?.schoolId;

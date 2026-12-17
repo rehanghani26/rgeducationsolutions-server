@@ -1,3 +1,4 @@
+import { getStoredFileId, storedFileValue, validateManagedReference } from '../config/s3.js';
 import Inventory from '../models/Inventory.js';
 import { getSchool, writeProcurement } from './procurementStore.js';
 import {
@@ -25,12 +26,14 @@ const stockLabels = {
 };
 
 function attachment(file) {
-  if (!file || typeof file !== 'object' || !file.url) return null;
+  if (!file || typeof file !== 'object' || !(file.id || file.key || file.url)) return null;
+  const id = getStoredFileId(file.id || file.key || file.url);
   return {
-    key: cleanText(file.key),
+    id,
+    key: id || cleanText(file.key),
     filename: cleanText(file.filename),
     originalName: cleanText(file.originalName),
-    url: cleanText(file.key || file.url),
+    url: id ? '' : cleanText(file.url),
     mimeType: cleanText(file.mimeType),
     size: numeric(file.size, 'Attachment size'),
   };
@@ -38,9 +41,10 @@ function attachment(file) {
 
 export function catalogFields(input, existing) {
   const result = {};
-  for (const field of ['name', 'description', 'subcategory', 'imageUrl', 'brand', 'barcode', 'storageBin', 'location', 'unit']) {
+  for (const field of ['name', 'description', 'subcategory', 'imageUrl', 'imageOriginalName', 'brand', 'barcode', 'storageBin', 'location', 'unit']) {
     if (Object.hasOwn(input, field)) result[field] = cleanText(input[field]);
   }
+  if (Object.hasOwn(result, 'imageUrl')) result.imageUrl = storedFileValue(result.imageUrl);
   if (!(result.name ?? existing?.name)) throw procurementError('Enter an item name.');
   if (!existing && input.catalogId != null) {
     const catalogId = cleanText(input.catalogId).toLowerCase();
@@ -142,11 +146,21 @@ async function verifyProfile(store, fields, item) {
   }
 }
 
+function validateInventoryFiles(req, fields, existing) {
+  validateManagedReference(req, fields.imageUrl, 'school-erp/inventory', [existing?.imageUrl]);
+  const references = [existing?.invoiceAttachment, ...(existing?.additionalAttachments || [])].filter(Boolean)
+    .flatMap((file) => [file.id, file.key, file.url]);
+  for (const file of [fields.invoiceAttachment, ...(fields.additionalAttachments || [])].filter(Boolean)) {
+    validateManagedReference(req, file.id || file.key || file.url, 'school-erp/inventory', references);
+  }
+}
+
 export async function createStockItems(req, inputs) {
   if (!Array.isArray(inputs) || !inputs.length || inputs.length > 100) {
     throw procurementError('Enter between 1 and 100 catalog items.');
   }
   const records = inputs.map((input) => catalogFields(input || {}));
+  records.forEach((record) => validateInventoryFiles(req, record));
   if (new Set(records.map((record) => record.sku)).size !== records.length) {
     throw procurementError('Each item in the batch must have its own SKU.');
   }
@@ -179,6 +193,7 @@ export async function updateStockItem(req) {
     const existing = await store.get('inventory', req.params.id);
     if (!existing) throw procurementError('Item not found.', 404);
     const fields = catalogFields(input, existing);
+    validateInventoryFiles(req, fields, existing);
     await verifyProfile(store, fields, existing);
     const item = await store.update('inventory', recordId(existing), fields);
     const difference = roundQuantity(Number(item.quantity) - Number(existing.quantity));
