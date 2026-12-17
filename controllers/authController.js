@@ -556,13 +556,24 @@ export const refresh = async (req, res) => {
       }
     }
     if (user.isActive === false || user.status === 'inactive') return sendForbidden(res, 'This account is inactive.');
+    let schoolInfo = null;
     const schoolId = user.schoolId || claims.schoolId;
     if (schoolId) {
       req.usageSchoolId = String(schoolId);
       const school = await findSchoolAccess(String(schoolId));
       if (isSchoolHeld(school)) return sendSchoolHold(res, school);
+      if (school) {
+        schoolInfo = {
+          schoolId: school.schoolId || school._id,
+          schoolName: school.schoolName,
+          schoolCode: school.schoolCode,
+          schoolLogo: school.schoolLogo || '',
+          schoolMotto: school.schoolMotto || '',
+          status: school.status || 'active',
+        };
+      }
     }
-    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user);
+    const { accessToken, refreshToken: newRefreshToken } = generateTokens(user, schoolInfo);
 
     if (checkFallback()) {
       if (user.role === 'student') {
@@ -589,6 +600,8 @@ export const refresh = async (req, res) => {
     return res.json({
       success: true,
       accessToken,
+      schoolId: user.schoolId || schoolInfo?.schoolId,
+      school: schoolInfo,
     });
   } catch (error) {
     if (['TokenExpiredError', 'JsonWebTokenError'].includes(error.name)) {

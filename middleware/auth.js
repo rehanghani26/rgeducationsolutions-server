@@ -9,7 +9,7 @@ import { sendError, sendForbidden, sendUnauthorized } from "../utils/responseUti
 import { resolveAcademicScope } from "./academicSession.js";
 import { studentAccessError } from "../utils/studentStatus.js";
 import { getSubscriptionAccess } from '../services/accountSubscriptionService.js';
-import { findSchoolAccess, isSchoolHeld, sendSchoolHold } from '../services/schoolAccessService.js';
+import { findSchoolAccess, isSchoolHeld, matchesSchool, sendSchoolHold } from '../services/schoolAccessService.js';
 
 /**
  * @file auth.js
@@ -118,7 +118,10 @@ const authenticate = async (req, res, next, requireSubscription) => {
         }
         if (!user && (decoded.admissionNumber || decoded.username)) {
           const adm = String(decoded.admissionNumber || decoded.username).toUpperCase();
-          user = await Student.findOne({ admissionNumber: adm })
+          user = await Student.findOne({
+            admissionNumber: adm,
+            ...(decoded.schoolId ? { schoolId: String(decoded.schoolId).trim().toUpperCase() } : {}),
+          })
             .setOptions({ skipTenantFilter: true })
             .select("-password");
         }
@@ -133,7 +136,10 @@ const authenticate = async (req, res, next, requireSubscription) => {
             .select("-password");
         }
         if (!user && decoded.username) {
-          user = await User.findOne({ username: decoded.username })
+          user = await User.findOne({
+            username: decoded.username,
+            ...(decoded.schoolId ? { schoolId: String(decoded.schoolId).trim().toUpperCase() } : {}),
+          })
             .setOptions({ skipTenantFilter: true })
             .select("-password");
         }
@@ -156,8 +162,11 @@ const authenticate = async (req, res, next, requireSubscription) => {
 
     if (!user) return sendUnauthorized(res, 'This account is no longer available');
     const schoolId = user.schoolId || decoded.schoolId;
-    if (!schoolId || (decoded.schoolId && String(decoded.schoolId) !== String(schoolId)) ||
-        (requestedSchool && String(requestedSchool) !== String(schoolId))) {
+    const sameSchool = (left, right) =>
+      String(left || '').trim().toUpperCase() === String(right || '').trim().toUpperCase();
+    const matchesTenant = !requestedSchool || sameSchool(requestedSchool, schoolId) ||
+      (req.schoolAccess && matchesSchool(req.schoolAccess, schoolId));
+    if (!schoolId || (decoded.schoolId && !sameSchool(decoded.schoolId, schoolId)) || !matchesTenant) {
       return sendForbidden(res, 'The account does not belong to this school');
     }
 

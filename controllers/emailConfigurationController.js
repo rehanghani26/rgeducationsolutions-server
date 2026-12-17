@@ -1,34 +1,65 @@
 import { checkFallback } from '../config/db.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from '../services/dbFallback.js';
-import { cleanSmtpHost, isEmailConfigured, renderNotificationEmail, sendEmail } from '../services/emailService.js';
+import {
+  cleanSmtpHost,
+  getMissingEmailEnvKeys,
+  isEmailConfigured,
+  renderNotificationEmail,
+  sendEmail,
+} from '../services/emailService.js';
 import { getTenantNotificationSettings } from '../services/notificationService.js';
 import {
-  emailEvents, emailTokens, getEmailConfiguration, invalidEmailConfiguration, validateEmailConfiguration,
+  emailEvents,
+  emailTokens,
+  getEmailConfiguration,
+  invalidEmailConfiguration,
+  validateEmailConfiguration,
 } from '../services/notifications/emailConfiguration.js';
 import { isValidEmail } from '../utils/commonUtil.js';
-import { schoolDirectory, prepareMailing, mailingBatch } from '../services/notifications/schoolMailing.js';
-import { emailTypes, activeEmailTemplate, typeForEvent } from '../services/notifications/emailTypes.js';
+import {
+  schoolDirectory,
+  prepareMailing,
+  mailingBatch,
+} from '../services/notifications/schoolMailing.js';
+import {
+  emailTypes,
+  activeEmailTemplate,
+  typeForEvent,
+} from '../services/notifications/emailTypes.js';
 import { sendError, sendSuccess } from '../utils/responseUtil.js';
 
 function schoolIdFrom(req) {
-  const schoolId = String(req.user?.schoolId || '').trim().toUpperCase();
+  const schoolId = String(req.user?.schoolId || '')
+    .trim()
+    .toUpperCase();
   if (!schoolId) throw invalidEmailConfiguration('School context is required.');
   return schoolId;
 }
 
-const versionConflict = () => invalidEmailConfiguration('Another user saved these settings. Reload before editing again.', 409);
+const versionConflict = () =>
+  invalidEmailConfiguration('Another user saved these settings. Reload before editing again.', 409);
 
 function mailAction(handle) {
   return async (req, res) => {
     try {
-      return sendSuccess(res, undefined, await handle(req, schoolIdFrom(req), String(req.user._id || req.user.id)));
-    } catch (error) { return respondToError(res, error, 'Unable to process the school mailing.'); }
+      return sendSuccess(
+        res,
+        undefined,
+        await handle(req, schoolIdFrom(req), String(req.user._id || req.user.id))
+      );
+    } catch (error) {
+      return respondToError(res, error, 'Unable to process the school mailing.');
+    }
   };
 }
 export const listMailRecipients = mailAction((req, sid) => schoolDirectory(sid, req.query.type));
-export const reviewSchoolMail = mailAction((req, sid, owner) => prepareMailing(sid, owner, req.body));
-export const sendSchoolMailBatch = mailAction((req, sid, owner) => mailingBatch(sid, owner, req.params.id, req.body?.offset));
+export const reviewSchoolMail = mailAction((req, sid, owner) =>
+  prepareMailing(sid, owner, req.body)
+);
+export const sendSchoolMailBatch = mailAction((req, sid, owner) =>
+  mailingBatch(sid, owner, req.params.id, req.body?.offset)
+);
 
 function respondToError(res, error, fallback) {
   return sendError(res, error.statusCode ? error.message : fallback, error.statusCode || 500);
@@ -37,11 +68,22 @@ function respondToError(res, error, fallback) {
 export async function readEmailSettings(req, res) {
   try {
     const settings = await getTenantNotificationSettings(schoolIdFrom(req));
+    const missingEnv = getMissingEmailEnvKeys();
     return sendSuccess(res, undefined, {
       configuration: getEmailConfiguration(settings.emailConfiguration),
-      events: emailEvents, tokens: emailTokens, types: emailTypes,
-      current: Object.fromEntries(emailTypes.map(type => [type.id, activeEmailTemplate(settings.emailConfiguration, type.id)])),
-      sender: process.env.EMAIL_FROM || '', ready: isEmailConfigured(), emailEnabled: settings.enableEmailAlerts,
+      events: emailEvents,
+      tokens: emailTokens,
+      types: emailTypes,
+      current: Object.fromEntries(
+        emailTypes.map((type) => [
+          type.id,
+          activeEmailTemplate(settings.emailConfiguration, type.id),
+        ])
+      ),
+      sender: process.env.EMAIL_FROM || '',
+      ready: missingEnv.length === 0,
+      missingEnv,
+      emailEnabled: settings.enableEmailAlerts,
     });
   } catch (error) {
     return respondToError(res, error, 'Unable to load email settings.');
@@ -55,40 +97,56 @@ export async function updateEmailSettings(req, res) {
     const configuration = { ...changes, version: version + 1 };
     if (checkFallback()) {
       await FallbackDb.transaction(['emailConfigurations'], ({ emailConfigurations }) => {
-        const row = emailConfigurations.find(item => item.schoolId === schoolId);
+        const row = emailConfigurations.find((item) => item.schoolId === schoolId);
         if ((row?.configuration.version ?? 0) !== version) throw versionConflict();
         if (row) row.configuration = configuration;
         else emailConfigurations.push({ schoolId, configuration });
       });
     } else {
       const filter = { schoolId, 'emailConfiguration.version': version || { $exists: false } };
-      const result = await Setting.updateOne(filter, { $set: { emailConfiguration: configuration } }, { upsert: version === 0 });
+      const result = await Setting.updateOne(
+        filter,
+        { $set: { emailConfiguration: configuration } },
+        { upsert: version === 0 }
+      );
       if (!result.matchedCount && !result.upsertedCount) throw versionConflict();
     }
     return sendSuccess(res, 'Email configuration saved.', { configuration });
   } catch (error) {
-    return respondToError(res, error.code === 11000 ? versionConflict() : error, 'Unable to save email settings.');
+    return respondToError(
+      res,
+      error.code === 11000 ? versionConflict() : error,
+      'Unable to save email settings.'
+    );
   }
 }
 
 async function renderTestMessage(req) {
   const schoolId = schoolIdFrom(req);
   const config = validateEmailConfiguration(req.body?.configuration);
-  const event = emailEvents.find(item => item.key === req.body?.event);
-  const type = emailTypes.find(item => item.id === (req.body?.type || (event && typeForEvent(event.key))));
+  const event = emailEvents.find((item) => item.key === req.body?.event);
+  const type = emailTypes.find(
+    (item) => item.id === (req.body?.type || (event && typeForEvent(event.key)))
+  );
   if (!type) throw invalidEmailConfiguration('Select a message type to test.');
   const settings = await getTenantNotificationSettings(schoolId);
   return renderNotificationEmail({
-    template: activeEmailTemplate(config, type.id), schoolName: settings.schoolName, module: type.label,
-    title: event?.label || type.label, message: sampleMessages[type.id],
-    values: { name: 'Aarav', otp: '246810', minutes: '10' }, actionUrl: type.route,
+    template: activeEmailTemplate(config, type.id),
+    schoolName: settings.schoolName,
+    module: type.label,
+    title: event?.label || type.label,
+    message: sampleMessages[type.id],
+    values: { name: 'Aarav', otp: '246810', minutes: '10' },
+    actionUrl: type.route,
   });
 }
 
 const sampleMessages = {
-  feeReminder: 'The tuition instalment of ₹2,500 is due on 10 July. Your fee statement is available in the portal.',
+  feeReminder:
+    'The tuition instalment of ₹2,500 is due on 10 July. Your fee statement is available in the portal.',
   fees: 'Payment of ₹2,500 has been recorded. Your receipt is ready in the fee portal.',
-  notices: 'The school library will open at 8 am during reading week. Students may borrow two books.',
+  notices:
+    'The school library will open at 8 am during reading week. Students may borrow two books.',
   exams: 'The mathematics examination starts at 9 am on Monday. Please bring your admit card.',
   results: 'Term results are ready. Sign in to your student portal to view your report card.',
   teachers: 'Please bring the updated lesson plans to the faculty meeting on Friday.',
@@ -114,7 +172,9 @@ function describeSmtpTestFailure(error) {
   const host = cleanSmtpHost() || '(unset)';
   const sender = String(process.env.EMAIL_FROM || '').trim() || '(unset)';
   const port = String(process.env.SES_SMTP_PORT || '587').trim();
-  const rawResponse = String(error?.response || error?.message || '').replace(/\s+/g, ' ').trim();
+  const rawResponse = String(error?.response || error?.message || '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
   if (code === 'EDNS' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
     return {
@@ -125,10 +185,16 @@ function describeSmtpTestFailure(error) {
   if (code === 'EAUTH' || error?.responseCode === 535) {
     return {
       statusCode: 502,
-      message: 'Amazon SES SMTP authentication failed. Check SES_SMTP_USER and SES_SMTP_PASS in server/.env.',
+      message:
+        'Amazon SES SMTP authentication failed. Check SES_SMTP_USER and SES_SMTP_PASS in server/.env.',
     };
   }
-  if (code === 'EENVELOPE' || error?.responseCode === 554 || error?.responseCode === 550 || /not verified/i.test(rawResponse)) {
+  if (
+    code === 'EENVELOPE' ||
+    error?.responseCode === 554 ||
+    error?.responseCode === 550 ||
+    /not verified/i.test(rawResponse)
+  ) {
     return {
       statusCode: 502,
       message: `Amazon SES rejected sender "${sender}" or recipient (verify the sender/recipient identity in AWS SES).`,
@@ -153,9 +219,15 @@ export async function testEmailSettings(req, res) {
       throw invalidEmailConfiguration('Enter one recipient email address.');
     }
     const message = await renderTestMessage(req);
-    if (!isEmailConfigured()) throw invalidEmailConfiguration('The server email connection is not configured.', 503);
-    await sendEmail({ to: recipient, ...message, schoolId: schoolIdFrom(req), event: 'settings.test' });
-    return sendSuccess(res, 'Amazon SES accepted the test email.', { recipient });
+    if (!isEmailConfigured())
+      throw invalidEmailConfiguration('The server email connection is not configured.', 503);
+    await sendEmail({
+      to: recipient,
+      ...message,
+      schoolId: schoolIdFrom(req),
+      event: 'settings.test',
+    });
+    return sendSuccess(res, 'Successfully sent email.', { recipient });
   } catch (error) {
     const diagnosed = describeSmtpTestFailure(error);
     return sendError(res, diagnosed.message, diagnosed.statusCode);

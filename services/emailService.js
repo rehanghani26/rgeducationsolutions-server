@@ -18,6 +18,11 @@ let _transporterKey = "";
 
 const PLACEHOLDER_VALUE = /^(YOUR_|CHANGE_ME|REPLACE_|<)/i;
 
+const isPlaceholderEmail = (val = "") =>
+  !val ||
+  /^(YOUR_|CHANGE_ME|REPLACE_)/i.test(val) ||
+  (/^<[^@>]+>$/.test(val));
+
 const cleanEnvValue = (value = "") => {
   let s = String(value ?? "").trim();
   if (
@@ -50,6 +55,16 @@ const getSmtpSettings = () => {
 };
 
 const isUsableEnv = (val) => Boolean(val) && !PLACEHOLDER_VALUE.test(val);
+
+export const getMissingEmailEnvKeys = () => {
+  const { host, user, pass, from } = getSmtpSettings();
+  return [
+    !isUsableEnv(host) && "SES_SMTP_HOST",
+    !isUsableEnv(user) && "SES_SMTP_USER",
+    !isUsableEnv(pass) && "SES_SMTP_PASS",
+    isPlaceholderEmail(from) && "EMAIL_FROM",
+  ].filter(Boolean);
+};
 
 const validateEnv = () => {
   const { host, user, pass } = getSmtpSettings();
@@ -214,7 +229,7 @@ const renderOtpEmailHtml = ({
  */
 export async function sendEmail({ to, subject, html, text, from, schoolId, event = "notification" }) {
   const sender = cleanEnvValue(from || process.env.EMAIL_FROM);
-  if (!isUsableEnv(sender)) {
+  if (isPlaceholderEmail(sender)) {
     throw Object.assign(
       new Error("AWS SES sender address missing: set EMAIL_FROM in server/.env"),
       { statusCode: 503 }
@@ -292,10 +307,7 @@ export async function sendStudentOtpEmail({ to, name = "Student", otp, schoolId 
   return sendEmail({ to, ...mail, schoolId, event: "student.verification_otp" });
 }
 
-export const isEmailConfigured = () => {
-  const { host, user, pass, from } = getSmtpSettings();
-  return [host, user, pass, from].every(isUsableEnv);
-};
+export const isEmailConfigured = () => getMissingEmailEnvKeys().length === 0;
 
 /**
  * Sends a modular ERP notification email via AWS SES SMTP.
