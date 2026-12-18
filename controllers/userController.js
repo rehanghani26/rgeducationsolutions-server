@@ -460,6 +460,7 @@ export const createUser = async (req, res) => {
         sectionsAssigned: Array.isArray(sectionsAssigned) ? sectionsAssigned : [],
         subjectsAssigned: Array.isArray(subjectsAssigned) ? subjectsAssigned : [],
         isActive: Boolean(isActive),
+        isEmailVerified: false,
         twoFactorEnabled: Boolean(twoFactorEnabled),
         forcePasswordChange: Boolean(forcePasswordChange),
         lastLogin: null,
@@ -516,6 +517,7 @@ export const createUser = async (req, res) => {
       sectionsAssigned: Array.isArray(sectionsAssigned) ? sectionsAssigned : [],
       subjectsAssigned: Array.isArray(subjectsAssigned) ? subjectsAssigned : [],
       isActive: Boolean(isActive),
+      isEmailVerified: false,
       twoFactorEnabled: Boolean(twoFactorEnabled),
       forcePasswordChange: Boolean(forcePasswordChange)
     };
@@ -541,6 +543,7 @@ export const createUser = async (req, res) => {
           phone: phone || '000-000-0000',
           alternatePhone: alternatePhone || '',
           email: normalizedUserEmail,
+          isEmailVerified: false,
           ...addressFields,
           joiningDate: joiningDate || new Date(),
           qualification: qualification || 'B.Ed',
@@ -656,6 +659,10 @@ export const updateUser = async (req, res) => {
       return sendNotFound(res, 'User not found');
     }
 
+    if (updateData.email !== undefined && updateData.email !== normalizeEmail(existingTargetUser.email)) {
+      updateData.isEmailVerified = false;
+    }
+
     const currentRole = normalizeRole(existingTargetUser.role);
     if (currentRole === 'super-admin' && normalizeRole(req.user.role) !== 'super-admin') {
       return sendForbidden(res, 'Only the Super Admin may edit this account');
@@ -730,6 +737,18 @@ export const updateUser = async (req, res) => {
         delete updated[field];
       });
 
+      if (updateData.email !== undefined || updateData.isEmailVerified !== undefined) {
+        const linkedTeacher =
+          FallbackDb.findOne('teachers', { user: id }) ||
+          (updated.employeeId ? FallbackDb.findOne('teachers', { employeeId: updated.employeeId }) : null);
+        if (linkedTeacher) {
+          FallbackDb.update('teachers', linkedTeacher._id || linkedTeacher.id, {
+            email: updated.email,
+            isEmailVerified: Boolean(updated.isEmailVerified),
+          });
+        }
+      }
+
       await logActivity({
         userId: req.user.id || req.user._id,
         action: 'UPDATE_USER',
@@ -765,6 +784,7 @@ export const updateUser = async (req, res) => {
           ...postedAddress(updateData),
           name: user.name,
           email: user.email,
+          isEmailVerified: Boolean(user.isEmailVerified),
           phone: user.phone || '000-000-0000',
           qualification: user.qualification,
           designation: user.designation,

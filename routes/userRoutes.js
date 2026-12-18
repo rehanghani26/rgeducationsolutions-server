@@ -16,6 +16,10 @@ import {
   toggleUserStatus,
   updateUser,
 } from '../controllers/userController.js';
+import {
+  sendUserEmailOtp,
+  verifyUserEmailOtp,
+} from '../controllers/emailVerificationController.js';
 
 const router = express.Router();
 
@@ -80,5 +84,7 @@ router.patch('/:id/status', requireRoleAccess('user-management', 'TOGGLE_USER_ST
  * @access  Private (Admin)
  */
 router.patch('/:id/reset-password', requireRoleAccess('user-management', 'RESET_USER_PASSWORD', 'super-admin', 'school-admin'), resetUserPassword);
+router.post('/:id/send-email-otp', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), sendUserEmailOtp);
+router.post('/:id/verify-email-otp', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), verifyUserEmailOtp);
 
 export default router;

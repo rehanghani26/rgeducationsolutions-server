@@ -30,7 +30,7 @@ import {
   studentOverview,
 } from '../utils/dashboardMetrics.js';
 import { FallbackDb } from './dbFallback.js';
-import { reconcileDueNoticesForSchool, resolveEffectiveStatus } from './noticeService.js';
+import { resolveEffectiveStatus } from './noticeService.js';
 
 const attendanceFields =
   'date attendanceDate attendanceTakenDate createdAt updatedAt type students attendance records';
@@ -136,7 +136,6 @@ async function findStudent(user, schoolId, records) {
 }
 
 export async function loadStudentOverview(user, schoolId, now = new Date()) {
-  await reconcileDueNoticesForSchool(schoolId, { now }).catch(() => null);
   const fallback = checkFallback();
   const records = fallback ? schoolRecords(schoolId) : null;
   const roster = await scopedStudentRoster({ user, schoolId });
@@ -264,7 +263,6 @@ export async function loadCampusOverview(
   role,
   { now = new Date(), studentDetails = false } = {}
 ) {
-  await reconcileDueNoticesForSchool(schoolId, { now }).catch(() => null);
   const scope = getAcademicScope();
   const today = [dashboardDay(now), sessionDay(scope?.session?.endDate)].filter(Boolean).sort()[0];
   const rows = checkFallback() ? schoolRecords(schoolId) : null;

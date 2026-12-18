@@ -1289,6 +1289,19 @@ export const updateStudent = async (req, res) => {
     if (updateData.isEmailVerified !== undefined) {
       updateData.isEmailVerified = Boolean(updateData.isEmailVerified);
     }
+    if (Object.hasOwn(updateData, 'email')) {
+      const existingEmailRecord =
+        existingFileRecord ||
+        (await readProcurement(req).get('students', id)) ||
+        (checkFallback() ? FallbackDb.findOne('students', { admissionNumber: id }) : null);
+      if (
+        existingEmailRecord &&
+        updateData.email !== normalizeEmail(existingEmailRecord.email) &&
+        !Object.hasOwn(req.body || {}, 'isEmailVerified')
+      ) {
+        updateData.isEmailVerified = false;
+      }
+    }
     if (updateData.admissionDate && updateData.joiningDate === undefined) {
       updateData.joiningDate = updateData.admissionDate;
     } else if (updateData.joiningDate && updateData.admissionDate === undefined) {

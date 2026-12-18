@@ -6,7 +6,7 @@ import tenantContext from '../../utils/tenantContext.js';
 import { isValidObjectId } from '../../utils/commonUtil.js';
 
 /**
- * Loads tenant notification settings & school display name.
+ * Loads tenant notification settings, school display name, and branding logo.
  */
 export async function getTenantNotificationSettings(schoolId) {
   const cleanSchool = String(schoolId || tenantContext.getSchoolId() || '')
@@ -34,6 +34,16 @@ export async function getTenantNotificationSettings(schoolId) {
   return {
     schoolId: cleanSchool || settings?.schoolId || 'GLOBAL',
     schoolName: school?.schoolName || settings?.schoolName || 'RGES',
+    schoolLogo:
+      school?.schoolLogo ||
+      settings?.schoolLogo ||
+      settings?.companyLogo ||
+      settings?.schoolLogoPublicId ||
+      '',
+    schoolMotto: school?.schoolMotto || settings?.schoolMotto || '',
+    contactEmail: school?.contactEmail || settings?.contactEmail || '',
+    schoolPhone: school?.schoolPhone || settings?.schoolPhone || '',
+    websiteUrl: settings?.websiteUrl || '',
     enableInAppNotifications: settings?.enableInAppNotifications ?? true,
     enableEmailAlerts: settings?.enableEmailAlerts ?? true,
     emailConfiguration: cleanSchool && (checkFallback()

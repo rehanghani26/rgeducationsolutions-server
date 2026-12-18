@@ -2,17 +2,22 @@ import { checkFallback } from '../config/db.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from '../services/dbFallback.js';
 import {
+  buildDefaultEditableHtml,
   cleanSmtpHost,
   getMissingEmailEnvKeys,
   isEmailConfigured,
-  renderNotificationEmail,
+  prepareNotificationEmail,
   sendEmail,
 } from '../services/emailService.js';
+import { resolveEmailLogo } from '../services/emailLogoService.js';
+import { getSchoolEmailMonitoringReport } from '../services/emailMonitoringService.js';
+import { isVerifiedSchoolEmail } from '../services/emailVerificationService.js';
 import { getTenantNotificationSettings } from '../services/notificationService.js';
 import {
   emailEvents,
   emailTokens,
   getEmailConfiguration,
+  htmlTemplateTokens,
   invalidEmailConfiguration,
   validateEmailConfiguration,
 } from '../services/notifications/emailConfiguration.js';
@@ -23,6 +28,7 @@ import {
   mailingBatch,
 } from '../services/notifications/schoolMailing.js';
 import {
+  EMAIL_LAYOUTS,
   emailTypes,
   activeEmailTemplate,
   typeForEvent,
@@ -55,10 +61,13 @@ function mailAction(handle) {
 }
 export const listMailRecipients = mailAction((req, sid) => schoolDirectory(sid, req.query.type));
 export const reviewSchoolMail = mailAction((req, sid, owner) =>
-  prepareMailing(sid, owner, req.body)
+  prepareMailing(sid, owner, req.body, req.user)
 );
 export const sendSchoolMailBatch = mailAction((req, sid, owner) =>
   mailingBatch(sid, owner, req.params.id, req.body?.offset)
+);
+export const readSchoolEmailMonitoring = mailAction((req, sid) =>
+  getSchoolEmailMonitoringReport(sid, req.query)
 );
 
 function respondToError(res, error, fallback) {
@@ -69,17 +78,27 @@ export async function readEmailSettings(req, res) {
   try {
     const settings = await getTenantNotificationSettings(schoolIdFrom(req));
     const missingEnv = getMissingEmailEnvKeys();
+    const logoInfo = await resolveEmailLogo({
+      schoolLogo: settings.schoolLogo,
+      forPreview: true,
+    });
     return sendSuccess(res, undefined, {
       configuration: getEmailConfiguration(settings.emailConfiguration),
       events: emailEvents,
       tokens: emailTokens,
+      htmlTokens: htmlTemplateTokens,
       types: emailTypes,
+      layouts: EMAIL_LAYOUTS,
       current: Object.fromEntries(
         emailTypes.map((type) => [
           type.id,
           activeEmailTemplate(settings.emailConfiguration, type.id),
         ])
       ),
+      schoolName: settings.schoolName,
+      schoolMotto: settings.schoolMotto || '',
+      hasSchoolLogo: logoInfo.hasLogo,
+      schoolLogoUrl: logoInfo.src,
       sender: process.env.EMAIL_FROM || '',
       ready: missingEnv.length === 0,
       missingEnv,
@@ -121,7 +140,7 @@ export async function updateEmailSettings(req, res) {
   }
 }
 
-async function renderTestMessage(req) {
+async function renderTestMessage(req, { forPreview = false } = {}) {
   const schoolId = schoolIdFrom(req);
   const config = validateEmailConfiguration(req.body?.configuration);
   const event = emailEvents.find((item) => item.key === req.body?.event);
@@ -130,15 +149,22 @@ async function renderTestMessage(req) {
   );
   if (!type) throw invalidEmailConfiguration('Select a message type to test.');
   const settings = await getTenantNotificationSettings(schoolId);
-  return renderNotificationEmail({
-    template: activeEmailTemplate(config, type.id),
+  const template = activeEmailTemplate(config, type.id);
+  const rendered = await prepareNotificationEmail({
+    template,
+    branding: config.branding,
     schoolName: settings.schoolName,
+    schoolLogo: settings.schoolLogo,
+    schoolMotto: settings.schoolMotto,
     module: type.label,
     title: event?.label || type.label,
     message: sampleMessages[type.id],
     values: { name: 'Aarav', otp: '246810', minutes: '10' },
     actionUrl: type.route,
+    details: sampleDetails[type.id] || [],
+    forPreview,
   });
+  return { rendered, config, type, template };
 }
 
 const sampleMessages = {
@@ -157,10 +183,49 @@ const sampleMessages = {
   verification: 'Confirm your address in the student portal.',
 };
 
+const sampleDetails = {
+  feeReminder: [
+    { label: 'Student', value: 'Aarav Sharma' },
+    { label: 'Amount Due', value: '₹2,500' },
+    { label: 'Due Date', value: '10 July' },
+  ],
+  fees: [
+    { label: 'Receipt No.', value: 'RCPT-2026-104' },
+    { label: 'Paid Amount', value: '₹2,500' },
+    { label: 'Payment Mode', value: 'Online / UPI' },
+  ],
+  exams: [
+    { label: 'Subject', value: 'Mathematics' },
+    { label: 'Reporting Time', value: '08:45 AM' },
+  ],
+  results: [
+    { label: 'Term', value: 'Mid-Term Examination' },
+    { label: 'Class', value: 'Class 6-A' },
+  ],
+  attendance: [
+    { label: 'Class', value: 'Class 6-A' },
+    { label: 'Status', value: 'Marked Absent' },
+  ],
+  leave: [
+    { label: 'Applicant', value: 'Aarav Sharma' },
+    { label: 'Decision', value: 'Approved' },
+  ],
+};
+
 export async function previewEmailSettings(req, res) {
   try {
-    const { subject, html } = await renderTestMessage(req);
-    return sendSuccess(res, undefined, { subject, html });
+    const { rendered, config, type, template } = await renderTestMessage(req, { forPreview: true });
+    const defaultFullHtml = buildDefaultEditableHtml({
+      layoutId: template.layout || template.style,
+      branding: config.branding,
+      hasButton: Boolean(type.route),
+    });
+    return sendSuccess(res, undefined, {
+      subject: rendered.subject,
+      html: rendered.html,
+      defaultFullHtml,
+      hasLogo: rendered.hasLogo,
+    });
   } catch (error) {
     return respondToError(res, error, 'Unable to preview this email.');
   }
@@ -218,14 +283,38 @@ export async function testEmailSettings(req, res) {
     if (!isValidEmail(recipient) || /[,;<>"\s]/.test(recipient)) {
       throw invalidEmailConfiguration('Enter one recipient email address.');
     }
-    const message = await renderTestMessage(req);
-    if (!isEmailConfigured())
+    if (!(await isVerifiedSchoolEmail(schoolIdFrom(req), recipient))) {
+      throw invalidEmailConfiguration(
+        'Only verified user, student, or teacher email addresses can receive test emails.',
+        403
+      );
+    }
+    const { rendered, config, type, template } = await renderTestMessage(req, { forPreview: false });
+    if (!isEmailConfigured()) {
       throw invalidEmailConfiguration('The server email connection is not configured.', 503);
+    }
     await sendEmail({
       to: recipient,
-      ...message,
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
+      attachments: rendered.attachments,
+      replyTo: config.branding?.replyTo,
+      senderName: config.branding?.senderName,
       schoolId: schoolIdFrom(req),
       event: 'settings.test',
+      tracking: {
+        module: 'test',
+        source: 'test',
+        templateType: type.id,
+        templatePreset: template.presetId || template.style,
+        templateName: template.presetName || template.name,
+        layout: template.layout || template.style,
+        actor: req.user,
+        entityType: 'EmailConfigurationTest',
+        entityLabel: `${type.label} (${template.presetName || template.name})`,
+        previewText: rendered.previewText,
+      },
     });
     return sendSuccess(res, 'Successfully sent email.', { recipient });
   } catch (error) {

@@ -100,11 +100,8 @@ export function resolveEffectiveStatus(notice, now = new Date()) {
     return rawStatus;
   }
   if (rawStatus === 'scheduled') {
-    const pubAt = notice.publishAt ? new Date(notice.publishAt) : null;
-    if (pubAt && pubAt > now) return 'scheduled';
-    const expAt = notice.expiresAt ? new Date(notice.expiresAt) : null;
-    if (expAt && expAt <= now) return 'expired';
-    return 'published';
+    // A scheduled notice stays pending until the scheduler or a manual publish updates it.
+    return 'scheduled';
   }
   if (rawStatus === 'published' || !rawStatus) {
     if (notice.active === false && !rawStatus) return 'archived';
@@ -596,7 +593,6 @@ export async function getNoticeRolesCatalog(req) {
  */
 export async function listNotices(req, query = {}) {
   const caps = await resolveNoticeCapabilities(req);
-  await reconcileDueNoticesForSchool(caps.schoolId);
 
   const view = String(query.view || 'board').toLowerCase(); // 'board' | 'manage'
   const statusFilter = String(query.status || 'all').toLowerCase();
@@ -858,7 +854,6 @@ async function findNoticeDoc(schoolId, id) {
 
 export async function getNoticeById(req, id) {
   const caps = await resolveNoticeCapabilities(req);
-  await reconcileDueNoticesForSchool(caps.schoolId);
 
   const doc = await findNoticeDoc(caps.schoolId, id);
   if (!doc) throw makeError('Notice not found.', 404);

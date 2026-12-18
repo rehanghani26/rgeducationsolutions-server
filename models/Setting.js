@@ -62,6 +62,10 @@ const SettingSchema = new mongoose.Schema(
       cutoffTime: { type: String, default: "00:00" },
       autoPromote: { type: Boolean, default: false },
     },
+    // Saved separately by the school scheduler settings API.
+    schedulerSettings: { type: mongoose.Schema.Types.Mixed, select: false },
+    // Persisted per-job run timestamps, lease locks, and retry cooldowns across server restarts/instances.
+    schedulerState: { type: mongoose.Schema.Types.Mixed, select: false },
 
     // Contact Information
     contactEmail: {

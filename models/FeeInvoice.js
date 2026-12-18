@@ -114,6 +114,8 @@ const FeeInvoiceSchema = new mongoose.Schema(
     sourceSessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicSession', default: null },
     sourceInvoiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'FeeInvoice', default: null },
     fineLastAssessedAt: { type: Date, default: null },
+    // Record the day a fee reminder was sent or reserved by the scheduler.
+    lastReminderDay: { type: String, default: '' },
     voidReason: { type: String, trim: true, default: '' },
     voidedAt: { type: Date, default: null },
     notes: { type: String, trim: true, default: '', maxlength: 500 },

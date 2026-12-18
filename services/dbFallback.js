@@ -78,6 +78,9 @@ const initialDb = {
   payrollRecords: [],
   payrollDisbursements: [],
   rolePermissions: [],
+  schoolEmails: [],
+  emailConfigurations: [],
+  schoolMailings: [],
 };
 
 let db = { ...initialDb };
@@ -152,6 +155,9 @@ const loadData = () => {
       if (!db.budgetAllocations) db.budgetAllocations = [];
       if (!db.payrollRecords) db.payrollRecords = [];
       if (!db.payrollDisbursements) db.payrollDisbursements = [];
+      if (!db.schoolEmails) db.schoolEmails = [];
+      if (!db.emailConfigurations) db.emailConfigurations = [];
+      if (!db.schoolMailings) db.schoolMailings = [];
 
       saveData();
     } else {

@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import { checkFallback } from '../config/db.js';
 import AcademicSession from '../models/AcademicSession.js';
-import School from '../models/School.js';
 import { gradeByValue } from '../utils/academicClass.js';
 import { addSessionDays, schoolClock, sessionDay } from '../utils/academicDates.js';
 import { procurementError, recordId as rawRecordId } from '../utils/procurementValues.js';
-import tenantContext from '../utils/tenantContext.js';
+import { runSchoolScheduledJob } from './schedulerSettingsService.js';
 import {
   curriculumCollections, curriculumGrades, ensureSchoolUpcomingSession, ensureUpcomingSession,
   readRolloverSettings, scheduledSuccessor, schoolCurriculum,
@@ -296,38 +295,29 @@ export async function runRollover(req, sourceId, { planVersion, scheduled = fals
   }
 }
 
-export function startAcademicRolloverJob() {
-  let running = false;
-  const tick = async () => {
-    if (running || mongoUnavailable()) return;
-    running = true;
-    try {
-      const fallback = checkFallback();
-      const active = fallback
-        ? FallbackDb.find('academicSessions').filter((session) => session.isCurrent)
-        : await AcademicSession.find({ isCurrent: true }).lean();
-      const now = new Date();
-      for (const session of active) {
-        const schoolId = session.schoolId || 'IQRA_P01001';
-        await tenantContext.run({ schoolId }, async () => {
-          if (!fallback && !await School.exists({ schoolId, status: { $in: ['active', 'ACTIVE'] } })) return;
-          const req = { schoolId };
-          await ensureSchoolUpcomingSession(req);
-          const settings = await readRolloverSettings(req);
-          const clock = schoolClock(now, settings.timeZone);
-          const end = sessionDay(session.endDate);
-          if (clock.day < end || (clock.day === end && clock.time < settings.prepareTime)) return;
-          if (!await schoolCurriculum(readProcurement(req))) return;
-          await runRollover(req, recordId(session), { scheduled: true, now });
-        }).catch((error) => console.error('Academic rollover for school ' + schoolId + ':', error.message));
-      }
-    } catch (error) {
-      console.error('Academic rollover job:', error.message);
-    } finally {
-      running = false;
+export async function runAcademicRolloverTick({ now = new Date() } = {}) {
+  if (mongoUnavailable()) return;
+  try {
+    const active = checkFallback()
+      ? FallbackDb.find('academicSessions').filter((session) => session.isCurrent)
+      : await AcademicSession.find({ isCurrent: true }).lean();
+    // Find the current academic session of each school.
+
+    for (const session of active) {
+      const schoolId = session.schoolId || 'IQRA_P01001';
+      await runSchoolScheduledJob(schoolId, 'rollover', now, async () => {
+        const req = { schoolId };
+        await ensureSchoolUpcomingSession(req);
+        const settings = await readRolloverSettings(req);
+        const clock = schoolClock(now, settings.timeZone);
+        const end = sessionDay(session.endDate);
+        if (clock.day < end || (clock.day === end && clock.time < settings.prepareTime)) return;
+        if (!await schoolCurriculum(readProcurement(req))) return;
+        await runRollover(req, recordId(session), { scheduled: true, now });
+      });
+      // The school's preparation time, promotion time and approval settings still apply.
     }
-  };
-  const timer = setInterval(tick, 60_000);
-  timer.unref();
-  void tick();
+  } catch (error) {
+    console.error('Academic rollover job:', error.message);
+  }
 }

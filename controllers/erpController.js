@@ -394,7 +394,8 @@ export const updateSettings = async (req, res) => {
     delete data.schoolId;
     // This versioned setting is saved independently by the email configuration editor.
     for (const key of Object.keys(data)) {
-      if (key === 'emailConfiguration' || key.startsWith('emailConfiguration.')) delete data[key];
+      if (key === 'emailConfiguration' || key.startsWith('emailConfiguration.') ||
+          key === 'schedulerSettings' || key.startsWith('schedulerSettings.')) delete data[key];
     }
     delete data.createdAt;
     delete data.updatedAt;

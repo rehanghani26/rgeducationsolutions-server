@@ -16,9 +16,11 @@ import * as hostel from "../controllers/hostelController.js";
 import * as library from "../controllers/libraryController.js";
 import * as transport from "../controllers/transportController.js";
 import noticeRoutes from "./noticeRoutes.js";
+import { getSchedulerSettings, updateSchedulerSettings } from '../controllers/schedulerSettingsController.js';
+import { asyncHandler } from '../middleware/errorHandler.js';
 import {
   readEmailSettings, updateEmailSettings, previewEmailSettings, testEmailSettings,
-  listMailRecipients, reviewSchoolMail, sendSchoolMailBatch,
+  listMailRecipients, reviewSchoolMail, sendSchoolMailBatch, readSchoolEmailMonitoring,
 } from "../controllers/emailConfigurationController.js";
 
 // 7. Utilities
@@ -220,12 +222,17 @@ router.get('/notifications', protect, requireNotificationsRead, getNotifications
 
 // System settings Routes
 router.get('/settings', protect, requireRoleAccess('settings'), getSettings);
+const manageSchedulerSettings = requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin');
+router.get('/settings/scheduler', protect, manageSchedulerSettings, asyncHandler(getSchedulerSettings));
+router.put('/settings/scheduler', protect, manageSchedulerSettings, asyncHandler(updateSchedulerSettings));
+// Only users who can update school settings can manage background jobs.
 const manageEmailSettings = requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin');
 router.get('/settings/email', protect, manageEmailSettings, readEmailSettings);
 router.put('/settings/email', protect, manageEmailSettings, updateEmailSettings);
 router.post('/settings/email/preview', protect, manageEmailSettings, previewEmailSettings);
 router.post('/settings/email/test', protect, manageEmailSettings, testEmailSettings);
 router.get('/settings/email/recipients', protect, manageEmailSettings, listMailRecipients);
+router.get('/settings/email/monitoring', protect, manageEmailSettings, readSchoolEmailMonitoring);
 router.post('/settings/email/mailings', protect, manageEmailSettings, reviewSchoolMail);
 router.post('/settings/email/mailings/:id/send', protect, manageEmailSettings, sendSchoolMailBatch);
 router.get('/school', protect, getSchoolProfile);

@@ -34,6 +34,10 @@ import {
   resetTeacherPassword,
   updateTeacher,
 } from "../controllers/teacherController.js";
+import {
+  sendTeacherEmailOtp,
+  verifyTeacherEmailOtp,
+} from "../controllers/emailVerificationController.js";
 
 const router = express.Router();
 requireRoleAccess("leave", "APPROVE_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
@@ -144,6 +148,18 @@ router.get(
   getTeacherCredentials
 );
 
+router.post(
+  '/send-email-otp',
+  protect,
+  requireRoleAccess('teachers', 'EDIT_TEACHER', 'super-admin', 'school-admin', 'principal'),
+  sendTeacherEmailOtp
+);
+router.post(
+  '/verify-email-otp',
+  protect,
+  requireRoleAccess('teachers', 'EDIT_TEACHER', 'super-admin', 'school-admin', 'principal'),
+  verifyTeacherEmailOtp
+);
 router.get('/:id/activity', protect, requireTeachersRead, getTeacherActivity);
 const readTeacherPrivateFile = requireRoleAccess('teachers', 'VIEW_TEACHER_FILES', 'super-admin', 'school-admin', 'principal', 'director');
 router.get('/:id/files/:kind', protect, (req, res, next) => (req.params.kind === 'photo' ? requireTeachersRead : readTeacherPrivateFile)(req, res, next), getTeacherFile);

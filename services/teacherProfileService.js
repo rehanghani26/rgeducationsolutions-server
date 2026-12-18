@@ -181,6 +181,7 @@ function accountFields(teacher) {
     username: teacher.employeeId.toLowerCase(), employeeId: teacher.employeeId, email: teacher.email,
     role: teacher.role, name: teacher.name,
     profileId: recordId(teacher), isActive: teacher.status === 'active',
+    isEmailVerified: Boolean(teacher.isEmailVerified),
     forcePasswordChange: teacher.forcePasswordChange, accountExpiryDate: teacher.accountExpiryDate,
     loginRestriction: teacher.loginRestriction, twoFactorEnabled: teacher.twoFactorEnabled,
   };
@@ -198,7 +199,12 @@ export async function registerTeacher(req, raw, { files, allowGeneratedPassword 
   return writeProcurement(req, ['teachers', 'users'], async (store) => {
     await store.lockAcademicSettings();
     const employeeId = profile.employeeId || await nextEmployeeId(store);
-    const fields = { ...profile, employeeId, email: profile.email || employeeId.toLowerCase() + '@school.local' };
+    const fields = {
+      ...profile,
+      employeeId,
+      email: profile.email || employeeId.toLowerCase() + '@school.local',
+      isEmailVerified: false,
+    };
     await ensureTeacherIdentity(store, fields);
     const teacher = await store.create('teachers', fields);
     const user = await store.create('users', { ...accountFields(teacher), ...postedAddress(profile), password, tempPassword: password });
@@ -213,6 +219,9 @@ export async function saveTeacherProfile(req, id, raw, files) {
     await store.lockAcademicSettings();
     const teacher = await store.get('teachers', id) || await store.one('teachers', { employeeId: id.toUpperCase() });
     if (!teacher) throw procurementError('Teacher record not found.', 404);
+    if (Object.hasOwn(changes, 'email') && changes.email !== normalizeEmail(teacher.email)) {
+      changes.isEmailVerified = false;
+    }
     const merged = { ...teacher, ...changes };
     if (Object.hasOwn(changes, 'firstName') || Object.hasOwn(changes, 'lastName')) {
       changes.name = [merged.firstName, merged.lastName].filter(Boolean).join(' ');

@@ -134,7 +134,7 @@ export async function dispatchFeeAlertSafe({
   metadata = {},
 }) {
   try {
-    await dispatchNotification({
+    return await dispatchNotification({
       schoolId,
       sessionId,
       module: 'fees',
@@ -152,6 +152,7 @@ export async function dispatchFeeAlertSafe({
     });
   } catch (err) {
     console.warn('dispatchFeeAlertSafe warning:', err.message);
+    return null;
   }
 }
 

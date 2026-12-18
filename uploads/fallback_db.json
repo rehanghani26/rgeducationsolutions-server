@@ -54,5 +54,8 @@
   "transportEvents": [],
   "studentSessionHistories": [],
   "sessionRollovers": [],
-  "schoolCurricula": []
+  "schoolCurricula": [],
+  "schoolEmails": [],
+  "emailConfigurations": [],
+  "schoolMailings": []
 }

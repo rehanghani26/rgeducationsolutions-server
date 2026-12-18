@@ -1,17 +1,14 @@
 import { checkFallback } from '../config/db.js';
 import Notice from '../models/Notice.js';
-import tenantContext from '../utils/tenantContext.js';
 import { FallbackDb } from './dbFallback.js';
 import { reconcileDueNoticesForSchool } from './noticeService.js';
-
-const mongoUnavailable = () =>
-  checkFallback() && Boolean(process.env.MONGODB_URI?.trim());
+import { isSchedulerDatabaseUnavailable, runSchoolScheduledJob } from './schedulerSettingsService.js';
 
 /**
  * Discovers all schools with due scheduled or expiring notices and transitions them cleanly.
  */
 export async function runNoticeSchedulerTick({ now = new Date() } = {}) {
-  if (mongoUnavailable()) return;
+  if (isSchedulerDatabaseUnavailable()) return;
 
   try {
     const schoolIds = new Set();
@@ -31,52 +28,28 @@ export async function runNoticeSchedulerTick({ now = new Date() } = {}) {
         }
       }
     } else {
-      const due = await Notice.find({
+      const due = await Notice.distinct('schoolId', {
         $or: [
           { status: 'scheduled', publishAt: { $lte: now } },
           { status: 'published', expiresAt: { $ne: null, $lte: now } },
         ],
-      })
-        .setOptions({ skipTenantFilter: true })
-        .select('schoolId')
-        .lean()
-        .catch(() => []);
+      });
 
-      for (const row of due) {
-        if (row?.schoolId) {
-          schoolIds.add(String(row.schoolId).trim().toUpperCase());
+      for (const schoolId of due) {
+        if (schoolId) {
+          schoolIds.add(String(schoolId).trim().toUpperCase());
         }
       }
     }
+    // Find only schools that have notices ready to publish or expire.
 
     for (const schoolId of schoolIds) {
-      await tenantContext
-        .run({ schoolId }, async () => {
-          await reconcileDueNoticesForSchool(schoolId, { now });
-        })
-        .catch((err) => {
-          console.error(`Notice scheduler error for ${schoolId}:`, err.message);
-        });
+      await runSchoolScheduledJob(schoolId, 'notice', now, () =>
+        reconcileDueNoticesForSchool(schoolId, { now })
+      );
     }
+    // Each school's due notices are processed according to its own scheduler settings.
   } catch (err) {
     console.error('Notice scheduler tick error:', err.message);
   }
-}
-
-export function startNoticeSchedulerJob() {
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await runNoticeSchedulerTick();
-    } finally {
-      running = false;
-    }
-  };
-
-  const timer = setInterval(tick, 30_000);
-  timer.unref();
-  setTimeout(tick, 5000).unref();
-  return timer;
 }

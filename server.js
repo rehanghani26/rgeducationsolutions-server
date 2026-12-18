@@ -22,9 +22,7 @@ import { tenantMiddleware } from './middleware/tenant.js';
 import { collectApiUsage } from './middleware/platformUsage.js';
 import { startUsageCollection } from './services/platformUsageService.js';
 import tenantContext from './utils/tenantContext.js';
-import { startAcademicRolloverJob } from './services/sessionRolloverService.js';
-import { startNoticeSchedulerJob } from './services/noticeSchedulerService.js';
-import { startFeeSchedulerJob } from './services/feeSchedulerService.js';
+import { startScheduler, stopScheduler } from './services/schedulerService.js';
 import { getPublicGatewayStatus } from './services/cashfreeService.js';
 import { verifyReceiptPublic } from './controllers/financeController.js';
 import { subscriptionWebhook } from './controllers/subscriptionController.js';
@@ -126,9 +124,8 @@ app.use(
 // Connect database
 connectDB();
 startUsageCollection();
-startAcademicRolloverJob();
-startNoticeSchedulerJob();
-startFeeSchedulerJob();
+startScheduler();
+// Start all school background jobs through the shared scheduler.
 
 // Automatic cleanup of corrupted student records from failed raw binary xlsx imports
 setTimeout(async () => {
@@ -320,6 +317,7 @@ const httpServer = app.listen(PORT, () => {
 
 const shutdownGracefully = (signal) => {
   console.log(`🛑 Received ${signal}, draining active connections...`);
+  stopScheduler();
   httpServer.close(() => {
     process.exit(0);
   });

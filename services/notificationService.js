@@ -8,6 +8,7 @@ import School from '../models/School.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from './dbFallback.js';
 import { isEmailConfigured, sendNotificationEmail } from './emailService.js';
+import { loadVerifiedEmailSet } from './emailVerificationService.js';
 import { activeEmailTemplate, typeForEvent } from './notifications/emailTypes.js';
 import {
   getSnsStatus,
@@ -814,7 +815,9 @@ export async function dispatchNotification({
 
       const eventMuted = settings.emailConfiguration?.disabledEvents?.includes(eventKey);
       if (allowEmailGlobal && !eventMuted && isEmailConfigured() && emailTargets.size > 0) {
+        const verifiedEmails = await loadVerifiedEmailSet(cleanSchool, Array.from(emailTargets.keys()));
         for (const target of emailTargets.values()) {
+          if (!verifiedEmails.has(target.email)) continue;
           const pref = target.userId ? prefByUser.get(target.userId) : null;
           if (
             channelsOverride?.email === undefined &&
@@ -822,20 +825,39 @@ export async function dispatchNotification({
           ) {
             continue;
           }
+          const templateTypeId = typeForEvent(eventKey);
+          const resolvedTemplate = activeEmailTemplate(settings.emailConfiguration, templateTypeId);
+          const resolvedActor =
+            actor || tenantContext.getUser() || { name: 'System Automation', role: 'system' };
           tasks.push(
             sendNotificationEmail({
               schoolId: cleanSchool,
               event: eventKey || moduleMeta.key,
               to: target.email,
-              template: activeEmailTemplate(settings.emailConfiguration, typeForEvent(eventKey)),
+              template: resolvedTemplate,
+              branding: settings.emailConfiguration?.branding,
               values: { name: target.name || 'School community' },
               schoolName: settings.schoolName,
+              schoolLogo: settings.schoolLogo,
+              schoolMotto: settings.schoolMotto,
               title,
               message,
               module: moduleMeta.label,
               priority,
               actionUrl: actionUrl || moduleMeta.defaultRoute,
               details: emailDetails,
+              tracking: {
+                module: templateTypeId === 'feeReminder' || templateTypeId === 'results' ? templateTypeId : moduleMeta.key,
+                source: eventKey?.endsWith('.test') ? 'test' : 'automated',
+                templateType: templateTypeId,
+                templatePreset: resolvedTemplate?.presetId || resolvedTemplate?.style,
+                templateName: resolvedTemplate?.presetName || resolvedTemplate?.name,
+                layout: resolvedTemplate?.layout || resolvedTemplate?.style,
+                actor: resolvedActor,
+                entityType: entityType || '',
+                entityId: idStr(entityId),
+                entityLabel: title,
+              },
             })
               .then((res) => {
                 if (res?.success) stats.email.sent += 1;

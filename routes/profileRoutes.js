@@ -34,6 +34,10 @@ import {
   searchResettableAccounts,
   submitPasswordRequest,
 } from "../services/passwordSecurityService.js";
+import {
+  sendProfileEmailOtp,
+  verifyProfileEmailOtp,
+} from "../controllers/emailVerificationController.js";
 
 // 7. Utilities
 import { logActivity } from "../utils/activityLogger.js";
@@ -586,5 +590,8 @@ router.post(
     }
   }
 );
+
+router.post('/send-email-otp', requireProfileRead, sendProfileEmailOtp);
+router.post('/verify-email-otp', requireProfileRead, verifyProfileEmailOtp);
 
 export default router;

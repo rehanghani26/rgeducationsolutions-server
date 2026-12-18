@@ -67,6 +67,10 @@ const TeacherSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    isEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
     addressDetails: addressDetailsSchema,
     address: {
       type: String,
