@@ -814,7 +814,9 @@ export async function dispatchNotification({
           : isChannelAllowed(settings, moduleMeta.key, 'email');
 
       const eventMuted = settings.emailConfiguration?.disabledEvents?.includes(eventKey);
-      if (allowEmailGlobal && !eventMuted && isEmailConfigured() && emailTargets.size > 0) {
+      const targetModuleId = typeForEvent(eventKey);
+      const moduleMuted = settings.emailConfiguration?.disabledModules?.includes(targetModuleId);
+      if (allowEmailGlobal && !eventMuted && !moduleMuted && isEmailConfigured() && emailTargets.size > 0) {
         const verifiedEmails = await loadVerifiedEmailSet(cleanSchool, Array.from(emailTargets.keys()));
         for (const target of emailTargets.values()) {
           if (!verifiedEmails.has(target.email)) continue;
@@ -825,7 +827,7 @@ export async function dispatchNotification({
           ) {
             continue;
           }
-          const templateTypeId = typeForEvent(eventKey);
+          const templateTypeId = targetModuleId;
           const resolvedTemplate = activeEmailTemplate(settings.emailConfiguration, templateTypeId);
           const resolvedActor =
             actor || tenantContext.getUser() || { name: 'System Automation', role: 'system' };

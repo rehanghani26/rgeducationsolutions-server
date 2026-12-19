@@ -3,6 +3,7 @@ import { checkFallback } from '../config/db.js';
 import AuditLog from '../models/AuditLog.js';
 import RGESAdmin from '../models/RGESAdmin.js';
 import School from '../models/School.js';
+import { buildOperationsEmailAndSubscriptionOverview } from '../services/platformSummaryService.js';
 import { getSchoolDailyProviderUsage, readUsage } from '../services/platformUsageService.js';
 import {
   isSchoolHeld,
@@ -264,29 +265,42 @@ export const getOperationsUsage = withDatabase(async (req, res) => {
     return sendError(res, 'Choose a supported date range and request filter.', 400);
   }
 
-  const schools = await School.find(req.params.id ? { _id: req.params.id } : {})
-    .select('schoolId schoolName schoolCode status subscriptionPlan disabledModules aiSettings locationSettings')
+  const rawSchools = await School.find(req.params.id ? { _id: req.params.id } : {})
+    .select(
+      'schoolId schoolName schoolCode status subscriptionPlan disabledModules aiSettings locationSettings accountBilling +emailPolicy +emailMeter'
+    )
     .sort({ schoolName: 1 })
     .lean();
-  if (req.params.id && !schools.length) return sendError(res, 'School not found.', 404);
+  if (req.params.id && !rawSchools.length) return sendError(res, 'School not found.', 404);
 
-  let scopedSchoolId = req.params.id ? schools[0].schoolId || schools[0]._id : undefined;
+  let scopedSchoolId = req.params.id ? rawSchools[0].schoolId || rawSchools[0]._id : undefined;
   if (!scopedSchoolId && querySchoolId) {
-    const matched = schools.find((s) => s._id === querySchoolId || s.schoolId === querySchoolId);
-    scopedSchoolId = matched ? (matched.schoolId || matched._id) : String(querySchoolId);
+    const matched = rawSchools.find((s) => s._id === querySchoolId || s.schoolId === querySchoolId);
+    scopedSchoolId = matched ? matched.schoolId || matched._id : String(querySchoolId);
   }
 
-  const usage = await readUsage({
-    days: Number(days),
-    schoolId: scopedSchoolId,
-    outcome,
-    endpoint,
-    method,
-    search,
-  });
+  const scopedSchools = scopedSchoolId
+    ? rawSchools.filter((s) => (s.schoolId || s._id) === scopedSchoolId)
+    : rawSchools;
+
+  const [usage, { emailOverview, subscriptionOverview }] = await Promise.all([
+    readUsage({
+      days: Number(days),
+      schoolId: scopedSchoolId,
+      outcome,
+      endpoint,
+      method,
+      search,
+    }),
+    buildOperationsEmailAndSubscriptionOverview(scopedSchools, { days: Number(days) }),
+  ]);
+
+  const schools = rawSchools.map(({ emailPolicy: _ep, emailMeter: _em, ...rest }) => rest);
 
   return sendSuccess(res, undefined, {
     ...usage,
+    emailOverview,
+    subscriptionOverview,
     registry: schools,
     counts: {
       total: schools.length,

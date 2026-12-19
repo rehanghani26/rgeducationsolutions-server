@@ -19,7 +19,7 @@ import noticeRoutes from "./noticeRoutes.js";
 import { getSchedulerSettings, updateSchedulerSettings } from '../controllers/schedulerSettingsController.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import {
-  readEmailSettings, updateEmailSettings, previewEmailSettings, testEmailSettings,
+  readEmailSettings, updateEmailSettings, toggleEmailAccess, previewEmailSettings, testEmailSettings,
   listMailRecipients, reviewSchoolMail, sendSchoolMailBatch, readSchoolEmailMonitoring,
 } from "../controllers/emailConfigurationController.js";
 
@@ -229,6 +229,7 @@ router.put('/settings/scheduler', protect, manageSchedulerSettings, asyncHandler
 const manageEmailSettings = requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin');
 router.get('/settings/email', protect, manageEmailSettings, readEmailSettings);
 router.put('/settings/email', protect, manageEmailSettings, updateEmailSettings);
+router.patch('/settings/email/toggle', protect, manageEmailSettings, toggleEmailAccess);
 router.post('/settings/email/preview', protect, manageEmailSettings, previewEmailSettings);
 router.post('/settings/email/test', protect, manageEmailSettings, testEmailSettings);
 router.get('/settings/email/recipients', protect, manageEmailSettings, listMailRecipients);

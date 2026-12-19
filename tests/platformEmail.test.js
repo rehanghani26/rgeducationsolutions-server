@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import express from 'express';
 import mongoose from 'mongoose';
 import { trackSchoolEmail, emailPeriods } from '../services/schoolEmailService.js';
+import { resolveModuleKey } from '../services/emailMonitoringService.js';
 import adminRoutes from '../routes/adminRoutes.js';
 import School from '../models/School.js';
 import SchoolEmail from '../models/SchoolEmail.js';
@@ -17,6 +18,13 @@ import { generateTokens } from '../middleware/auth.js';
 
 test('email quota periods roll over at midnight in India', () => {
   assert.deepEqual(emailPeriods(new Date('2026-12-31T18:30:00Z')), { day: '2027-01-01', month: '2027-01' });
+});
+
+test('resolveModuleKey maps mailing and scheduled event keys accurately', () => {
+  assert.equal(resolveModuleKey({ event: 'mailing.feeReminder' }), 'feeReminder');
+  assert.equal(resolveModuleKey({ event: 'fees.due_reminder' }), 'feeReminder');
+  assert.equal(resolveModuleKey({ event: 'student.verification_otp' }), 'verification');
+  assert.equal(resolveModuleKey({ event: 'exams.results_published' }), 'results');
 });
 
 // Set RGES_TEST_MONGOD to a mongod executable. This suite starts its own empty

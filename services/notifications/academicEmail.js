@@ -34,9 +34,12 @@ export async function notifyAcademicEmail(req, { exam, publication, publishedIds
   const eventKey = exam ? 'exams.scheduled' : 'exams.results_published';
   try {
     const settings = await getTenantNotificationSettings(schoolId);
+    const config = getEmailConfiguration(settings.emailConfiguration);
+    const modId = exam ? 'exams' : 'results';
     if (
       !settings.enableEmailAlerts ||
-      getEmailConfiguration(settings.emailConfiguration).disabledEvents.includes(eventKey)
+      config.disabledModules.includes(modId) ||
+      config.disabledEvents.includes(eventKey)
     ) {
       return;
     }

@@ -3,7 +3,7 @@ import Student from '../models/Student.js';
 import { checkFallback } from '../config/db.js';
 import { academicError, academicGrade, getAcademicScope } from '../utils/academicScope.js';
 import { recordId as rawRecordId } from '../utils/procurementValues.js';
-import { sectionByValue } from '../utils/academicClass.js';
+import { normalizeClassName, sectionByValue, standardGrade } from '../utils/academicClass.js';
 import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter, unavailableStudentStatuses } from '../utils/studentStatus.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
 import { FallbackDb } from './dbFallback.js';
@@ -118,10 +118,35 @@ export async function updateEnrolledStudent(req, id, changes) {
     if ((!current && !inActiveSession) || (current && current.status !== 'active')) {
       throw academicError('This student has no active enrollment in the selected session.', 409);
     }
-    const placement = studentPlacement(scope, {
-      class: changes.class || changes.className || current?.className || student.class || student.className,
-      section: changes.section || changes.sectionName || current?.sectionName || student.section || student.sectionName,
-    });
+    const currentClass = current?.className || student.class || student.className;
+    const requestedClass = changes.class || changes.className || currentClass;
+    const currentCanonical = normalizeClassName(currentClass);
+    const requestedCanonical = normalizeClassName(requestedClass);
+    const unchangedLegacyGrade =
+      currentCanonical && requestedCanonical && currentCanonical === requestedCanonical
+        ? standardGrade(requestedCanonical)
+        : null;
+    let placement;
+    try {
+      placement = studentPlacement(scope, {
+        class: requestedClass,
+        section: changes.section || changes.sectionName || current?.sectionName || student.section || student.sectionName,
+      });
+    } catch (err) {
+      if (!unchangedLegacyGrade || err.message !== 'Choose a class from the school class range.') {
+        throw err;
+      }
+      const section = sectionByValue(
+        changes.section || changes.sectionName || current?.sectionName || student.section || student.sectionName
+      );
+      if (!section) throw academicError('Choose the student’s section.');
+      placement = {
+        class: unchangedLegacyGrade.name,
+        section: section.name,
+        sessionId: scope.sessionId,
+        academicYear: scope.session.sessionName,
+      };
+    }
     const { className: _ignoredClassName, sectionName: _ignoredSectionName, ...cleanChanges } = changes;
     const enrollment = await savePlacement(store, scope, { ...student, ...cleanChanges }, placement, req.user?.name || 'Administrator', current);
     return store.update('students', idOf(student), { ...cleanChanges, ...placement, ...enrollment });

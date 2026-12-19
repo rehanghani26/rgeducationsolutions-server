@@ -309,4 +309,65 @@ test('verified-email-only delivery, user/teacher OTP verification, email reset, 
   assert.equal(stats.email.sent, 1);
   assert.equal(sentMessages.length - beforeDispatch, 1);
   assert.equal(sentMessages.at(-1).to, 'tina-new@example.invalid');
+
+  // 7. Student edit with unchanged out-of-range legacy class succeeds for email verification update, while changing to another out-of-range class still fails
+  const { updateEnrolledStudent } = await import('../services/studentEnrollmentService.js');
+  FallbackDb.create('schoolCurricula', {
+    schoolId,
+    startClassName: 'CLASS_1',
+    endClassName: 'CLASS_5',
+    classNames: ['CLASS_1', 'CLASS_2', 'CLASS_3', 'CLASS_4', 'CLASS_5'],
+  });
+  const nurseryStudent = FallbackDb.create('students', {
+    schoolId,
+    sessionId: session._id,
+    name: 'Legacy Nursery Student',
+    admissionNumber: 'ADM-NUR-1',
+    class: 'Nursery',
+    className: 'NURSERY',
+    section: 'Section A',
+    sectionName: 'SECTION_A',
+    email: 'nursery-old@example.invalid',
+    isEmailVerified: false,
+    status: 'active',
+  });
+  const narrowScope = {
+    schoolId,
+    sessionId: session._id,
+    session,
+    readOnly: false,
+    legacy: false,
+    grades: [
+      { name: 'CLASS_1', label: 'Class 1' },
+      { name: 'CLASS_2', label: 'Class 2' },
+      { name: 'CLASS_3', label: 'Class 3' },
+      { name: 'CLASS_4', label: 'Class 4' },
+      { name: 'CLASS_5', label: 'Class 5' },
+    ],
+  };
+  await tenantContext.run({ schoolId, user: adminUser, academicScope: narrowScope }, async () => {
+    const saved = await updateEnrolledStudent(
+      { schoolId, user: adminUser },
+      nurseryStudent._id,
+      {
+        class: 'NURSERY',
+        section: 'SECTION_A',
+        email: 'nursery-verified@example.invalid',
+        isEmailVerified: true,
+      }
+    );
+    assert.equal(saved.email, 'nursery-verified@example.invalid');
+    assert.equal(saved.isEmailVerified, true);
+    assert.equal(saved.class, 'NURSERY');
+
+    await assert.rejects(
+      () =>
+        updateEnrolledStudent(
+          { schoolId, user: adminUser },
+          nurseryStudent._id,
+          { class: 'LKG', section: 'SECTION_A' }
+        ),
+      /Choose a class from the school class range/
+    );
+  });
 });

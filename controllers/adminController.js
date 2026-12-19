@@ -24,6 +24,7 @@ import {
 } from '../services/academicSessionService.js';
 import { readProcurement, writeProcurement } from '../services/procurementStore.js';
 import { checkFallback } from '../config/db.js';
+import { loadSchoolOperationalSummaries } from '../services/platformSummaryService.js';
 import { schoolAddress } from '../services/schoolSettingsService.js';
 import { normalizeAddress, postalAddressData, projectPostalAddress } from '../utils/address.js';
 import { escapeRegex } from '../utils/commonUtil.js';
@@ -208,7 +209,16 @@ export const getSchools = handle('Failed to load schools.', async (req, res) => 
     filter.$or = ['schoolName', 'collectionName', 'schoolCode', 'contactEmail']
       .map((key) => ({ [key]: match }));
   }
-  const schools = await School.find(filter).sort({ createdAt: -1 }).lean();
+  const rawSchools = await School.find(filter).select('+emailPolicy +emailMeter').sort({ createdAt: -1 }).lean();
+  const summaries = await loadSchoolOperationalSummaries(rawSchools);
+  const schools = rawSchools.map(({ emailPolicy: _ep, emailMeter: _em, ...rest }) => {
+    const op = summaries.get(rest.schoolId || rest._id) || {};
+    return {
+      ...rest,
+      emailSummary: op.emailSummary || null,
+      subscriptionSummary: op.subscriptionSummary || null,
+    };
+  });
   const data = { count: schools.length, schools };
   return sendSuccess(res, undefined, data, 200, data);
 });
@@ -221,20 +231,34 @@ async function findSchool(id) {
 }
 
 export const getSchoolById = handle('Failed to load school details.', async (req, res) => {
-  const school = await findSchool(req.params.id);
-  const schoolId = school.schoolId || school._id;
+  requireDatabase();
+  const rawSchool = await School.findById(req.params.id).select('+emailPolicy +emailMeter').lean();
+  if (!rawSchool) throw procurementError('School not found.', 404);
+  const schoolId = rawSchool.schoolId || rawSchool._id;
   const store = readProcurement({ schoolId });
-  const [studentsCount, teachersCount, usersCount, allSessions, curriculum] = await Promise.all([
+  const [studentsCount, teachersCount, usersCount, allSessions, curriculum, summaries] = await Promise.all([
     Student.countDocuments({ schoolId }),
     Teacher.countDocuments({ schoolId }),
     User.countDocuments({ schoolId }),
     store.find('academicSessions'),
     schoolClassOptions(store),
+    loadSchoolOperationalSummaries([rawSchool]),
   ]);
+  const { emailPolicy: _ep, emailMeter: _em, ...school } = rawSchool;
+  const op = summaries.get(schoolId) || {};
   const classMaster = curriculum.classRange ? [] : await orderedGrades(store);
   const sessions = sessionsInDateOrder(allSessions);
   const session = sessions.find((item) => item.isCurrent) || null;
-  const data = { school, stats: { studentsCount, teachersCount, usersCount }, session, sessions, ...curriculum, classMaster };
+  const data = {
+    school,
+    stats: { studentsCount, teachersCount, usersCount },
+    session,
+    sessions,
+    ...curriculum,
+    classMaster,
+    emailSummary: op.emailSummary || null,
+    subscriptionSummary: op.subscriptionSummary || null,
+  };
   return sendSuccess(res, undefined, data, 200, data);
 });
 

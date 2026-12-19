@@ -22,6 +22,7 @@ export const htmlTemplateTokens = [
 
 const validLayoutIds = new Set(EMAIL_LAYOUTS.map((l) => l.id));
 const validHtmlModes = new Set(['structured', 'body', 'full']);
+const validTypeIds = new Set(emailTypes.map((t) => t.id));
 
 // These modules publish email through dispatchNotification. Some catalog entries
 // describe planned events and have no producer yet.
@@ -50,6 +51,9 @@ export function getEmailConfiguration(stored) {
         ...(stored?.disabledEvents ?? []),
         ...(stored?.academicRulesConfigured ? [] : academicDefaults),
       ]),
+    ],
+    disabledModules: [
+      ...new Set((stored?.disabledModules ?? []).filter((id) => validTypeIds.has(id))),
     ],
     academicRulesConfigured: true,
     byType: stored?.byType ?? {},
@@ -136,11 +140,19 @@ export function validateEmailConfiguration(input) {
       ...(input.academicRulesConfigured ? [] : academicDefaults),
     ]),
   ];
+  if (
+    input.disabledModules !== undefined &&
+    (!Array.isArray(input.disabledModules) || input.disabledModules.some((id) => !validTypeIds.has(id)))
+  ) {
+    throw invalidEmailConfiguration('Select valid email modules.');
+  }
+  const disabledModules = [...new Set(input.disabledModules || [])];
   return {
     version: input.version,
     template,
     byType,
     disabledEvents,
+    disabledModules,
     academicRulesConfigured: true,
     branding,
   };

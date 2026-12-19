@@ -56,15 +56,26 @@ export function parseDateBoundary(value) {
   return new Date(value + 'T00:00:00+05:30');
 }
 
-function resolveModuleKey(doc) {
-  if (doc.module) return doc.module;
-  const ev = String(doc.event || '').toLowerCase();
-  if (ev.startsWith('mailing.')) return ev.split('.')[1] || 'custom';
+const CANONICAL_MODULES = new Map(
+  Object.keys(MODULE_LABELS).map((key) => [key.toLowerCase(), key])
+);
+
+const canonicalModule = (key) => {
+  const clean = String(key || '').trim();
+  if (!clean) return 'general';
+  return CANONICAL_MODULES.get(clean.toLowerCase()) || clean;
+};
+
+export function resolveModuleKey(doc) {
+  if (doc.module) return canonicalModule(doc.module);
+  const raw = String(doc.event || '').trim();
+  const ev = raw.toLowerCase();
+  if (ev.startsWith('mailing.')) return canonicalModule(raw.split('.')[1] || 'custom');
   if (ev === 'student.verification_otp') return 'verification';
   if (ev === 'settings.test' || ev.endsWith('.test')) return 'test';
   if (ev.startsWith('fees.due') || ev.startsWith('fees.overdue')) return 'feeReminder';
   if (ev.startsWith('exams.results')) return 'results';
-  return ev.split('.')[0] || 'general';
+  return canonicalModule(ev.split('.')[0] || 'general');
 }
 
 function resolveSourceKey(doc) {
@@ -379,6 +390,7 @@ export async function getSchoolEmailMonitoringReport(schoolId, query = {}, { pag
         schoolId: cleanSchool,
         name: school.schoolName || cleanSchool,
         ...state,
+        overall: school.emailMeter?.overall != null ? state.overall : analytics.usage.accepted,
         usage: analytics.usage,
       },
       scopedUsage: scopedAnalytics ? scopedAnalytics.usage : null,
@@ -443,6 +455,8 @@ export async function getSchoolEmailMonitoringReport(schoolId, query = {}, { pag
   void trendSince;
 
   const state = school ? schoolEmailState(school, periods) : schoolEmailState({ schoolId: cleanSchool }, periods);
+  const overallUsed =
+    school?.emailMeter?.overall != null ? state.overall : analytics.usage.accepted;
   let scopedUsage = null;
   if (query.module) {
     const moduleOnlyRows = allSummaryRows.filter((raw) => {
@@ -461,6 +475,7 @@ export async function getSchoolEmailMonitoringReport(schoolId, query = {}, { pag
       name: school?.schoolName || cleanSchool,
       code: school?.schoolCode,
       ...state,
+      overall: overallUsed,
       usage: analytics.usage,
     },
     scopedUsage,

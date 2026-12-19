@@ -6,11 +6,15 @@ import { checkFallback } from '../config/db.js';
 import { FallbackDb } from './dbFallback.js';
 import { isSchoolHeld } from './schoolAccessService.js';
 import { isVerificationOtpEvent, loadVerifiedEmailSet } from './emailVerificationService.js';
+import { getTenantNotificationSettings } from './notifications/tenantSettings.js';
+import { emailTypes, typeForEvent } from './notifications/emailTypes.js';
+import { getEmailConfiguration } from './notifications/emailConfiguration.js';
 import tenantContext from '../utils/tenantContext.js';
 
 export const emailSchoolFields = 'schoolId schoolName schoolCode schoolLogo status +emailPolicy +emailMeter';
-const defaultPolicy = { enabled: true, dailyLimit: null, monthlyLimit: null, revision: 0 };
+const defaultPolicy = { enabled: true, dailyLimit: null, monthlyLimit: null, overallLimit: null, revision: 0 };
 const istOffset = 330 * 60_000;
+const validModuleIds = new Set(emailTypes.map((t) => t.id));
 
 export function emailPeriods(now = new Date()) {
   const day = new Date(now.getTime() + istOffset).toISOString().slice(0, 10);
@@ -23,6 +27,7 @@ export function schoolEmailState(school, periods = emailPeriods()) {
     policy: { ...defaultPolicy, ...school.emailPolicy },
     daily: meter.day === periods.day ? meter.daily : 0,
     monthly: meter.month === periods.month ? meter.monthly : 0,
+    overall: meter.overall ?? 0,
     held: isSchoolHeld(school),
   };
 }
@@ -33,11 +38,12 @@ export function emailPolicyError(message, statusCode) {
 
 function deniedReason(school, count, periods) {
   if (!school) return 'The sending school could not be found.';
-  const { policy, daily, monthly, held } = schoolEmailState(school, periods);
+  const { policy, daily, monthly, overall, held } = schoolEmailState(school, periods);
   if (held) return 'School access is on hold.';
   if (!policy.enabled) return 'School email access is paused.';
   if (policy.dailyLimit !== null && daily + count > policy.dailyLimit) return 'Daily school email limit reached.';
   if (policy.monthlyLimit !== null && monthly + count > policy.monthlyLimit) return 'Monthly school email limit reached.';
+  if (policy.overallLimit !== null && overall + count > policy.overallLimit) return 'Overall school email limit reached.';
   return '';
 }
 
@@ -57,15 +63,23 @@ function recipientsOf(to) {
   ];
 }
 
+const canonicalModules = new Map(
+  emailTypes.map((type) => [type.id.toLowerCase(), type.id])
+);
+
 function inferModuleFromEvent(event = '') {
-  const key = String(event || '').toLowerCase();
-  if (key.startsWith('mailing.')) return key.split('.')[1] || 'custom';
+  const raw = String(event || '').trim();
+  const key = raw.toLowerCase();
+  if (key.startsWith('mailing.')) {
+    const sub = raw.split('.')[1] || 'custom';
+    return canonicalModules.get(sub.toLowerCase()) || sub;
+  }
   if (key.endsWith('.verification_otp')) return 'verification';
   if (key === 'settings.test' || key.endsWith('.test')) return 'test';
   if (key.startsWith('fees.due') || key.startsWith('fees.overdue')) return 'feeReminder';
   if (key.startsWith('exams.results')) return 'results';
   const prefix = key.split('.')[0];
-  return prefix || 'general';
+  return canonicalModules.get(prefix) || prefix || 'general';
 }
 
 function inferSourceFromEvent(event = '') {
@@ -98,6 +112,7 @@ async function reserveMongo(schoolId, count) {
   });
   const daily = next('$emailMeter.day', day, '$emailMeter.daily');
   const monthly = next('$emailMeter.month', month, '$emailMeter.monthly');
+  const overall = { $add: [count, { $ifNull: ['$emailMeter.overall', 0] }] };
   const within = (limit, value) => ({
     $or: [{ $eq: [{ $ifNull: [limit, null] }, null] }, { $lte: [value, limit] }],
   });
@@ -106,9 +121,15 @@ async function reserveMongo(schoolId, count) {
       schoolId,
       status: { $nin: ['suspended', 'SUSPENDED'] },
       'emailPolicy.enabled': { $ne: false },
-      $expr: { $and: [within('$emailPolicy.dailyLimit', daily), within('$emailPolicy.monthlyLimit', monthly)] },
+      $expr: {
+        $and: [
+          within('$emailPolicy.dailyLimit', daily),
+          within('$emailPolicy.monthlyLimit', monthly),
+          within('$emailPolicy.overallLimit', overall),
+        ],
+      },
     },
-    [{ $set: { emailMeter: { day, month, daily, monthly } } }],
+    [{ $set: { emailMeter: { day, month, daily, monthly, overall } } }],
     { timestamps: false, updatePipeline: true }
   );
   if (result.matchedCount) return '';
@@ -143,8 +164,13 @@ async function reserve(row) {
       const periods = emailPeriods();
       const blocked = deniedReason(school, row.count, periods);
       if (!blocked) {
-        const { daily, monthly } = schoolEmailState(school, periods);
-        school.emailMeter = { ...periods, daily: daily + row.count, monthly: monthly + row.count };
+        const { daily, monthly, overall } = schoolEmailState(school, periods);
+        school.emailMeter = {
+          ...periods,
+          daily: daily + row.count,
+          monthly: monthly + row.count,
+          overall: overall + row.count,
+        };
       }
       schoolEmails.push({
         ...row,
@@ -214,6 +240,20 @@ export async function trackSchoolEmail(
     deliverableRecipients = recipients.filter((address) => verifiedSet.has(address.toLowerCase()));
     if (!deliverableRecipients.length) {
       throw emailPolicyError('Only verified user, student, or teacher email addresses can receive emails.', 403);
+    }
+  }
+
+  if (event !== 'platform.registration_otp') {
+    const tenantSettings = await getTenantNotificationSettings(sid);
+    if (tenantSettings.enableEmailAlerts === false) {
+      throw emailPolicyError('Email sending is disabled for this school.', 403);
+    }
+    const resolvedModuleId =
+      (templateType && validModuleIds.has(templateType) ? templateType : null) || typeForEvent(event);
+    const emailConfig = getEmailConfiguration(tenantSettings.emailConfiguration);
+    if (emailConfig.disabledModules.includes(resolvedModuleId)) {
+      const modLabel = emailTypes.find((t) => t.id === resolvedModuleId)?.label || resolvedModuleId;
+      throw emailPolicyError(`Email sending is disabled for the ${modLabel} module.`, 403);
     }
   }
 

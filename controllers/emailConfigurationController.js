@@ -1,6 +1,9 @@
 import { checkFallback } from '../config/db.js';
+import School from '../models/School.js';
+import SchoolEmail from '../models/SchoolEmail.js';
 import Setting from '../models/Setting.js';
 import { FallbackDb } from '../services/dbFallback.js';
+import { emailPeriods, emailSchoolFields, schoolEmailState } from '../services/schoolEmailService.js';
 import {
   buildDefaultEditableHtml,
   cleanSmtpHost,
@@ -76,12 +79,37 @@ function respondToError(res, error, fallback) {
 
 export async function readEmailSettings(req, res) {
   try {
-    const settings = await getTenantNotificationSettings(schoolIdFrom(req));
+    const sid = schoolIdFrom(req);
+    const settings = await getTenantNotificationSettings(sid);
     const missingEnv = getMissingEmailEnvKeys();
     const logoInfo = await resolveEmailLogo({
       schoolLogo: settings.schoolLogo,
       forPreview: true,
     });
+    const periods = emailPeriods();
+    let schoolDoc = null;
+    let lifetimeAccepted = null;
+    if (checkFallback()) {
+      schoolDoc = FallbackDb.findOne('schools', { schoolId: sid });
+      if (schoolDoc?.emailMeter?.overall == null) {
+        lifetimeAccepted = (FallbackDb.find('schoolEmails') || [])
+          .filter((row) => String(row.schoolId || '').toUpperCase() === sid)
+          .reduce((sum, row) => sum + Number(row.acceptedCount || 0), 0);
+      }
+    } else {
+      schoolDoc = await School.findOne({ schoolId: sid }).select(emailSchoolFields).lean();
+      if (schoolDoc?.emailMeter?.overall == null) {
+        const [agg] = await SchoolEmail.aggregate([
+          { $match: { schoolId: sid } },
+          { $group: { _id: null, accepted: { $sum: '$acceptedCount' } } },
+        ]);
+        lifetimeAccepted = agg?.accepted || 0;
+      }
+    }
+    const state = schoolEmailState(schoolDoc || {}, periods);
+    const overallUsed =
+      schoolDoc?.emailMeter?.overall != null ? state.overall : Number(lifetimeAccepted || 0);
+
     return sendSuccess(res, undefined, {
       configuration: getEmailConfiguration(settings.emailConfiguration),
       events: emailEvents,
@@ -103,9 +131,85 @@ export async function readEmailSettings(req, res) {
       ready: missingEnv.length === 0,
       missingEnv,
       emailEnabled: settings.enableEmailAlerts,
+      platformPolicy: { ...state.policy, held: state.held },
+      quota: {
+        daily: state.daily,
+        monthly: state.monthly,
+        overall: overallUsed,
+      },
     });
   } catch (error) {
     return respondToError(res, error, 'Unable to load email settings.');
+  }
+}
+
+export async function toggleEmailAccess(req, res) {
+  try {
+    const sid = schoolIdFrom(req);
+    const { emailEnabled, moduleId, enabled } = req.body || {};
+    if (emailEnabled === undefined && moduleId === undefined) {
+      throw invalidEmailConfiguration('Specify email access or a module toggle to update.');
+    }
+    if (emailEnabled !== undefined && typeof emailEnabled !== 'boolean') {
+      throw invalidEmailConfiguration('Choose whether school email delivery is enabled.');
+    }
+    if (moduleId !== undefined) {
+      if (!emailTypes.some((item) => item.id === moduleId)) {
+        throw invalidEmailConfiguration('Select a valid email module.');
+      }
+      if (typeof enabled !== 'boolean') {
+        throw invalidEmailConfiguration('Choose whether module email delivery is enabled.');
+      }
+    }
+
+    const currentSettings = await getTenantNotificationSettings(sid);
+    let nextEmailEnabled = currentSettings.enableEmailAlerts !== false;
+    if (emailEnabled !== undefined) nextEmailEnabled = emailEnabled;
+
+    const currentConfig = getEmailConfiguration(currentSettings.emailConfiguration);
+    let nextDisabledModules = currentConfig.disabledModules;
+    if (moduleId !== undefined) {
+      nextDisabledModules = enabled
+        ? nextDisabledModules.filter((id) => id !== moduleId)
+        : [...new Set([...nextDisabledModules, moduleId])];
+    }
+
+    const nextConfiguration =
+      moduleId !== undefined
+        ? { ...currentConfig, disabledModules: nextDisabledModules, version: currentConfig.version + 1 }
+        : currentConfig;
+
+    if (checkFallback()) {
+      await FallbackDb.transaction(['emailConfigurations'], ({ emailConfigurations }) => {
+        const row = emailConfigurations.find((item) => item.schoolId === sid);
+        if (row) {
+          row.emailEnabled = nextEmailEnabled;
+          if (moduleId !== undefined) row.configuration = nextConfiguration;
+        } else {
+          emailConfigurations.push({
+            schoolId: sid,
+            emailEnabled: nextEmailEnabled,
+            configuration: nextConfiguration,
+          });
+        }
+      });
+      if (emailEnabled !== undefined) {
+        FallbackDb.updateSettings({ enableEmailAlerts: nextEmailEnabled });
+      }
+    } else {
+      const updateFields = {};
+      if (emailEnabled !== undefined) updateFields.enableEmailAlerts = nextEmailEnabled;
+      if (moduleId !== undefined) updateFields.emailConfiguration = nextConfiguration;
+      await Setting.updateOne({ schoolId: sid }, { $set: updateFields }, { upsert: true })
+        .setOptions({ skipTenantFilter: true });
+    }
+
+    return sendSuccess(res, 'Email access updated.', {
+      emailEnabled: nextEmailEnabled,
+      configuration: nextConfiguration,
+    });
+  } catch (error) {
+    return respondToError(res, error, 'Unable to update email access.');
   }
 }
 
@@ -290,6 +394,13 @@ export async function testEmailSettings(req, res) {
       );
     }
     const { rendered, config, type, template } = await renderTestMessage(req, { forPreview: false });
+    const tenantSettings = await getTenantNotificationSettings(schoolIdFrom(req));
+    if (tenantSettings.enableEmailAlerts === false) {
+      throw invalidEmailConfiguration('Email sending is disabled for this school.', 403);
+    }
+    if (config.disabledModules?.includes(type.id)) {
+      throw invalidEmailConfiguration(`Email sending is disabled for the ${type.label} module.`, 403);
+    }
     if (!isEmailConfigured()) {
       throw invalidEmailConfiguration('The server email connection is not configured.', 503);
     }

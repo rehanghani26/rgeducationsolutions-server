@@ -153,8 +153,12 @@ export async function prepareMailing(schoolId, ownerId, body, actor = null) {
     throw invalid('Select at least one recipient.');
   }
   const settings = await getTenantNotificationSettings(schoolId);
+  const emailConfig = getEmailConfiguration(settings.emailConfiguration);
   if (!settings.enableEmailAlerts || !isEmailConfigured()) {
     throw invalid('School email sending is disabled or unconfigured.', 409);
+  }
+  if (emailConfig.disabledModules.includes(type.id)) {
+    throw invalid(`${type.label} email sending is currently disabled.`, 403);
   }
   const directory = await schoolDirectory(schoolId, type.id);
   const selection = new Set(group === 'selected' ? ids : []);
@@ -172,7 +176,6 @@ export async function prepareMailing(schoolId, ownerId, body, actor = null) {
   const audience = [...new Map(selected.map(({ name, email }) => [email, { name, email }])).values()];
   if (!audience.length) throw invalid('This audience has no eligible email addresses.');
 
-  const emailConfig = getEmailConfiguration(settings.emailConfiguration);
   const job = {
     _id: String(new mongoose.Types.ObjectId()),
     schoolId,
@@ -228,8 +231,12 @@ export async function mailingBatch(schoolId, ownerId, id, offset) {
   if (!job) throw invalid('Mailing expired or unavailable.', 404);
   if (job.offset !== offset || offset >= job.audience.length) return summary(job);
   const settings = await getTenantNotificationSettings(schoolId);
+  const emailConfig = getEmailConfiguration(settings.emailConfiguration);
   if (!settings.enableEmailAlerts || !isEmailConfigured()) {
     throw invalid('Email sending is currently disabled.', 409);
+  }
+  if (emailConfig.disabledModules.includes(job.type)) {
+    throw invalid('Email sending is currently disabled for this module.', 403);
   }
   const batch = job.audience.slice(offset, offset + batchSize);
   const next = offset + batch.length;

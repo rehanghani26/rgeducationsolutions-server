@@ -345,4 +345,44 @@ test('school email settings, 10 layouts, HTML editor, school logo, and monitorin
   });
   await notifyAcademicEmail(req, { exam });
   assert.equal(messages.length, mark + 2);
+
+  // Per-module enable/disable toggle blocks ONLY that module while leaving other modules active
+  const modOff = await request(first, 'PATCH', '/toggle', { moduleId: 'attendance', enabled: false });
+  assert.ok(modOff.configuration.disabledModules.includes('attendance'));
+  await request(first, 'POST', '/test', payload, 403);
+  assert.equal((await publish('attendance.student.absent')).email.sent, 0);
+  const noticeDispatch = await dispatchNotification({
+    schoolId: 'EMAIL-A',
+    module: 'notices',
+    eventKey: 'notices.published',
+    title: 'Notice Active',
+    message: 'Allowed while attendance disabled',
+    recipients: [{ email: adminEmail }],
+    channelsOverride: { email: true, inApp: false, push: false, sms: false },
+  });
+  assert.equal((await noticeDispatch.deliveryPromise).email.sent, 1);
+  await request(first, 'PATCH', '/toggle', { moduleId: 'attendance', enabled: true });
+
+  // Global Enable/Disable Email master toggle blocks ALL sending (including OTP & test emails) until enabled
+  const offState = await request(first, 'PATCH', '/toggle', { emailEnabled: false });
+  assert.equal(offState.emailEnabled, false);
+  await request(first, 'POST', '/test', payload, 403);
+  assert.equal((await publish('attendance.student.absent')).email.sent, 0);
+  await assert.rejects(
+    () => sendStudentOtpEmail({ to: 'student@example.invalid', schoolId: 'EMAIL-A', name: 'Blocked', otp: '112233' }),
+    (err) => err.statusCode === 403
+  );
+  const onState = await request(first, 'PATCH', '/toggle', { emailEnabled: true });
+  assert.equal(onState.emailEnabled, true);
+  assert.equal((await publish('attendance.student.absent')).email.sent, 1);
+
+  // Overall limit quota enforcement + exposure in GET /settings/email & monitoring
+  const schoolRow = FallbackDb.findOne('schools', { schoolId: 'EMAIL-A' });
+  const currentOverall = schoolRow.emailMeter?.overall || 0;
+  schoolRow.emailPolicy = { enabled: true, dailyLimit: null, monthlyLimit: null, overallLimit: currentOverall + 1, revision: 1 };
+  const studioRead = await request(first, 'GET');
+  assert.equal(studioRead.platformPolicy.overallLimit, currentOverall + 1);
+  assert.equal(studioRead.quota.overall, currentOverall);
+  await request(first, 'POST', '/test', payload, 200);
+  await request(first, 'POST', '/test', payload, 429);
 });

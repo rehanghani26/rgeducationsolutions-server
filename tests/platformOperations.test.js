@@ -24,6 +24,10 @@ import {
   matchesDeleteConfirmation,
 } from '../services/schoolDeletionService.js';
 import { getProviderByName, resetProviders } from '../ai/providers/index.js';
+import {
+  buildOperationsEmailAndSubscriptionOverview,
+  loadSchoolOperationalSummaries,
+} from '../services/platformSummaryService.js';
 import tenantContext from '../utils/tenantContext.js';
 
 test('normalizes AI and location school access settings safely', () => {
@@ -188,4 +192,18 @@ test('purgeSchoolUsageBuffer removes buffered telemetry only for deleted school'
   assert.equal(survivorUsage.calls >= 1, true);
 
   purgeSchoolUsageBuffer([survivorSid]);
+});
+
+test('platform summary helpers handle empty school lists cleanly', async () => {
+  const map = await loadSchoolOperationalSummaries([]);
+  assert.equal(map.size, 0);
+
+  const overview = await buildOperationsEmailAndSubscriptionOverview([], { days: 7 });
+  assert.equal(overview.emailOverview.days, 7);
+  assert.equal(overview.emailOverview.totalSchools, 0);
+  assert.deepEqual(overview.emailOverview.schools, []);
+  assert.equal(overview.subscriptionOverview.days, 7);
+  assert.equal(overview.subscriptionOverview.totalSchools, 0);
+  assert.equal(overview.subscriptionOverview.revenueCollected, 0);
+  assert.deepEqual(overview.subscriptionOverview.schools, []);
 });

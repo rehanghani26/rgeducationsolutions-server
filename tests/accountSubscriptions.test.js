@@ -207,6 +207,12 @@ try {
   assert.equal(list.users.length, 2);
   assert.equal(list.students.length, 1);
   assert.equal(list.students[0].status, 'paid');
+  assert.equal(list.summary.paidOrdersCount, 1);
+  assert.equal(list.summary.revenueCollected, plan.studentAmount);
+  assert.equal(list.schools[0].stats.paid, 1);
+  assert.equal(list.schools[0].plan.enabled, true);
+  assert.equal(platformList.summary.billingEnabledSchools, 1);
+  assert.equal(platformList.summary.revenueCollected, plan.studentAmount);
   const end = Date.now() + 86400000;
   db.find('accountSubscriptions')[0].expiresAt = new Date(end);
   assert.equal((await request(my, student, 200)).subscription.status, 'expiring');

@@ -310,10 +310,12 @@ export const emailTypes = definitions.map(([id, label, event, route, choices]) =
 }));
 
 export function typeForEvent(event = '') {
-  if (event === 'student.verification_otp') return 'verification';
-  if (['fees.due_reminder', 'fees.overdue_alert'].includes(event)) return 'feeReminder';
-  if (event === 'exams.results_published') return 'results';
-  return emailTypes.find((item) => item.id === event.split('.')[0])?.id || 'custom';
+  const clean = String(event || '').trim();
+  if (clean.endsWith('.verification_otp')) return 'verification';
+  if (clean.startsWith('mailing.')) return clean.split('.')[1] || 'custom';
+  if (['fees.due_reminder', 'fees.overdue_alert'].includes(clean)) return 'feeReminder';
+  if (clean === 'exams.results_published') return 'results';
+  return emailTypes.find((item) => item.id === clean.split('.')[0])?.id || 'custom';
 }
 
 const legacyCopyKeys = ['subject', 'heading', 'body', 'button', 'footer'];

@@ -31,6 +31,11 @@ export async function getTenantNotificationSettings(schoolId) {
     ]);
   }
 
+  const fallbackConfigRow =
+    cleanSchool && checkFallback()
+      ? FallbackDb.findOne('emailConfigurations', { schoolId: cleanSchool })
+      : null;
+
   return {
     schoolId: cleanSchool || settings?.schoolId || 'GLOBAL',
     schoolName: school?.schoolName || settings?.schoolName || 'RGES',
@@ -45,10 +50,8 @@ export async function getTenantNotificationSettings(schoolId) {
     schoolPhone: school?.schoolPhone || settings?.schoolPhone || '',
     websiteUrl: settings?.websiteUrl || '',
     enableInAppNotifications: settings?.enableInAppNotifications ?? true,
-    enableEmailAlerts: settings?.enableEmailAlerts ?? true,
-    emailConfiguration: cleanSchool && (checkFallback()
-      ? FallbackDb.findOne('emailConfigurations', { schoolId: cleanSchool })?.configuration
-      : settings?.emailConfiguration),
+    enableEmailAlerts: fallbackConfigRow?.emailEnabled ?? settings?.enableEmailAlerts ?? true,
+    emailConfiguration: checkFallback() ? fallbackConfigRow?.configuration : settings?.emailConfiguration,
     enableSmsAlerts: settings?.enableSmsAlerts ?? false,
     enablePushNotifications: settings?.enablePushNotifications ?? true,
     enableBrowserPush: settings?.enableBrowserPush ?? true,
