@@ -312,6 +312,7 @@ export const emailTypes = definitions.map(([id, label, event, route, choices]) =
 export function typeForEvent(event = '') {
   const clean = String(event || '').trim();
   if (clean.endsWith('.verification_otp')) return 'verification';
+  if (clean.startsWith('auth.') && clean.endsWith('_otp')) return 'security';
   if (clean.startsWith('mailing.')) return clean.split('.')[1] || 'custom';
   if (['fees.due_reminder', 'fees.overdue_alert'].includes(clean)) return 'feeReminder';
   if (clean === 'exams.results_published') return 'results';

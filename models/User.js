@@ -150,6 +150,17 @@ const UserSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  twoFactorBackupCodes: {
+    type: [
+      {
+        _id: false,
+        codeHash: { type: String, required: true },
+        usedAt: { type: Date, default: null },
+      },
+    ],
+    select: false,
+    default: [],
+  },
   refreshToken: {
     type: String
   },

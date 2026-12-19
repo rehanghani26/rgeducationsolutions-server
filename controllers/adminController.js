@@ -5,6 +5,7 @@ import School from '../models/School.js';
 import CommonProduct from '../models/CommonProduct.js';
 import CommonCategory from '../models/CommonCategory.js';
 import RGESAdmin from '../models/RGESAdmin.js';
+import AuthChallenge from '../models/AuthChallenge.js';
 import User from '../models/User.js';
 import Setting from '../models/Setting.js';
 import Student from '../models/Student.js';
@@ -28,6 +29,7 @@ import { loadSchoolOperationalSummaries } from '../services/platformSummaryServi
 import { schoolAddress } from '../services/schoolSettingsService.js';
 import { normalizeAddress, postalAddressData, projectPostalAddress } from '../utils/address.js';
 import { escapeRegex } from '../utils/commonUtil.js';
+import { logActivity } from '../utils/activityLogger.js';
 import { procurementError } from '../utils/procurementValues.js';
 import { sendCreated, sendError, sendSuccess, sendUnauthorized } from '../utils/responseUtil.js';
 
@@ -341,4 +343,162 @@ export const getCommonCategories = handle('Failed to load common categories.', a
 export const createCommonCategory = handle('Failed to create common category.', async (req, res) => {
   const category = await CommonCategory.create(req.body);
   return sendCreated(res, 'Common category created.', { category });
+});
+
+export const updateSchoolSuperAdmin = handle('Failed to update school super admin.', async (req, res) => {
+  requireDatabase();
+  const school = await School.findById(req.params.id).lean();
+  if (!school) throw procurementError('School not found.', 404);
+
+  const cleanEmail = trim(req.body?.email).toLowerCase();
+  const cleanName = trim(req.body?.name);
+  const resetTwoFactor = req.body?.resetTwoFactor !== false;
+  const syncContactEmail = Boolean(req.body?.syncContactEmail);
+
+  if (
+    !cleanEmail ||
+    !/^[^\s@,;<>"\\]+@[^\s@,;<>"\\]+\.[^\s@,;<>"\\]+$/.test(cleanEmail) ||
+    cleanEmail.endsWith('@parent.school.local')
+  ) {
+    throw procurementError('Enter a valid recovery email address for the school Super Admin.');
+  }
+
+  let superAdmin = null;
+  if (school.primaryAdmin?.userId && mongoose.isObjectIdOrHexString(school.primaryAdmin.userId)) {
+    superAdmin = await User.findOne({
+      _id: school.primaryAdmin.userId,
+      schoolId: school.schoolId,
+    })
+      .setOptions({ skipTenantFilter: true })
+      .lean();
+  }
+  if (!superAdmin) {
+    superAdmin = await User.findOne({
+      schoolId: school.schoolId,
+      role: 'super-admin',
+    })
+      .setOptions({ skipTenantFilter: true })
+      .sort({ createdAt: 1 })
+      .lean();
+  }
+  if (!superAdmin) {
+    throw procurementError('No Super Admin user account was found for this school.', 404);
+  }
+
+  const emailTaken = await User.exists({
+    schoolId: school.schoolId,
+    _id: { $ne: superAdmin._id },
+    email: cleanEmail,
+  }).setOptions({ skipTenantFilter: true });
+  if (emailTaken) {
+    throw procurementError('Another user in this school already uses that email address.', 409);
+  }
+
+  const oldEmail = String(superAdmin.email || '').trim().toLowerCase();
+  const oldUsername = String(superAdmin.username || '').trim().toLowerCase();
+  let nextUsername = superAdmin.username;
+
+  if (!oldUsername || oldUsername === oldEmail || oldUsername.includes('@')) {
+    const usernameTaken = await User.exists({
+      schoolId: school.schoolId,
+      _id: { $ne: superAdmin._id },
+      username: cleanEmail,
+    }).setOptions({ skipTenantFilter: true });
+    if (!usernameTaken) {
+      nextUsername = cleanEmail;
+    }
+  }
+
+  const userPatch = {
+    email: cleanEmail,
+    isEmailVerified: true,
+    failedLoginAttempts: 0,
+    lockUntil: null,
+    refreshToken: null,
+    ...(nextUsername ? { username: nextUsername } : {}),
+    ...(cleanName ? { name: cleanName } : {}),
+    ...(resetTwoFactor ? { twoFactorEnabled: false, twoFactorBackupCodes: [] } : {}),
+  };
+
+  let updatedUser;
+  try {
+    updatedUser = await User.findByIdAndUpdate(
+      superAdmin._id,
+      { $set: userPatch },
+      { new: true }
+    )
+      .setOptions({ skipTenantFilter: true })
+      .select('-password -permissions -twoFactorBackupCodes')
+      .lean();
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw procurementError('That email or username is already registered in this school.', 409);
+    }
+    throw err;
+  }
+
+  if (resetTwoFactor) {
+    await AuthChallenge.deleteMany({
+      schoolId: school.schoolId,
+      userId: String(superAdmin._id),
+    }).catch(() => null);
+  }
+
+  const nextPrimaryAdmin = {
+    ...(school.primaryAdmin || {}),
+    userId: String(superAdmin._id),
+    email: cleanEmail,
+    name: cleanName || superAdmin.name || school.primaryAdmin?.name || '',
+  };
+
+  const updatedSchool = await School.findByIdAndUpdate(
+    school._id,
+    {
+      $set: {
+        primaryAdmin: nextPrimaryAdmin,
+        ...(syncContactEmail ? { contactEmail: cleanEmail } : {}),
+      },
+    },
+    { new: true }
+  ).lean();
+
+  if (syncContactEmail) {
+    await Setting.updateOne(
+      { schoolId: school.schoolId },
+      { $set: { contactEmail: cleanEmail } }
+    )
+      .setOptions({ skipTenantFilter: true })
+      .catch(() => null);
+  }
+
+  await logActivity({
+    schoolId: school.schoolId,
+    userId: String(req.user?._id || ''),
+    action: 'PLATFORM_UPDATE_SCHOOL_SUPER_ADMIN',
+    module: 'admin',
+    recordId: String(superAdmin._id),
+    details: `Platform Super Admin updated school Super Admin email to ${cleanEmail}${resetTwoFactor ? ' and reset 2FA' : ''}`,
+    ipAddress: req.ip || '',
+    userAgent: req.headers?.['user-agent'] || '',
+  });
+
+  return sendSuccess(
+    res,
+    resetTwoFactor
+      ? `School Super Admin email updated to ${cleanEmail} and 2FA reset for recovery.`
+      : `School Super Admin email updated to ${cleanEmail}.`,
+    null,
+    200,
+    {
+      school: updatedSchool,
+      superAdmin: {
+        id: updatedUser._id,
+        name: updatedUser.name,
+        email: updatedUser.email,
+        username: updatedUser.username,
+        twoFactorEnabled: Boolean(updatedUser.twoFactorEnabled),
+      },
+      resetTwoFactor: Boolean(resetTwoFactor),
+    }
+  );
 });

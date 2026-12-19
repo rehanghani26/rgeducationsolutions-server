@@ -5,7 +5,11 @@ import SchoolEmail from '../models/SchoolEmail.js';
 import { checkFallback } from '../config/db.js';
 import { FallbackDb } from './dbFallback.js';
 import { isSchoolHeld } from './schoolAccessService.js';
-import { isVerificationOtpEvent, loadVerifiedEmailSet } from './emailVerificationService.js';
+import {
+  isAuthSecurityOtpEvent,
+  isVerificationOtpEvent,
+  loadVerifiedEmailSet,
+} from './emailVerificationService.js';
 import { getTenantNotificationSettings } from './notifications/tenantSettings.js';
 import { emailTypes, typeForEvent } from './notifications/emailTypes.js';
 import { getEmailConfiguration } from './notifications/emailConfiguration.js';
@@ -75,6 +79,7 @@ function inferModuleFromEvent(event = '') {
     return canonicalModules.get(sub.toLowerCase()) || sub;
   }
   if (key.endsWith('.verification_otp')) return 'verification';
+  if (key.startsWith('auth.') && key.endsWith('_otp')) return 'security';
   if (key === 'settings.test' || key.endsWith('.test')) return 'test';
   if (key.startsWith('fees.due') || key.startsWith('fees.overdue')) return 'feeReminder';
   if (key.startsWith('exams.results')) return 'results';
@@ -85,7 +90,7 @@ function inferModuleFromEvent(event = '') {
 function inferSourceFromEvent(event = '') {
   const key = String(event || '').toLowerCase();
   if (key.startsWith('mailing.')) return 'mailing';
-  if (key.endsWith('.verification_otp')) return 'verification';
+  if (key.endsWith('.verification_otp') || (key.startsWith('auth.') && key.endsWith('_otp'))) return 'verification';
   if (key === 'settings.test' || key.endsWith('.test')) return 'test';
   return 'automated';
 }
@@ -243,7 +248,7 @@ export async function trackSchoolEmail(
     }
   }
 
-  if (event !== 'platform.registration_otp') {
+  if (event !== 'platform.registration_otp' && !isAuthSecurityOtpEvent(event)) {
     const tenantSettings = await getTenantNotificationSettings(sid);
     if (tenantSettings.enableEmailAlerts === false) {
       throw emailPolicyError('Email sending is disabled for this school.', 403);

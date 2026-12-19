@@ -828,6 +828,229 @@ export async function sendVerificationOtpEmail({
   });
 }
 
+// Sends a branded, mobile-responsive security OTP email for forgot-password, login 2FA, or 2FA settings changes.
+export async function sendAuthOtpEmail({
+  to,
+  name = "User",
+  otp,
+  schoolId,
+  purpose = "forgot_password",
+  action = "",
+  actor = null,
+  expiryMinutes = 10,
+}) {
+  const settings = await getTenantNotificationSettings(schoolId);
+  const branding = {
+    ...defaultEmailBranding,
+    ...(settings.emailConfiguration?.branding || {}),
+  };
+  const accent = sanitizeHexColor(branding.accentColor, defaultEmailBranding.accentColor);
+  const accentDark = darkenHex(accent, 0.22);
+  const accentSoft = hexTint(accent, 0.12);
+  const schoolName = settings.schoolName || "RGES";
+  const safeSchool = escapeHtml(schoolName);
+  const safeMotto = escapeHtml(settings.schoolMotto || "");
+  const safeName = escapeHtml(name || "User");
+  const safeOtp = escapeHtml(String(otp || "").trim());
+  const mins = Number(expiryMinutes) || 10;
+
+  const logoResult =
+    branding.showLogo !== false
+      ? await resolveEmailLogo({ schoolLogo: settings.schoolLogo, forPreview: false })
+      : { src: "", attachment: null, hasLogo: false };
+
+  const copyMap = {
+    forgot_password: {
+      event: "auth.forgot_password_otp",
+      entityType: "PasswordResetOtp",
+      badge: "PASSWORD RESET OTP",
+      subject: `Password Reset Verification Code · ${schoolName}`,
+      heading: "Reset your account password",
+      intro: `Hello <strong>${safeName}</strong>, we received a request to reset the password for your <strong>${safeSchool}</strong> account.`,
+      instruction:
+        "Enter the 6-digit verification code below to verify your identity and set a new password:",
+      warning:
+        "If you did not request a password reset, ignore this email — your current password will remain unchanged.",
+    },
+    login_2fa: {
+      event: "auth.login_2fa_otp",
+      entityType: "LoginTwoFactorOtp",
+      badge: "2FA LOGIN VERIFICATION",
+      subject: `Two-Factor Login Verification Code · ${schoolName}`,
+      heading: "Verify your sign-in",
+      intro: `Hello <strong>${safeName}</strong>, a sign-in attempt for your <strong>${safeSchool}</strong> account requires two-factor verification.`,
+      instruction: "Use this 6-digit security code to complete signing in:",
+      warning:
+        "If you did not attempt to sign in, change your password immediately and contact your school administrator.",
+    },
+    toggle_2fa: {
+      event: "auth.two_factor_setup_otp",
+      entityType: "TwoFactorSetupOtp",
+      badge: action === "disable" ? "DISABLE 2FA OTP" : "ENABLE 2FA OTP",
+      subject: `Two-Factor Authentication Verification Code · ${schoolName}`,
+      heading:
+        action === "disable"
+          ? "Confirm disabling Two-Factor Auth"
+          : "Confirm enabling Two-Factor Auth",
+      intro: `Hello <strong>${safeName}</strong>, you requested to ${action === "disable" ? "disable" : "enable"} email two-factor authentication on your <strong>${safeSchool}</strong> account.`,
+      instruction: "Enter this 6-digit verification code in Security Settings to confirm:",
+      warning:
+        "If you did not make this settings change, secure your account immediately and notify your administrator.",
+    },
+    change_email: {
+      event: "auth.email_change_otp",
+      entityType: "SuperAdminEmailChangeOtp",
+      badge: "VERIFY NEW EMAIL",
+      subject: `Verify Your New Super Admin Email · ${schoolName}`,
+      heading: "Confirm your new email address",
+      intro: `Hello <strong>${safeName}</strong>, you requested to update the Super Admin email for your <strong>${safeSchool}</strong> account to this address.`,
+      instruction:
+        "Enter this 6-digit verification code in Two-Factor & Security Settings to complete the email update:",
+      warning:
+        "If you did not initiate this Super Admin email change, do not share this code and immediately reset your password.",
+    },
+  };
+
+  const copy = copyMap[purpose] || copyMap.forgot_password;
+  const logoHtml =
+    branding.showLogo !== false
+      ? renderBrandMark({
+          logoSrc: logoResult.src,
+          schoolName,
+          accent,
+          accentDark,
+          size: 42,
+        })
+      : "";
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${escapeHtml(copy.subject)}</title>
+  <style>
+    @media (max-width: 520px) {
+      body { padding: 12px !important; }
+      .card-pad { padding: 22px 18px !important; }
+      .otp-digits { font-size: 28px !important; letter-spacing: 6px !important; }
+    }
+  </style>
+</head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#faf7f2;margin:0;padding:28px 16px;color:#1c1917;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e7e0d6;border-top:6px solid ${accent};border-radius:16px;overflow:hidden;box-shadow:0 8px 28px rgba(28,25,23,0.08);">
+    <div class="card-pad" style="padding:28px 32px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin-bottom:22px;">
+        <tr>
+          <td style="vertical-align:middle;">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              ${logoHtml ? `<td style="padding-right:12px;vertical-align:middle;">${logoHtml}</td>` : ""}
+              <td style="vertical-align:middle;">
+                <div style="font-size:14px;font-weight:800;color:#1c1917;line-height:1.25;">${safeSchool}</div>
+                ${safeMotto ? `<div style="font-size:11px;color:#78716c;margin-top:2px;">${safeMotto}</div>` : ""}
+              </td>
+            </tr></table>
+          </td>
+          <td style="text-align:right;vertical-align:middle;">
+            <span style="display:inline-block;background:${accentSoft};color:${accentDark};border:1px solid ${accent};font-weight:800;font-size:10px;padding:4px 10px;border-radius:999px;letter-spacing:0.5px;">${escapeHtml(copy.badge)}</span>
+          </td>
+        </tr>
+      </table>
+
+      <h1 style="font-size:21px;font-weight:800;color:#1c1917;margin:0 0 12px 0;line-height:1.3;">${escapeHtml(copy.heading)}</h1>
+      <p style="font-size:14px;line-height:1.65;color:#44403c;margin:0 0 10px 0;">${copy.intro}</p>
+      <p style="font-size:14px;line-height:1.65;color:#44403c;margin:0 0 20px 0;">${escapeHtml(copy.instruction)}</p>
+
+      <div style="background:#faf7f2;border:1.5px dashed ${accent};border-radius:14px;padding:20px 16px;text-align:center;margin:0 0 22px 0;">
+        <div class="otp-digits" style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${accentDark};line-height:1.2;">${safeOtp}</div>
+        <div style="font-size:12px;font-weight:600;color:#78716c;margin-top:10px;">Expires in ${mins} minutes · Do not share this code with anyone</div>
+      </div>
+
+      <div style="background:#fff7ed;border-left:4px solid ${accent};border-radius:8px;padding:12px 14px;font-size:12px;line-height:1.6;color:#57534e;margin:0 0 18px 0;">
+        <strong style="color:#1c1917;">Security Notice:</strong> ${escapeHtml(copy.warning)}
+      </div>
+
+      <div style="border-top:1px solid #ede6dc;padding-top:16px;margin-top:20px;font-size:11px;line-height:1.6;color:#78716c;">
+        ${branding.globalFooter ? `${escapeHtml(branding.globalFooter)}<br>` : ""}Sent securely by ${safeSchool} via RGES Authentication Service.
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const text = [
+    `${schoolName} — ${copy.heading}`,
+    "",
+    `Hello ${name || "User"},`,
+    copy.instruction,
+    "",
+    `Verification Code: ${String(otp || "").trim()}`,
+    `Expires in ${mins} minutes. Never share this code with anyone.`,
+    "",
+    copy.warning,
+  ].join("\n");
+
+  return sendEmail({
+    to,
+    subject: copy.subject.replace(/[\r\n]+/g, " "),
+    html,
+    text,
+    attachments: logoResult.attachment ? [logoResult.attachment] : [],
+    replyTo: branding.replyTo,
+    senderName: branding.senderName || schoolName,
+    schoolId,
+    event: copy.event,
+    tracking: {
+      module: "security",
+      source: "verification",
+      templateType: "security",
+      actor,
+      entityType: copy.entityType,
+      entityLabel: name || to,
+    },
+  });
+}
+
+// Sends a security confirmation notice after a user completes a password reset via OTP.
+export async function sendPasswordResetCompletedEmail({
+  to,
+  name = "User",
+  schoolId,
+  actor = null,
+}) {
+  if (!to || !isEmailConfigured()) return { success: false, skipped: true };
+  const settings = await getTenantNotificationSettings(schoolId);
+  const template = activeEmailTemplate(settings.emailConfiguration, "security");
+  const branding = settings.emailConfiguration?.branding || defaultEmailBranding;
+  return sendNotificationEmail({
+    to,
+    schoolId,
+    schoolLogo: settings.schoolLogo,
+    branding,
+    template,
+    title: "Password Reset Completed",
+    module: "security",
+    priority: "high",
+    actionUrl: "/settings/password-security",
+    event: "security.password_changed",
+    values: { name },
+    message:
+      "Your RGES account password was just reset via Email OTP verification. All previous sessions have been signed out. If you did not perform this reset, contact your school administrator immediately.",
+    details: [
+      { label: "Account", value: name || to },
+      { label: "Verification", value: "Email OTP Confirmed" },
+      { label: "Time", value: new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) },
+    ],
+    tracking: {
+      module: "security",
+      source: "automated",
+      actor,
+      entityType: "SecurityAlert",
+      entityLabel: name || to,
+    },
+  });
+}
+
 export const isEmailConfigured = () => getMissingEmailEnvKeys().length === 0;
 
 function interpolateCustomHtml(rawHtml, tokensMap, escapeKeys) {

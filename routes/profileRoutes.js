@@ -38,6 +38,26 @@ import {
   sendProfileEmailOtp,
   verifyProfileEmailOtp,
 } from "../controllers/emailVerificationController.js";
+import {
+  confirmSuperAdminEmailChange,
+  disableTwoFactorAuth,
+  enableTwoFactorAuth,
+  getTwoFactorStatus,
+  regenerateTwoFactorBackupCodes,
+  sendSuperAdminEmailChangeOtp,
+  sendTwoFactorSettingsOtp,
+  updateSchoolTwoFactorPolicy,
+} from "../controllers/twoFactorController.js";
+import {
+  createChallengeRecord,
+  deleteChallengeById,
+  isDeliverableAccountEmail,
+  maskEmailAddress,
+  OTP_EXPIRY_SECONDS,
+  signAuthChallengeToken,
+} from "../services/authOtpService.js";
+import { sendAuthOtpEmail } from "../services/emailService.js";
+import tenantContext from "../utils/tenantContext.js";
 
 // 7. Utilities
 import { logActivity } from "../utils/activityLogger.js";
@@ -262,6 +282,20 @@ router.get(
   }
 );
 
+// Two-Factor Authentication (Email OTP), backup codes & Super Admin email change routes
+router.get('/two-factor/status', requireProfileRead, getTwoFactorStatus);
+router.post('/two-factor/send-otp', requireProfileRead, sendTwoFactorSettingsOtp);
+router.post('/two-factor/enable', requireProfileRead, enableTwoFactorAuth);
+router.post('/two-factor/disable', requireProfileRead, disableTwoFactorAuth);
+router.post('/two-factor/backup-codes', requireProfileRead, regenerateTwoFactorBackupCodes);
+router.post('/two-factor/email/send-otp', requireProfileRead, sendSuperAdminEmailChangeOtp);
+router.post('/two-factor/email/verify', requireProfileRead, confirmSuperAdminEmailChange);
+router.put(
+  '/two-factor/school-policy',
+  requireRoleAccess('settings', 'UPDATE_SETTINGS', 'super-admin', 'school-admin'),
+  updateSchoolTwoFactorPolicy
+);
+
 router.get('/:id', requireProfileRead, getProfileHandler);
 
 router.patch('/address', requireRoleAccess('profile', 'EDIT_PROFILE_ADDRESS'), async (req, res) => {
@@ -402,7 +436,7 @@ router.patch(
   }
 );
 
-// Reset password via email notification
+// Reset password via Email OTP (sends a real verification OTP to the authenticated user's email)
 // Route: POST /api/v1/profile/reset-password-request
 // Access: Private (any authenticated user)
 router.post(
@@ -410,6 +444,7 @@ router.post(
   requireRoleAccess(
     'profile',
     'REQUEST_PASSWORD_RESET',
+    'super-admin',
     'school-admin',
     'principal',
     'director',
@@ -424,26 +459,84 @@ router.post(
   ),
   async (req, res) => {
     try {
-      const userId = req.user.id || req.user._id;
+      const userId = String(req.user.id || req.user._id || '');
+      const schoolId = String(req.schoolId || req.user?.schoolId || '').trim().toUpperCase();
       const userEmail = req.user.email;
+      const targetModel = req.user.role === 'student' ? 'Student' : 'User';
+
+      if (!isDeliverableAccountEmail(userEmail)) {
+        return sendBadRequest(
+          res,
+          'No valid email address is registered on your account. Please update your email or contact an administrator.'
+        );
+      }
+
+      const challenge = await createChallengeRecord({
+        purpose: 'forgot_password',
+        schoolId,
+        userId,
+        targetModel,
+        email: userEmail,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'] || '',
+      });
+
+      try {
+        await tenantContext.run({ schoolId, schoolAccess: req.schoolAccess }, () =>
+          sendAuthOtpEmail({
+            to: userEmail,
+            name: req.user?.name || req.user?.username || 'User',
+            otp: challenge.otp,
+            schoolId,
+            purpose: 'forgot_password',
+            actor: req.user,
+            expiryMinutes: Math.round(OTP_EXPIRY_SECONDS / 60),
+          })
+        );
+      } catch (mailError) {
+        await deleteChallengeById(challenge.challengeId);
+        return sendError(
+          res,
+          mailError?.statusCode === 429
+            ? mailError.message
+            : 'Unable to send password reset OTP email right now.',
+          mailError?.statusCode || 503
+        );
+      }
+
+      const challengeToken = signAuthChallengeToken(
+        {
+          tokenType: 'forgot_password_otp',
+          challengeId: challenge.challengeId,
+        },
+        OTP_EXPIRY_SECONDS
+      );
 
       await logActivity({
-        schoolId: req.schoolId || req.user?.schoolId,
+        schoolId,
         userId,
         action: "RESET_PASSWORD_REQUEST",
         module: "profile",
-        details: `User ${userEmail} requested password reset via email`,
+        details: `User ${maskEmailAddress(userEmail)} requested password reset OTP via email`,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"],
       });
 
       return sendSuccess(
         res,
-        `Password reset instructions have been sent to ${userEmail}. Please check your email inbox.`
+        `A 6-digit password reset OTP has been sent to ${maskEmailAddress(userEmail)}.`,
+        null,
+        200,
+        {
+          challengeToken,
+          maskedEmail: maskEmailAddress(userEmail),
+          expiresInSeconds: challenge.expiresInSeconds,
+          resendAfterSeconds: challenge.resendAfterSeconds,
+        }
       );
     } catch (error) {
       console.error("POST /profile/reset-password-request error:", error);
-      return sendError(res, "Server error", 500);
+      return sendError(res, "Failed to send password reset OTP", 500);
     }
   }
 );

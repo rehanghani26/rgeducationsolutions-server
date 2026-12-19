@@ -55,7 +55,41 @@
   "studentSessionHistories": [],
   "sessionRollovers": [],
   "schoolCurricula": [],
-  "schoolEmails": [],
+  "schoolEmails": [
+    {
+      "schoolId": "SCH",
+      "createdAt": "2026-12-19T11:09:27.466Z",
+      "event": "auth.forgot_password_otp",
+      "module": "security",
+      "source": "verification",
+      "templateType": "security",
+      "templatePreset": "",
+      "templateName": "",
+      "layout": "",
+      "sender": "\"RGES\" <noreply@rges-test.edu>",
+      "recipients": [
+        "a@b.com"
+      ],
+      "count": 1,
+      "subject": "Verification code",
+      "previewText": "One-time verification code sent securely.",
+      "actor": {
+        "userId": "",
+        "name": "System Automation",
+        "email": "",
+        "role": "system"
+      },
+      "entityType": "PasswordResetOtp",
+      "status": "blocked",
+      "acceptedCount": 0,
+      "_id": "6b2665e7ca9c2160d27988a8",
+      "reason": "The sending school could not be found.",
+      "completedAt": "2026-12-19T11:09:27.470Z",
+      "durationMs": 0
+    }
+  ],
   "emailConfigurations": [],
-  "schoolMailings": []
+  "schoolMailings": [],
+  "authChallenges": [],
+  "schools": []
 }

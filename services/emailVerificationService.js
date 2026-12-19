@@ -11,12 +11,24 @@ import { isStudentVisible, studentVisibilityFilter } from '../utils/studentStatu
 const EMAIL_PATTERN = /^[^\s@,;<>"\\]+@[^\s@,;<>"\\]+\.[^\s@,;<>"\\]+$/;
 const OTP_LIFETIME_MS = 10 * 60 * 1000;
 
+export const AUTH_SECURITY_OTP_EVENTS = new Set([
+  'auth.forgot_password_otp',
+  'auth.login_2fa_otp',
+  'auth.two_factor_setup_otp',
+  'auth.email_change_otp',
+]);
+
 export const VERIFICATION_OTP_EVENTS = new Set([
   'platform.registration_otp',
   'student.verification_otp',
   'teacher.verification_otp',
   'user.verification_otp',
+  ...AUTH_SECURITY_OTP_EVENTS,
 ]);
+
+export function isAuthSecurityOtpEvent(event = '') {
+  return AUTH_SECURITY_OTP_EVENTS.has(String(event || '').trim().toLowerCase());
+}
 
 export function isVerificationOtpEvent(event = '') {
   return VERIFICATION_OTP_EVENTS.has(String(event || '').trim().toLowerCase());

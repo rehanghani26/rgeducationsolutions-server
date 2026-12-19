@@ -38,6 +38,7 @@ const initialDb = {
   library: [],
   libraryEvents: [],
   otps: [],
+  authChallenges: [],
   results: [],
   passwordRequests: [],
   settings: {},
@@ -119,6 +120,7 @@ const loadData = () => {
       if (!db.library) db.library = [];
       if (!db.libraryEvents) db.libraryEvents = [];
       if (!db.otps) db.otps = [];
+      if (!db.authChallenges) db.authChallenges = [];
       if (!db.results) db.results = [];
       if (!db.passwordRequests) db.passwordRequests = [];
       if (!db.settings) db.settings = {};

@@ -120,6 +120,13 @@ export async function findAccountForSchool(schoolId, accountId, preferredModel =
 
 export async function verifyAccountCurrentPassword(doc, currentPassword) {
   if (!doc || typeof currentPassword !== 'string' || !currentPassword) return false;
+  if (doc.password && (doc.password.startsWith('$2a$') || doc.password.startsWith('$2b$') || doc.password.startsWith('$2y$'))) {
+    try {
+      return await bcrypt.compare(currentPassword, doc.password);
+    } catch {
+      return false;
+    }
+  }
   if (checkFallback() || typeof doc.comparePassword !== 'function') {
     return Boolean(
       (doc.password && currentPassword === doc.password) ||

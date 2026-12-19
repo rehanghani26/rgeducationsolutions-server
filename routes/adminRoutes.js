@@ -11,6 +11,7 @@ import {
   setSchoolClasses,
   updateSchool,
   updateSchoolSession,
+  updateSchoolSuperAdmin,
   getCommonProducts,
   createCommonProduct,
   getCommonCategories,
@@ -73,6 +74,7 @@ router.get('/schools/:id/logo', getSchoolLogo);
 router.put('/schools/:id/class-range', setSchoolClasses);
 router.put('/schools/:id/session', updateSchoolSession);
 router.put('/schools/:id', updateSchool);
+router.put('/schools/:id/super-admin', requirePlatformSuperAdmin, updateSchoolSuperAdmin);
 router.get('/schools/:id/access', getSchoolAccess);
 router.get('/schools/:id/subscriptions', getSubscriptions);
 router.put('/schools/:id/subscriptions', requirePlatformAccessWrite, updatePlan);

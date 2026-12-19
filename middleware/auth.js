@@ -77,6 +77,9 @@ const authenticate = async (req, res, next, requireSubscription) => {
 
   try {
     const decoded = verifyAccessToken(token);
+    if (decoded?.tokenType) {
+      return sendUnauthorized(res, "Not authorized, invalid access token");
+    }
     const requestedSchool = req.tenant?.schoolId;
     const userId = decoded.userId || decoded.id;
 
