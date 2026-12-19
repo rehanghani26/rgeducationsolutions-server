@@ -17,22 +17,12 @@ import { FallbackDb } from './dbFallback.js';
 // 7. Utilities
 import { isValidObjectId } from '../utils/commonUtil.js';
 
-/**
- * @file leaveService.js
- * @description Core business logic for universal leave management, attendance sync, and collision checks.
- */
+// File: leaveService.js
+// Core business logic for universal leave management, attendance sync, and collision checks.
 
-/**
- * Validates start and end dates and calculates actual working/academic days.
- * Standard institution rule: Excludes Sundays (0).
- * Half-day leave equals 0.5 days on a single calendar day.
- *
- * @param {string|Date} startDateInput - Range start
- * @param {string|Date} endDateInput - Range end
- * @param {boolean} [isHalfDay=false] - Whether half-day
- * @param {Array<number>} [weeklyOffDays=[0]] - Off days (0=Sunday)
- * @returns {{ valid: boolean, error?: string, totalDays?: number, workingDates?: Array<Date> }}
- */
+// Validates start and end dates and calculates actual working/academic days.
+// Standard institution rule: Excludes Sundays (0).
+// Half-day leave equals 0.5 days on a single calendar day.
 export const calculateLeaveDays = (
   startDateInput,
   endDateInput,
@@ -98,11 +88,7 @@ export const calculateLeaveDays = (
   };
 };
 
-/**
- * Generates an enterprise human-readable leave code: LV-YYYY-XXXX
- *
- * @returns {Promise<string>}
- */
+// Generates an enterprise human-readable leave code: LV-YYYY-XXXX
 export const generateLeaveCode = async () => {
   const year = new Date().getFullYear();
   let count = 0;
@@ -122,14 +108,8 @@ export const generateLeaveCode = async () => {
   return `LV-${year}-${seq}`;
 };
 
-/**
- * Resolves an applicant's complete profile safely from any identifier
- * (Student ID, Admission No, Teacher ID, Employee ID, User ID, or Username).
- *
- * @param {string} identifier - Raw lookup ID or identifier
- * @param {Object} [reqUser=null] - Current authenticated user
- * @returns {Promise<Object|null>}
- */
+// Resolves an applicant's complete profile safely from any identifier
+// (Student ID, Admission No, Teacher ID, Employee ID, User ID, or Username).
 export const resolveApplicantIdentity = async (identifier, reqUser = null) => {
   if (!identifier) return null;
   const idStr = String(identifier).trim();
@@ -307,15 +287,7 @@ export const resolveApplicantIdentity = async (identifier, reqUser = null) => {
   return null;
 };
 
-/**
- * Checks for conflicting approved or pending leave requests for the same applicant.
- *
- * @param {string|mongoose.Types.ObjectId} applicantId - Applicant ID
- * @param {string|Date} startDate - Leave start
- * @param {string|Date} endDate - Leave end
- * @param {string|mongoose.Types.ObjectId} [excludeLeaveId=null] - Current leave ID to exclude during updates
- * @returns {Promise<Object|null>}
- */
+// Checks for conflicting approved or pending leave requests for the same applicant.
 export const checkOverlappingLeave = async (
   applicantId,
   startDate,
@@ -360,14 +332,8 @@ export const checkOverlappingLeave = async (
   return await LeaveRequest.findOne(query);
 };
 
-/**
- * Idempotently synchronizes an approved leave with the Attendance system.
- * Updates matching attendance records on working dates to status "leave".
- *
- * @param {Object} leaveRequest - Approved leave record
- * @param {Object} reviewerUser - Reviewer details
- * @returns {Promise<{ success: boolean, syncedDates?: Array<Date>, syncedAttendanceIds?: Array<any> }>}
- */
+// Idempotently synchronizes an approved leave with the Attendance system.
+// Updates matching attendance records on working dates to status "leave".
 export const syncLeaveWithAttendance = async (leaveRequest, reviewerUser) => {
   if (!leaveRequest || leaveRequest.status !== 'approved') {
     return { success: false };
@@ -515,12 +481,7 @@ export const syncLeaveWithAttendance = async (leaveRequest, reviewerUser) => {
   };
 };
 
-/**
- * Reverses attendance status when an approved leave is cancelled.
- *
- * @param {Object} leaveRequest - Approved leave request being revoked
- * @returns {Promise<void>}
- */
+// Reverses attendance status when an approved leave is cancelled.
 export const reverseAttendanceSync = async (leaveRequest) => {
   if (!leaveRequest || !leaveRequest.attendanceSync?.syncedAttendanceIds?.length) {
     return;

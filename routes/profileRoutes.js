@@ -51,10 +51,8 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file profileRoutes.js
- * @description User profile management, avatar uploads, password modifications, and admin password change requests.
- */
+// File: profileRoutes.js
+// User profile management, avatar uploads, password modifications, and admin password change requests.
 
 const router = express.Router();
 
@@ -77,12 +75,7 @@ const avatarUpload = multer({
 // All profile routes require authentication
 router.use(protect);
 
-/**
- * Handler to get profile details for current user or by userId.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Handler to get profile details for current user or by userId.
 const getProfileHandler = async (req, res) => {
   try {
     let targetId = req.params.id;
@@ -230,11 +223,9 @@ const handleServiceError = (res, error, fallbackMessage) => {
 
 router.get('/me', requireProfileRead, getProfileHandler);
 
-/**
- * @desc    Get password change requests (User sees own; Authorized Reviewers see scoped school requests)
- * @route   GET /api/v1/profile/password-change-requests
- * @access  Private
- */
+// Get password change requests (User sees own; Authorized Reviewers see scoped school requests)
+// Route: GET /api/v1/profile/password-change-requests
+// Access: Private
 router.get('/password-change-requests', requireProfileRead, async (req, res) => {
   try {
     const { status, role, actionType, search } = req.query;
@@ -248,11 +239,9 @@ router.get('/password-change-requests', requireProfileRead, async (req, res) => 
   }
 });
 
-/**
- * @desc    Search resettable accounts (Students + Staff) scoped by actor role hierarchy
- * @route   GET /api/v1/profile/resettable-accounts
- * @access  Private (Authorized direct reset roles)
- */
+// Search resettable accounts (Students + Staff) scoped by actor role hierarchy
+// Route: GET /api/v1/profile/resettable-accounts
+// Access: Private (Authorized direct reset roles)
 router.get(
   '/resettable-accounts',
   requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin', 'principal', 'director'),
@@ -292,11 +281,9 @@ router.patch('/address', requireRoleAccess('profile', 'EDIT_PROFILE_ADDRESS'), a
   }
 });
 
-/**
- * @desc    Upload profile photo file (multipart form data)
- * @route   POST /api/v1/profile/upload-avatar
- * @access  Private (any authenticated user)
- */
+// Upload profile photo file (multipart form data)
+// Route: POST /api/v1/profile/upload-avatar
+// Access: Private (any authenticated user)
 router.post(
   ['/upload-avatar', '/upload'], requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'),
   (req, res, next) => {
@@ -334,11 +321,9 @@ router.post(
   }
 );
 
-/**
- * @desc    Update own profile picture (avatar URL)
- * @route   PATCH /api/v1/profile/avatar
- * @access  Private (any authenticated user)
- */
+// Update own profile picture (avatar URL)
+// Route: PATCH /api/v1/profile/avatar
+// Access: Private (any authenticated user)
 router.patch('/avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), async (req, res) => {
   try {
     const userId = req.user.id || req.user._id;
@@ -386,11 +371,9 @@ router.patch('/avatar', requireRoleAccess('profile', 'UPDATE_PROFILE_AVATAR'), a
 });
 
 
-/**
- * @desc    Change own password (requires current password verification)
- * @route   PATCH /api/v1/profile/change-password
- * @access  Private
- */
+// Change own password (requires current password verification)
+// Route: PATCH /api/v1/profile/change-password
+// Access: Private
 router.patch(
   '/change-password',
   requireRoleAccess(
@@ -419,11 +402,9 @@ router.patch(
   }
 );
 
-/**
- * @desc    Reset password via email notification
- * @route   POST /api/v1/profile/reset-password-request
- * @access  Private (any authenticated user)
- */
+// Reset password via email notification
+// Route: POST /api/v1/profile/reset-password-request
+// Access: Private (any authenticated user)
 router.post(
   '/reset-password-request',
   requireRoleAccess(
@@ -467,11 +448,9 @@ router.post(
   }
 );
 
-/**
- * @desc    Submit a password change request (Student or Staff to authorized Admin)
- * @route   POST /api/v1/profile/password-change-request
- * @access  Private
- */
+// Submit a password change request (Student or Staff to authorized Admin)
+// Route: POST /api/v1/profile/password-change-request
+// Access: Private
 router.post(
   '/password-change-request',
   requireRoleAccess(
@@ -505,11 +484,9 @@ router.post(
   }
 );
 
-/**
- * @desc    Review a password change request (Accept/Reject by authorized Admin)
- * @route   PATCH /api/v1/profile/password-change-requests/:id/review
- * @access  Private (Authorized Review Roles)
- */
+// Review a password change request (Accept/Reject by authorized Admin)
+// Route: PATCH /api/v1/profile/password-change-requests/:id/review
+// Access: Private (Authorized Review Roles)
 router.patch(
   '/password-change-requests/:id/review',
   requireRoleAccess('profile', 'REVIEW_PASSWORD_REQUESTS', 'super-admin', 'school-admin', 'principal', 'director'),
@@ -538,11 +515,9 @@ router.patch(
   }
 );
 
-/**
- * @desc    Cancel own pending password change request
- * @route   PATCH /api/v1/profile/password-change-requests/:id/cancel
- * @access  Private (Requester only)
- */
+// Cancel own pending password change request
+// Route: PATCH /api/v1/profile/password-change-requests/:id/cancel
+// Access: Private (Requester only)
 router.patch('/password-change-requests/:id/cancel', requireProfileRead, async (req, res) => {
   try {
     const { id } = req.params;
@@ -559,11 +534,9 @@ router.patch('/password-change-requests/:id/cancel', requireProfileRead, async (
   }
 });
 
-/**
- * @desc    Direct Password Reset by Authorized Admin (Instantly updates password & records history)
- * @route   POST /api/v1/profile/direct-password-reset
- * @access  Private (Authorized Direct Reset Roles)
- */
+// Direct Password Reset by Authorized Admin (Instantly updates password & records history)
+// Route: POST /api/v1/profile/direct-password-reset
+// Access: Private (Authorized Direct Reset Roles)
 router.post(
   '/direct-password-reset',
   requireRoleAccess('profile', 'DIRECT_PASSWORD_RESET', 'super-admin', 'school-admin', 'principal', 'director'),

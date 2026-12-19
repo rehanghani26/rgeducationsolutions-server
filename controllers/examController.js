@@ -20,13 +20,7 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Retrieves paginated exams with term and name search filters.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves paginated exams with term and name search filters.
 export const getExams = async (req, res) => {
   try {
     const { page, limit, skip, sort, search, status } = parsePagination(req.query);
@@ -56,13 +50,7 @@ export const getExams = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a single examination record by ID.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves a single examination record by ID.
 export const getExamById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -77,13 +65,7 @@ export const getExamById = async (req, res) => {
   }
 };
 
-/**
- * Retrieves activity logs for an examination.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves activity logs for an examination.
 export const getExamActivity = async (req, res) => {
   try {
     const { id } = req.params;
@@ -94,13 +76,7 @@ export const getExamActivity = async (req, res) => {
   }
 };
 
-/**
- * Creates a new examination schedule.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Creates a new examination schedule.
 export const createExam = async (req, res) => {
   try {
     const {
@@ -153,13 +129,7 @@ export const createExam = async (req, res) => {
   }
 };
 
-/**
- * Updates an examination schedule.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Updates an examination schedule.
 export const updateExam = async (req, res) => {
   try {
     const { id } = req.params;
@@ -189,13 +159,7 @@ export const updateExam = async (req, res) => {
   }
 };
 
-/**
- * Deletes an examination schedule.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Deletes an examination schedule.
 export const deleteExam = async (req, res) => {
   try {
     const { id } = req.params;

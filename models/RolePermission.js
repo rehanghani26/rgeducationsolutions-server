@@ -2,11 +2,9 @@ import mongoose from 'mongoose';
 import tenantPlugin from '../utils/tenantPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
-/**
- * @file RolePermission.js
- * @description Tenant-scoped role and access control definition.
- * Governs Tier 1 (Sidebar/Modules), Tier 2 (Buttons/Actions), and Tier 3 (Views/Workflows).
- */
+// File: RolePermission.js
+// Tenant-scoped role and access control definition.
+// Governs Tier 1 (Sidebar/Modules), Tier 2 (Buttons/Actions), and Tier 3 (Views/Workflows).
 
 const RolePermissionSchema = new mongoose.Schema(
   {

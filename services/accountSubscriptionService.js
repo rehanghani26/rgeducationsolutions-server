@@ -41,7 +41,7 @@ export function checkoutOrigin() {
       return url.origin;
     }
   } catch {
-    /* Missing or invalid deployment configuration. */
+    // Missing or invalid deployment configuration.
   }
   throw academicError('Configure ADMIN_UI_URL for subscription checkout.', 503);
 }

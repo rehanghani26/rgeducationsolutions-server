@@ -33,10 +33,8 @@ const dedupeRecipients = (list, excludeUserIds = []) => {
   return out;
 };
 
-/**
- * Fires when a leave request is submitted (`requestLeave`).
- * Notifies assigned Class Teacher (for student leaves) and School Admins / Principal / Director.
- */
+// Fires when a leave request is submitted (`requestLeave`).
+// Notifies assigned Class Teacher (for student leaves) and School Admins / Principal / Director.
 export async function notifyLeaveApplied({ schoolId, sessionId = null, actor = null, leave }) {
   try {
     if (!leave) return;
@@ -107,10 +105,8 @@ export async function notifyLeaveApplied({ schoolId, sessionId = null, actor = n
   }
 }
 
-/**
- * Fires when a leave request is approved or rejected (`reviewLeave`).
- * Notifies Applicant (+ Parent if student) and sends Attendance Sync alert when approved leave updates attendance.
- */
+// Fires when a leave request is approved or rejected (`reviewLeave`).
+// Notifies Applicant (+ Parent if student) and sends Attendance Sync alert when approved leave updates attendance.
 export async function notifyLeaveReviewed({
   schoolId,
   sessionId = null,
@@ -258,10 +254,8 @@ export async function notifyLeaveReviewed({
   }
 }
 
-/**
- * Fires when a leave request is cancelled (`cancelLeave`).
- * Notifies Class Teacher (if student), School Admins / Principal, and Applicant (if cancelled by another user).
- */
+// Fires when a leave request is cancelled (`cancelLeave`).
+// Notifies Class Teacher (if student), School Admins / Principal, and Applicant (if cancelled by another user).
 export async function notifyLeaveCancelled({
   schoolId,
   sessionId = null,

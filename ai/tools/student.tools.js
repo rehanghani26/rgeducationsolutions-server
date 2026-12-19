@@ -10,17 +10,15 @@ import { normalizeRole } from '../../middleware/rbac.js';
 import { normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
 import tenantContext from '../../utils/tenantContext.js';
 import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter } from '../../utils/studentStatus.js';
-/**
- * @file student.tools.js
- * @description Comprehensive AI Tool definitions and executors for the Students module.
- *
- * Covers:
- * - Advanced student search & multi-field filtering (class, section, status, gender, blood group, roll number)
- * - Student profile inspection and comprehensive academic/attendance report
- * - Student creation, editing, and deletion
- * - Live Student ID Card generation, template switching, and in-place data updates
- * - Student Leave tracking, leave application, and leave review (approve/reject)
- */
+// File: student.tools.js
+// Comprehensive AI Tool definitions and executors for the Students module.
+//
+// Covers:
+// - Advanced student search & multi-field filtering (class, section, status, gender, blood group, roll number)
+// - Student profile inspection and comprehensive academic/attendance report
+// - Student creation, editing, and deletion
+// - Live Student ID Card generation, template switching, and in-place data updates
+// - Student Leave tracking, leave application, and leave review (approve/reject)
 
 import Student from '../../models/Student.js';
 import Leave from '../../models/Leave.js';
@@ -571,9 +569,7 @@ export const studentToolDefinitions = [
 // ─── Tool Executors ───────────────────────────────────────────────────────────
 
 export const studentToolExecutors = {
-  /**
-   * Filter & list students with full criteria
-   */
+  // Filter & list students with full criteria
   async getStudents(args, context) {
     const limit = Math.min(args.limit || 25, 100);
     const searchFields = ['name', 'admissionNumber', 'rollNumber', 'contactNumber', 'email', 'parentName'];
@@ -755,9 +751,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Get single student by ID, admission number, or name
-   */
+  // Get single student by ID, admission number, or name
   async getStudentById(args, context) {
     const student = await findStudentByAnyIdentifier(args.id || args.search);
     if (!student) {
@@ -766,9 +760,7 @@ export const studentToolExecutors = {
     return { success: true, student: formatStudentDetail(student) };
   },
 
-  /**
-   * Enroll a new student
-   */
+  // Enroll a new student
   async createStudent(args, context) {
     if (!args.name) return { success: false, error: 'Student name is required.' };
     if (!args.class) return { success: false, error: 'Class is required.' };
@@ -845,9 +837,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Update student details
-   */
+  // Update student details
   async updateStudent(args, context) {
     const student = await findStudentByAnyIdentifier(args.id);
     if (!student) {
@@ -922,9 +912,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Delete student
-   */
+  // Delete student
   async deleteStudent(args, context) {
     const student = await findStudentByAnyIdentifier(args.id);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -952,9 +940,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Get Student ID Card Data & Templates
-   */
+  // Get Student ID Card Data & Templates
   async getStudentIdCard(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.search);
     if (!student) {
@@ -1010,9 +996,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Update student data and immediately return updated ID card payload
-   */
+  // Update student data and immediately return updated ID card payload
   async updateStudentIdCardData(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId);
     if (!student) {
@@ -1063,9 +1047,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Get Student Leaves
-   */
+  // Get Student Leaves
   async getStudentLeaves(args, context) {
     let leaves = [];
     const limit = Math.min(args.limit || 20, 50);
@@ -1122,9 +1104,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Apply for student leave
-   */
+  // Apply for student leave
   async applyStudentLeave(args, context) {
     let student = null;
     if (args.studentId || args.studentName) {
@@ -1184,9 +1164,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Review student leave (approve/reject)
-   */
+  // Review student leave (approve/reject)
   async reviewStudentLeave(args, context) {
     const { leaveId, status, reviewRemarks } = args;
     if (!['approved', 'rejected'].includes(status)) {
@@ -1228,9 +1206,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Complete 360-degree Student Report
-   */
+  // Complete 360-degree Student Report
   async getStudentComprehensiveReport(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.search);
     if (!student) {
@@ -1289,9 +1265,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Interactive Student Enrollment Form Trigger
-   */
+  // Interactive Student Enrollment Form Trigger
   async getStudentEnrollmentForm(args, context) {
     const year = new Date().getFullYear();
     const academicYear = `${year}-${String(year + 1).slice(-2)}`;
@@ -1318,9 +1292,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Detailed Student Attendance History & Monthly Calendar (Real DB data)
-   */
+  // Detailed Student Attendance History & Monthly Calendar (Real DB data)
   async getStudentAttendanceRecord(args, context) {
     const res = await attendanceToolExecutors.getStudentAttendance(
       {
@@ -1371,9 +1343,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Detailed Student Fee Ledger & Dues
-   */
+  // Detailed Student Fee Ledger & Dues
   async getStudentFeeLedger(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1424,9 +1394,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Detailed Student Academic Report Card / Marksheet
-   */
+  // Detailed Student Academic Report Card / Marksheet
   async getStudentAcademicReport(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1470,9 +1438,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Login Credentials & Portal Access
-   */
+  // Student Login Credentials & Portal Access
   async getStudentCredentials(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1495,9 +1461,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Reset Student Password
-   */
+  // Reset Student Password
   async resetStudentPassword(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1532,9 +1496,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Check Student Promotion Eligibility & Status
-   */
+  // Check Student Promotion Eligibility & Status
   async getStudentPromotion(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1563,9 +1525,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Execute Student Promotion or Rollback Action
-   */
+  // Execute Student Promotion or Rollback Action
   async promoteStudentAction(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1606,9 +1566,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Activity Log & Audit Trail
-   */
+  // Student Activity Log & Audit Trail
   async getStudentActivityLog(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1628,9 +1586,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Documents Vault
-   */
+  // Student Documents Vault
   async getStudentDocuments(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1651,9 +1607,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Generate Student Certificate (TC, Bonafide, Character, Conduct)
-   */
+  // Generate Student Certificate (TC, Bonafide, Character, Conduct)
   async generateStudentCertificate(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1679,9 +1633,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Medical Profile & Emergency Contacts
-   */
+  // Student Medical Profile & Emergency Contacts
   async getStudentMedicalProfile(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1706,9 +1658,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Family & Siblings Linkage
-   */
+  // Student Family & Siblings Linkage
   async getStudentFamily(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1740,9 +1690,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Transport & Bus Allocation
-   */
+  // Student Transport & Bus Allocation
   async getStudentTransport(args, context) {
     const self = normalizeRole(context.user?.role) === 'student';
     if (!self && !managesTransport(context)) return { success: false, error: 'You do not have access to student transport details.' };
@@ -1758,17 +1706,13 @@ export const studentToolExecutors = {
     return { success: true, student: { name: student?.name || context.user?.name }, transport };
   },
 
-  /**
-   * Student Hostel / Dormitory Allocation
-   */
+  // Student Hostel / Dormitory Allocation
   async getStudentHostel(args, context) {
     const { student, allocation } = await studentHostel(context, { identifier: args.studentId || args.studentName });
     return { success: true, student, hostel: { allocation } };
   },
 
-  /**
-   * Student Library Books Borrowed & Due Dates (Live Database Query)
-   */
+  // Student Library Books Borrowed & Due Dates (Live Database Query)
   async getStudentLibrary(args, context) {
     const callerRole = normalizeRole(context?.user?.role);
     const identifier = callerRole === 'student' ? 'me' : (args.studentId || args.studentName);
@@ -1786,9 +1730,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Disciplinary & Behavioral Merits/Demerits
-   */
+  // Student Disciplinary & Behavioral Merits/Demerits
   async getStudentDisciplinary(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1827,9 +1769,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Homework & Daily Assignments
-   */
+  // Student Homework & Daily Assignments
   async getStudentHomework(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
@@ -1879,9 +1819,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Student Timetable / Daily Class Schedule
-   */
+  // Student Timetable / Daily Class Schedule
   async getStudentTimetableSchedule(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     const targetClass = student?.class || args.class || 'Class 10';
@@ -1908,9 +1846,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Deactivate or Update Student Status
-   */
+  // Deactivate or Update Student Status
   async deactivateStudentStatus(args, context) {
     if (!['active', 'inactive', 'Passout'].includes(args.status)) {
       return { success: false, error: 'Use Change Status in the Students directory for Hold and Transfer.' };
@@ -1951,9 +1887,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * Reallocate & Sort Roll Numbers
-   */
+  // Reallocate & Sort Roll Numbers
   async reallocateRollNumbers(args, context) {
     const className = args.class;
     const sectionName = args.section;
@@ -2012,9 +1946,7 @@ export const studentToolExecutors = {
     };
   },
 
-  /**
-   * 360-Degree Performance Analytics & Strength/Weakness Radar
-   */
+  // 360-Degree Performance Analytics & Strength/Weakness Radar
   async getStudentAnalytics(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };

@@ -1,7 +1,5 @@
-/**
- * @file timetable.tools.js
- * @description AI Tool definitions and executors for the Timetable module.
- */
+// File: timetable.tools.js
+// AI Tool definitions and executors for the Timetable module.
 
 import { listClassTimetables } from '../../services/masterPeriodService.js';
 import { DAY_NAMES } from '../../constants/index.js';

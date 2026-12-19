@@ -97,12 +97,7 @@ export const MODEL_PROFILES = {
   },
 };
 
-/**
- * Returns the full profile & settings for any model name.
- *
- * @param {string} [modelName]
- * @returns {object} Model profile with optimal parameters
- */
+// Returns the full profile & settings for any model name.
 export function getModelProfile(modelName = SELECTED_MODEL) {
   if (MODEL_PROFILES[modelName]) {
     return MODEL_PROFILES[modelName];
@@ -172,9 +167,7 @@ export class NvidiaProvider extends AIProvider {
     }
   }
 
-  /**
-   * Send messages with tool-calling or completion support via NVIDIA NIM API.
-   */
+  // Send messages with tool-calling or completion support via NVIDIA NIM API.
   async generateWithTools(messages, tools = [], options = {}) {
     const targetModel = options.model || this.model;
     const profile = getModelProfile(targetModel);
@@ -331,14 +324,7 @@ export class NvidiaProvider extends AIProvider {
     };
   }
 
-  /**
-   * Stream completion chunks with real-time reasoning_content output.
-   *
-   * @param {Array<{role: string, content: string}>} messages
-   * @param {object} [options]
-   * @param {function({reasoning: string, content: string, chunk: object}): void} [onChunk]
-   * @returns {Promise<{text: string, reasoning: string}>}
-   */
+  // Stream completion chunks with real-time reasoning_content output.
   async streamCompletion(messages, options = {}, onChunk = null) {
     const targetModel = options.model || this.model;
     const profile = getModelProfile(targetModel);

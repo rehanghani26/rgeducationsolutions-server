@@ -1,13 +1,11 @@
-/**
- * @file validate.tool.js
- * @description School ERP Domain & Relevance Validation Guardrail for RGES AI.
- *
- * Enforces strict domain boundaries:
- *   1. Verifies whether an incoming inquiry pertains to school ERP operations.
- *   2. Rejects out-of-domain external questions (e.g., celebrities like Salman Khan,
- *      general trivia, coding tutorials, politics, sports, recipes, external news).
- *   3. Directs users politely back to permitted school management capabilities.
- */
+// File: validate.tool.js
+// School ERP Domain & Relevance Validation Guardrail for RGES AI.
+//
+// Enforces strict domain boundaries:
+//   1. Verifies whether an incoming inquiry pertains to school ERP operations.
+//   2. Rejects out-of-domain external questions (e.g., celebrities like Salman Khan,
+//      general trivia, coding tutorials, politics, sports, recipes, external news).
+//   3. Directs users politely back to permitted school management capabilities.
 
 // ─── 1. ALL RECOGNIZED SCHOOL & ERP DOMAINS ──────────────────────────────────
 export const SYSTEM_MODULE_DOMAINS = [
@@ -114,17 +112,13 @@ const PERMITTED_PLEASANTRIES = /^(hi|hello|hey|greetings|good morning|good after
 
 // ─── 3. CORE VALIDATION LOGIC ────────────────────────────────────────────────
 
-/**
- * Validates whether a user prompt is related to school ERP modules or external trivia.
- *
- * @param {string} prompt - Raw user query
- * @returns {{
- *   isValid: boolean,
- *   reason?: string,
- *   matchedModule?: string,
- *   response?: string
- * }}
- */
+// Validates whether a user prompt is related to school ERP modules or external trivia.
+//
+//   isValid: boolean,
+//   reason?: string,
+//   matchedModule?: string,
+//   response?: string
+// }}
 export function validateSchoolQuery(prompt) {
   if (!prompt || typeof prompt !== "string") {
     return { isValid: false, reason: "empty_query", response: "Please provide a valid query." };
@@ -198,12 +192,7 @@ export function validateSchoolQuery(prompt) {
   };
 }
 
-/**
- * Builds a friendly, professional refusal message for external queries.
- *
- * @param {string} userQuery
- * @returns {string}
- */
+// Builds a friendly, professional refusal message for external queries.
 export function buildOffTopicResponse(userQuery = "") {
   return `I am **RGES AI**, your dedicated School Management ERP Assistant.
 

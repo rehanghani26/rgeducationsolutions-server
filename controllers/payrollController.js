@@ -1,8 +1,6 @@
-/**
- * @file payrollController.js
- * @description Enterprise Payroll Controller: Staff Directory, Attendance Proration, Salary Structure Setup,
- * Budget Safeguards, and Single/Batch Salary Disbursements.
- */
+// File: payrollController.js
+// Enterprise Payroll Controller: Staff Directory, Attendance Proration, Salary Structure Setup,
+// Budget Safeguards, and Single/Batch Salary Disbursements.
 
 import mongoose from 'mongoose';
 
@@ -37,36 +35,18 @@ import {
   sendError,
 } from '../utils/responseUtil.js';
 
-/**
- * Roles that are strictly excluded from staff payroll processing.
- */
+// Roles that are strictly excluded from staff payroll processing.
 export const EXCLUDED_PAYROLL_ROLES = CENTRAL_EXCLUDED_ROLES;
 
 const MONTH_NAMES = CENTRAL_MONTH_NAMES;
 
-/**
- * Converts a month name into a 1-based index (e.g., "January" -> 1).
- *
- * @param {string} monthName - Month name string.
- * @returns {number} 1-based month index.
- */
+// Converts a month name into a 1-based index (e.g., "January" -> 1).
 export const getMonthNumber = getCommonMonthNumber;
 
-/**
- * Parses and resolves month string and year number.
- *
- * @param {string} [monthStr] - e.g. "November 2026" or "November"
- * @param {number|string} [yearVal] - e.g. 2026
- * @returns {{ month: string, monthName: string, monthNumber: number, year: number }}
- */
+// Parses and resolves month string and year number.
 export const parseMonthYear = parseCommonMonthYear;
 
-/**
- * Resolves the target academic session by ID or falls back to active session.
- *
- * @param {string} [sessionId]
- * @returns {Promise<import('../models/AcademicSession.js').default | null>}
- */
+// Resolves the target academic session by ID or falls back to active session.
 export const resolveTargetSession = async (sessionId) => {
   if (sessionId && isValidObjectId(sessionId)) {
     const sess = await AcademicSession.findById(sessionId);
@@ -78,12 +58,7 @@ export const resolveTargetSession = async (sessionId) => {
   );
 };
 
-/**
- * Resolves monthly attendance metrics, leaves, and LOP deductions for a staff member.
- *
- * @param {object} params
- * @returns {Promise<object>}
- */
+// Resolves monthly attendance metrics, leaves, and LOP deductions for a staff member.
 export const resolveStaffMonthlyAttendanceAndLeaves = async ({
   userId,
   employeeId,
@@ -275,12 +250,7 @@ export const resolveStaffMonthlyAttendanceAndLeaves = async ({
   };
 };
 
-/**
- * Retrieves the staff directory for monthly payroll processing with attendance and payment status.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves the staff directory for monthly payroll processing with attendance and payment status.
 export const getPayrollStaff = async (req, res) => {
   try {
     const { month, year, search, role } = req.query;
@@ -435,12 +405,7 @@ export const getPayrollStaff = async (req, res) => {
   }
 };
 
-/**
- * Assigns or updates the salary structure for a staff member.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Assigns or updates the salary structure for a staff member.
 export const assignSalaryStructure = async (req, res) => {
   try {
     const {
@@ -506,12 +471,7 @@ export const assignSalaryStructure = async (req, res) => {
   }
 };
 
-/**
- * Retrieves session budget and payroll health metrics for the active session and billing cycle.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves session budget and payroll health metrics for the active session and billing cycle.
 export const getPayrollSummary = async (req, res) => {
   try {
     const { sessionId, month, year } = req.query;
@@ -562,12 +522,7 @@ export const getPayrollSummary = async (req, res) => {
   }
 };
 
-/**
- * Disburses salary for an individual employee with live attendance prorating and budget validation.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Disburses salary for an individual employee with live attendance prorating and budget validation.
 export const disburseSalary = async (req, res) => {
   try {
     const {
@@ -752,12 +707,7 @@ export const disburseSalary = async (req, res) => {
   }
 };
 
-/**
- * Disburses batch salaries with per-staff custom additions/deductions and budget safeguards.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Disburses batch salaries with per-staff custom additions/deductions and budget safeguards.
 export const disburseBatch = async (req, res) => {
   try {
     const {
@@ -855,12 +805,7 @@ export const disburseBatch = async (req, res) => {
   }
 };
 
-/**
- * Retrieves historical payroll disbursements with multi-filter support.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves historical payroll disbursements with multi-filter support.
 export const getDisbursements = async (req, res) => {
   try {
     const { userId, month, year, sessionId } = req.query;
@@ -896,12 +841,7 @@ export const getDisbursements = async (req, res) => {
   }
 };
 
-/**
- * Retrieves comprehensive payroll profile, metrics, salary chain, and attendance breakdown for an employee.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves comprehensive payroll profile, metrics, salary chain, and attendance breakdown for an employee.
 export const getStaffPayrollDetails = async (req, res) => {
   try {
     const { id } = req.params;

@@ -1,9 +1,7 @@
 import { scopedStudentRoster } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
-/**
- * @file dashboard.tools.js
- * @description AI Tool for dashboard/summary statistics.
- */
+// File: dashboard.tools.js
+// AI Tool for dashboard/summary statistics.
 
 import Student from '../../models/Student.js';
 import Teacher from '../../models/Teacher.js';

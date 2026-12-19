@@ -1,7 +1,5 @@
-/**
- * @file index.js
- * @description Central barrel export for server utilities.
- */
+// File: index.js
+// Central barrel export for server utilities.
 
 export * from './commonUtil.js';
 export * from './responseUtil.js';

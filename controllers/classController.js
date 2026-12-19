@@ -27,41 +27,20 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Safely casts a value to a Mongoose ObjectId or returns null.
- *
- * @param {string|mongoose.Types.ObjectId} val - Input ID.
- * @returns {mongoose.Types.ObjectId|null}
- */
+// Safely casts a value to a Mongoose ObjectId or returns null.
 const toObjectId = (val) => {
   if (!val) return null;
   if (isValidObjectId(val)) return new mongoose.Types.ObjectId(String(val));
   return null;
 };
 
-/**
- * Derives canonical class name from input.
- *
- * @param {string} val - Class name or alias.
- * @returns {string} Canonical class name.
- */
+// Derives canonical class name from input.
 const toClassName = (val) => normalizeClassName(val) || String(val || '').trim();
 
-/**
- * Derives canonical section name from input.
- *
- * @param {string} val - Section name or letter.
- * @returns {string} Canonical section name.
- */
+// Derives canonical section name from input.
 const toSectionName = (val) => normalizeSectionName(val) || String(val || '').trim();
 
-/**
- * Retrieves paginated classrooms with optional session, class, or section filtering.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves paginated classrooms with optional session, class, or section filtering.
 export const getClassRooms = async (req, res) => {
   try {
     const { sessionId, className, sectionName, status, page = 1, limit = 50 } = req.query;
@@ -104,13 +83,7 @@ export const getClassRooms = async (req, res) => {
   }
 };
 
-/**
- * Retrieves all classrooms for a specific academic session.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves all classrooms for a specific academic session.
 export const getClassRoomsBySession = async (req, res) => {
   try {
 
@@ -135,13 +108,7 @@ export const getClassRoomsBySession = async (req, res) => {
   }
 };
 
-/**
- * Retrieves full details for a single classroom by ID.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves full details for a single classroom by ID.
 export const getClassRoomById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -165,13 +132,7 @@ export const getClassRoomById = async (req, res) => {
   }
 };
 
-/**
- * Creates a session-scoped classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Creates a session-scoped classroom.
 export const createClassRoom = async (req, res) => {
   try {
     const { sessionId, room, capacity } = req.body;
@@ -240,13 +201,7 @@ export const createClassRoom = async (req, res) => {
   }
 };
 
-/**
- * Updates classroom parameters (room number, capacity, status).
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Updates classroom parameters (room number, capacity, status).
 export const updateClassRoom = async (req, res) => {
   try {
     const { id } = req.params;
@@ -269,13 +224,7 @@ export const updateClassRoom = async (req, res) => {
   }
 };
 
-/**
- * Soft-deletes a classroom by archiving its status.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Soft-deletes a classroom by archiving its status.
 export const deleteClassRoom = async (req, res) => {
   try {
     const { id } = req.params;
@@ -293,13 +242,7 @@ export const deleteClassRoom = async (req, res) => {
   }
 };
 
-/**
- * Assigns a teacher as the class teacher for a classroom and records historical audit trail.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Assigns a teacher as the class teacher for a classroom and records historical audit trail.
 export const assignClassTeacher = async (req, res) => {
   try {
     const { id } = req.params;
@@ -372,13 +315,7 @@ export const assignClassTeacher = async (req, res) => {
   }
 };
 
-/**
- * Removes the currently assigned class teacher from a classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Removes the currently assigned class teacher from a classroom.
 export const removeClassTeacher = async (req, res) => {
   try {
     const { id } = req.params;
@@ -414,13 +351,7 @@ export const removeClassTeacher = async (req, res) => {
   }
 };
 
-/**
- * Retrieves teacher assignment history for a given classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves teacher assignment history for a given classroom.
 export const getClassTeacherHistory = async (req, res) => {
   try {
     const { id } = req.params;
@@ -435,13 +366,7 @@ export const getClassTeacherHistory = async (req, res) => {
   }
 };
 
-/**
- * Retrieves historical classrooms assigned to a teacher.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves historical classrooms assigned to a teacher.
 export const getTeacherClassHistory = async (req, res) => {
   try {
     const { teacherId } = req.params;
@@ -471,13 +396,7 @@ export const getTeacherClassHistory = async (req, res) => {
   }
 };
 
-/**
- * Enrolls students into a classroom and records session history.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Enrolls students into a classroom and records session history.
 export const enrollStudents = async (req, res) => {
   try {
     const { id } = req.params;
@@ -566,13 +485,7 @@ export const enrollStudents = async (req, res) => {
   }
 };
 
-/**
- * Removes a student from a classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Removes a student from a classroom.
 export const removeStudent = async (req, res) => {
   try {
     const { id, studentId } = req.params;
@@ -608,13 +521,7 @@ export const removeStudent = async (req, res) => {
   }
 };
 
-/**
- * Retrieves all students enrolled in a classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves all students enrolled in a classroom.
 export const getClassStudents = async (req, res) => {
   try {
     const { id } = req.params;
@@ -639,13 +546,7 @@ export const getClassStudents = async (req, res) => {
   }
 };
 
-/**
- * Assigns or clones a timetable for a classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Assigns or clones a timetable for a classroom.
 export const assignTimetable = async (req, res) => {
   try {
     const { id } = req.params;
@@ -708,13 +609,7 @@ export const assignTimetable = async (req, res) => {
   }
 };
 
-/**
- * Retrieves the timetable associated with a classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves the timetable associated with a classroom.
 export const getClassTimetable = async (req, res) => {
   try {
     const { id } = req.params;
@@ -733,13 +628,7 @@ export const getClassTimetable = async (req, res) => {
   }
 };
 
-/**
- * Retrieves the full academic and enrollment history for a student across all sessions.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves the full academic and enrollment history for a student across all sessions.
 export const getStudentFullHistory = async (req, res) => {
   try {
     const { studentId } = req.params;
@@ -807,13 +696,7 @@ export const getStudentFullHistory = async (req, res) => {
   }
 };
 
-/**
- * Promotes all students in a classroom to a new session and classroom.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Promotes all students in a classroom to a new session and classroom.
 export const promoteClassRoom = async (req, res) => {
   try {
     const { id } = req.params;

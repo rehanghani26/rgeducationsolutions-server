@@ -20,10 +20,8 @@ const ALERT_STATUSES = new Set(['absent', 'late']);
 
 const statusLabel = (s) => (s === 'late' ? 'Late' : 'Absent');
 
-/**
- * Triggers modular attendance notifications when attendance is created or updated.
- * Only notifies on 'absent' or 'late' statuses (and only for changed entries during updates).
- */
+// Triggers modular attendance notifications when attendance is created or updated.
+// Only notifies on 'absent' or 'late' statuses (and only for changed entries during updates).
 export async function notifyAttendanceRecorded({
   schoolId,
   sessionId = null,

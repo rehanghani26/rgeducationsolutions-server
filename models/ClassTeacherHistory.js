@@ -2,13 +2,11 @@ import mongoose from 'mongoose';
 import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
-/**
- * ClassTeacherHistory — one record every time a teacher is assigned to or
- * removed from a ClassRoom as the class teacher.
- *
- * isCurrent: true  → teacher is actively serving as class teacher right now.
- * isCurrent: false → historical record; removedAt is set.
- */
+// ClassTeacherHistory — one record every time a teacher is assigned to or
+// removed from a ClassRoom as the class teacher.
+//
+// isCurrent: true  → teacher is actively serving as class teacher right now.
+// isCurrent: false → historical record; removedAt is set.
 const ClassTeacherHistorySchema = new mongoose.Schema(
   {
     // ── Who ───────────────────────────────────────────────────────────────────

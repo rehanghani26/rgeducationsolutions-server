@@ -39,10 +39,8 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file homeworkController.js
- * @description Homework assignment management, student submissions, and grading workflow.
- */
+// File: homeworkController.js
+// Homework assignment management, student submissions, and grading workflow.
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const normalizeText = (value) => String(value || "").trim().toLowerCase();
@@ -265,12 +263,7 @@ const requireVisibleRecord = async (req, record) => {
 
 // ─── Controllers ─────────────────────────────────────────────────────────────
 
-/**
- * Retrieves paginated homework assignments with scope-aware filtering.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves paginated homework assignments with scope-aware filtering.
 export const getHomework = async (req, res) => {
   try {
     const { page, limit, skip, sort } = parsePagination(req.query);
@@ -359,12 +352,7 @@ export const getHomework = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a single homework assignment by ID.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves a single homework assignment by ID.
 export const getHomeworkById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -394,12 +382,7 @@ export const getHomeworkById = async (req, res) => {
   }
 };
 
-/**
- * Fetches audit activity log for homework.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Fetches audit activity log for homework.
 export const getHomeworkActivity = async (req, res) => {
   try {
     const logs = await getRecordActivity("homework", req.params.id);
@@ -410,12 +393,7 @@ export const getHomeworkActivity = async (req, res) => {
   }
 };
 
-/**
- * Creates a new homework assignment.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Creates a new homework assignment.
 export const createHomework = async (req, res) => {
   try {
     const payload = await buildPayload(req, req.body);
@@ -447,12 +425,7 @@ export const createHomework = async (req, res) => {
   }
 };
 
-/**
- * Updates an existing homework assignment.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Updates an existing homework assignment.
 export const updateHomework = async (req, res) => {
   try {
     const { id } = req.params;
@@ -502,12 +475,7 @@ export const updateHomework = async (req, res) => {
   }
 };
 
-/**
- * Deletes a homework assignment by ID.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Deletes a homework assignment by ID.
 export const deleteHomework = async (req, res) => {
   try {
     const { id } = req.params;
@@ -546,12 +514,7 @@ export const deleteHomework = async (req, res) => {
   }
 };
 
-/**
- * Submits work for an assignment by a student.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Submits work for an assignment by a student.
 export const submitHomework = async (req, res) => {
   try {
     const { id } = req.params;
@@ -652,12 +615,7 @@ export const submitHomework = async (req, res) => {
   }
 };
 
-/**
- * Grades a student submission by faculty.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Grades a student submission by faculty.
 export const gradeSubmission = async (req, res) => {
   try {
     const { id, submId } = req.params;

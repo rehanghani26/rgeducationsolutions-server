@@ -20,9 +20,7 @@ const matchesSchool = (record, schoolId) => {
   return String(record?.schoolId || 'IQRA_P01001').trim().toUpperCase() === schoolId;
 };
 
-/**
- * Resolves active school leadership Users (super-admin, school-admin, principal, director).
- */
+// Resolves active school leadership Users (super-admin, school-admin, principal, director).
 export async function resolveSchoolLeaders(
   schoolId,
   roles = ['super-admin', 'school-admin', 'principal', 'director'],
@@ -70,9 +68,7 @@ export async function resolveSchoolLeaders(
     }));
 }
 
-/**
- * Batch resolves Students and their linked User/Parent contact details.
- */
+// Batch resolves Students and their linked User/Parent contact details.
 export async function resolveStudentRecipients(schoolId, studentIds = []) {
   const cleanSchool = normalizeSchool(schoolId);
   const cleanIds = Array.from(new Set((studentIds || []).map(String).filter(Boolean)));
@@ -131,9 +127,7 @@ export async function resolveStudentRecipients(schoolId, studentIds = []) {
   return result;
 }
 
-/**
- * Batch resolves Teachers and their linked User accounts.
- */
+// Batch resolves Teachers and their linked User accounts.
 export async function resolveTeacherRecipients(schoolId, teacherIds = []) {
   const cleanSchool = normalizeSchool(schoolId);
   const cleanIds = Array.from(new Set((teacherIds || []).map(String).filter(Boolean)));
@@ -211,9 +205,7 @@ export async function resolveTeacherRecipients(schoolId, teacherIds = []) {
   return result;
 }
 
-/**
- * Finds the assigned Class Teacher for a student's classroom/section.
- */
+// Finds the assigned Class Teacher for a student's classroom/section.
 export async function resolveClassTeacherRecipient(
   schoolId,
   { sessionId = null, classRoomId = null, className = '', sectionName = '' } = {}
@@ -263,9 +255,7 @@ export async function resolveClassTeacherRecipient(
   return resolved.get(idStr(room.classTeacherId))?.recipient || null;
 }
 
-/**
- * Resolves recipient contact details for a LeaveRequest applicant (+ parent if student).
- */
+// Resolves recipient contact details for a LeaveRequest applicant (+ parent if student).
 export async function resolveLeaveApplicantRecipients(schoolId, leave) {
   const cleanSchool = normalizeSchool(schoolId);
   if (!leave) return { applicant: null, parent: null };

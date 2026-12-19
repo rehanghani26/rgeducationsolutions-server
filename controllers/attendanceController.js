@@ -226,9 +226,7 @@ function isSameDepartmentRecord(record, department) {
   return reqDept === 'all departments' || recDept === 'all departments' || reqDept === recDept;
 }
 
-/**
- * Parses query parameters into a normalized start/end date range.
- */
+// Parses query parameters into a normalized start/end date range.
 export function parseDateRange({ date, startDate, endDate, month, year }) {
   if (date) {
     const trimmed = String(date).trim();
@@ -955,9 +953,7 @@ async function buildDynamicClassSections(req, scope) {
   });
 }
 
-/**
- * Retrieves paginated attendance logs with dynamic filter extraction.
- */
+// Retrieves paginated attendance logs with dynamic filter extraction.
 export const getAttendanceRecords = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
@@ -1068,11 +1064,9 @@ export const getAttendanceRecords = async (req, res) => {
   }
 };
 
-/**
- * Checks daily attendance availability & returns dynamic class-section/department overview.
- *
- * @route GET /api/v1/attendance/status
- */
+// Checks daily attendance availability & returns dynamic class-section/department overview.
+//
+// Route: GET /api/v1/attendance/status
 export const getAttendanceStatusOverview = async (req, res) => {
   try {
     const scope = getAcademicScope();
@@ -1220,9 +1214,7 @@ export const getAttendanceStatusOverview = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a single attendance roster by ID.
- */
+// Retrieves a single attendance roster by ID.
 export const getAttendanceById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1247,10 +1239,8 @@ export const getAttendanceById = async (req, res) => {
   }
 };
 
-/**
- * Submits daily attendance roster for a classroom or staff department.
- * Strictly prevents recording the same class+section (or department) twice on the same date.
- */
+// Submits daily attendance roster for a classroom or staff department.
+// Strictly prevents recording the same class+section (or department) twice on the same date.
 export const createAttendance = async (req, res) => {
   try {
     const { dayKey, startOfDay, takenAt, formattedStudents, attendancePayload } =
@@ -1292,11 +1282,9 @@ export const createAttendance = async (req, res) => {
   }
 };
 
-/**
- * Updates an existing attendance record by ID with full enrollment & conflict validation.
- *
- * @route PUT /api/v1/attendance/:id
- */
+// Updates an existing attendance record by ID with full enrollment & conflict validation.
+//
+// Route: PUT /api/v1/attendance/:id
 export const updateAttendance = async (req, res) => {
   try {
     const { id } = req.params;
@@ -1391,9 +1379,7 @@ export const updateAttendance = async (req, res) => {
   }
 };
 
-/**
- * Retrieves dynamic aggregate attendance statistics for institution or specific class/section.
- */
+// Retrieves dynamic aggregate attendance statistics for institution or specific class/section.
 export const getAttendanceStats = async (req, res) => {
   try {
     const scope = getAcademicScope();
@@ -1626,9 +1612,7 @@ export const getAttendanceStats = async (req, res) => {
   }
 };
 
-/**
- * Retrieves attendance logs and compliance statistics for a specific student.
- */
+// Retrieves attendance logs and compliance statistics for a specific student.
 export const getStudentAttendance = async (req, res) => {
   try {
     const studentId = req.params.studentId || req.query.studentId;
@@ -1777,9 +1761,7 @@ export const getStudentAttendance = async (req, res) => {
   }
 };
 
-/**
- * Retrieves attendance logs and compliance metrics for the currently logged in user.
- */
+// Retrieves attendance logs and compliance metrics for the currently logged in user.
 export const getMyAttendance = async (req, res) => {
   try {
     const role = String(req.user?.role || 'student').toLowerCase();

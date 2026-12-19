@@ -42,22 +42,12 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Upload an image buffer to S3 under the company-profile folder.
- * Returns an S3-result-shaped object.
- *
- * @param {Buffer} fileBuffer - Image file buffer.
- * @param {'logo'|'banner'} type - Image type descriptor.
- * @param {string} originalName - Original uploaded filename.
- * @param {string} mimeType - File MIME type.
- * @returns {Promise<Object>} S3 asset metadata descriptor.
- */
+// Upload an image buffer to S3 under the company-profile folder.
+// Returns an S3-result-shaped object.
 
-/**
- * Retrieve all registered academic classes.
- *
- * @route GET /api/erp/classes
- */
+// Retrieve all registered academic classes.
+//
+// Route: GET /api/erp/classes
 export const getClasses = async (req, res) => {
   try {
     let list = [];
@@ -72,11 +62,9 @@ export const getClasses = async (req, res) => {
   }
 };
 
-/**
- * Retrieve all registered academic sections.
- *
- * @route GET /api/erp/sections
- */
+// Retrieve all registered academic sections.
+//
+// Route: GET /api/erp/sections
 export const getSections = async (req, res) => {
   try {
     let list = [];
@@ -91,11 +79,9 @@ export const getSections = async (req, res) => {
   }
 };
 
-/**
- * Retrieve all academic subjects.
- *
- * @route GET /api/erp/subjects
- */
+// Retrieve all academic subjects.
+//
+// Route: GET /api/erp/subjects
 export const getSubjects = async (req, res) => {
   try {
     let list = [];
@@ -110,11 +96,9 @@ export const getSubjects = async (req, res) => {
   }
 };
 
-/**
- * Create a new academic class record.
- *
- * @route POST /api/erp/classes
- */
+// Create a new academic class record.
+//
+// Route: POST /api/erp/classes
 
 export const createClass = async (req, res) => {
   try {
@@ -141,11 +125,9 @@ export const createClass = async (req, res) => {
   }
 };
 
-/**
- * Register a new academic subject.
- *
- * @route POST /api/erp/subjects
- */
+// Register a new academic subject.
+//
+// Route: POST /api/erp/subjects
 export const createSubject = async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
@@ -170,11 +152,9 @@ export const createSubject = async (req, res) => {
   }
 };
 
-/**
- * Retrieve transport route details.
- *
- * @route GET /api/erp/transport
- */
+// Retrieve transport route details.
+//
+// Route: GET /api/erp/transport
 export const getTransport = async (req, res) => {
   try {
     let list = [];
@@ -189,11 +169,9 @@ export const getTransport = async (req, res) => {
   }
 };
 
-/**
- * Retrieve system alert notifications.
- *
- * @route GET /api/erp/notifications
- */
+// Retrieve system alert notifications.
+//
+// Route: GET /api/erp/notifications
 export const getNotifications = async (req, res) => {
   try {
     const result = await listUserNotifications(req, req.query);
@@ -203,11 +181,9 @@ export const getNotifications = async (req, res) => {
   }
 };
 
-/**
- * Fetch ERP global application settings with optional category filtering and S3 presigned URLs.
- *
- * @route GET /api/erp/settings
- */
+// Fetch ERP global application settings with optional category filtering and S3 presigned URLs.
+//
+// Route: GET /api/erp/settings
 export const getSettings = async (req, res) => {
   try {
     const { category, includePortal, includeTemplates } = req.query;
@@ -366,11 +342,9 @@ export const getSettings = async (req, res) => {
   }
 };
 
-/**
- * Retrieve current school institutional profile
- *
- * @route GET /api/erp/school
- */
+// Retrieve current school institutional profile
+//
+// Route: GET /api/erp/school
 export const getSchoolProfile = async (req, res) => {
   return getSettings(req, res);
 };
@@ -380,11 +354,9 @@ const normalizeStoredAssetValue = (value, publicId) => {
   return storedFileValue(value, publicId);
 };
 
-/**
- * Update global application settings.
- *
- * @route PUT /api/erp/settings
- */
+// Update global application settings.
+//
+// Route: PUT /api/erp/settings
 export const updateSettings = async (req, res) => {
   try {
     const data = { ...req.body };
@@ -484,11 +456,9 @@ export const updateSettings = async (req, res) => {
   }
 };
 
-/**
- * Upload school logo or banner image to AWS S3 and update settings.
- *
- * @route POST /api/erp/upload-profile-image
- */
+// Upload school logo or banner image to AWS S3 and update settings.
+//
+// Route: POST /api/erp/upload-profile-image
 export const uploadProfileImage = async (req, res) => {
   try {
     if (!req.file) {
@@ -520,11 +490,9 @@ export const getNotices = getNoticesCtrl;
 export const createNotice = createNoticeCtrl;
 export const deleteNotice = deleteNoticeCtrl;
 
-/**
- * Fetch authenticated user leave applications.
- *
- * @route GET /api/erp/leaves/my
- */
+// Fetch authenticated user leave applications.
+//
+// Route: GET /api/erp/leaves/my
 export const getMyLeaves = async (req, res) => {
   try {
     const userId = req.user?.id || req.user?._id;
@@ -545,11 +513,9 @@ export const getMyLeaves = async (req, res) => {
   }
 };
 
-/**
- * Retrieve all leave requests across the institution.
- *
- * @route GET /api/erp/leaves
- */
+// Retrieve all leave requests across the institution.
+//
+// Route: GET /api/erp/leaves
 export const getAllLeaves = async (req, res) => {
   try {
     let list = [];
@@ -569,11 +535,9 @@ export const getAllLeaves = async (req, res) => {
   }
 };
 
-/**
- * Submit a new leave request.
- *
- * @route POST /api/erp/leaves/request
- */
+// Submit a new leave request.
+//
+// Route: POST /api/erp/leaves/request
 export const requestLeave = async (req, res) => {
   try {
     const { category, reason, startDate, endDate, date } = req.body;
@@ -606,11 +570,9 @@ export const requestLeave = async (req, res) => {
   }
 };
 
-/**
- * Review and approve or reject a leave application.
- *
- * @route PATCH /api/erp/leaves/:id/review
- */
+// Review and approve or reject a leave application.
+//
+// Route: PATCH /api/erp/leaves/:id/review
 export const reviewLeave = async (req, res) => {
   try {
     const { id } = req.params;
@@ -624,11 +586,9 @@ export const reviewLeave = async (req, res) => {
   }
 };
 
-/**
- * Fetch all leave records associated with a specific applicant ID.
- *
- * @route GET /api/erp/leaves/applicant/:id
- */
+// Fetch all leave records associated with a specific applicant ID.
+//
+// Route: GET /api/erp/leaves/applicant/:id
 export const getApplicantLeaves = async (req, res) => {
   try {
     const { id } = req.params;

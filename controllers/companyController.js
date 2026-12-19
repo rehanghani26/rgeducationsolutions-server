@@ -23,13 +23,11 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file companyController.js
- * @description Company profile controller.
- *
- * Upload flow: multer memoryStorage → uploadToS3 → S3 key stored in MongoDB.
- * Read  flow : S3 key in MongoDB → getPresignedUrl → presigned URL returned to client.
- */
+// File: companyController.js
+// Company profile controller.
+//
+// Upload flow: multer memoryStorage → uploadToS3 → S3 key stored in MongoDB.
+// Read  flow : S3 key in MongoDB → getPresignedUrl → presigned URL returned to client.
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
@@ -42,11 +40,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Persist the company / school logo key or URL to MongoDB / FallbackDb.
- *
- * @param {string} logoValue - S3 key (new uploads) or empty string (removal)
- */
+// Persist the company / school logo key or URL to MongoDB / FallbackDb.
 const saveCompanyLogo = async (req, logoValue, originalName = "") => {
   const updateData = {
     companyLogo: logoValue || "",
@@ -83,12 +77,7 @@ const getCompanySettings = async (req) => {
 
 // ─── Controllers ──────────────────────────────────────────────────────────────
 
-/**
- * Retrieves the institution's branding and company profile.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves the institution's branding and company profile.
 export const getCompanyProfile = async (req, res) => {
   try {
     const settings = await getCompanySettings(req);
@@ -115,12 +104,7 @@ export const getCompanyProfile = async (req, res) => {
   }
 };
 
-/**
- * Uploads institution company logo to S3 or fallback storage.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Uploads institution company logo to S3 or fallback storage.
 export const uploadCompanyLogo = async (req, res) => {
   try {
     if (!req.file) {
@@ -166,12 +150,7 @@ export const updateCompanyLogo = async (req, res) => {
   }
 };
 
-/**
- * Removes company logo configuration.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Removes company logo configuration.
 export const deleteCompanyLogo = async (req, res) => {
   try {
     await saveCompanyLogo(req, "");

@@ -5,12 +5,10 @@ import mongoose from 'mongoose';
 import { fileURLToPath } from 'url';
 import { checkFallback } from '../config/db.js';
 
-/**
- * @file webPushService.js
- * @description Zero-dependency RFC 8292 (VAPID) + RFC 8291 (aes128gcm) Web Push sender.
- * Persists auto-generated VAPID keys in MongoDB (and local JSON fallback) so browser
- * subscriptions on production deployments (e.g. Render) survive restarts and redeploys.
- */
+// File: webPushService.js
+// Zero-dependency RFC 8292 (VAPID) + RFC 8291 (aes128gcm) Web Push sender.
+// Persists auto-generated VAPID keys in MongoDB (and local JSON fallback) so browser
+// subscriptions on production deployments (e.g. Render) survive restarts and redeploys.
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -283,9 +281,7 @@ function encryptAes128GcmPayload(subscription, payloadString) {
   return Buffer.concat([salt, recordSize, keyIdLen, asPublic, encrypted]);
 }
 
-/**
- * Send a Browser Push Notification using VAPID + aes128gcm encryption.
- */
+// Send a Browser Push Notification using VAPID + aes128gcm encryption.
 export async function sendWebPush(subscription, payloadObj) {
   if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
     return { success: false, expired: true, error: 'Malformed Web Push subscription.' };

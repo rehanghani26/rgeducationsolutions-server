@@ -30,21 +30,14 @@ import {
   sendUnauthorized,
 } from '../utils/responseUtil.js';
 
-/**
- * @file authController.js
- * @description Authentication controller for login, signup, token rotation, and super admin OTP onboarding.
- */
+// File: authController.js
+// Authentication controller for login, signup, token rotation, and super admin OTP onboarding.
 
 // Configurable brute force / account lockout security settings (adjustable)
 export const MAX_LOGIN_ATTEMPTS = 3;
 export const LOCKOUT_DURATION_MS = 60 * 60 * 1000; // 1 hour
 
-/**
- * Authenticates user credentials and generates access/refresh JWT tokens.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Authenticates user credentials and generates access/refresh JWT tokens.
 export const login = async (req, res) => {
   const { username, password } = req.body;
 
@@ -466,12 +459,7 @@ export const login = async (req, res) => {
   }
 };
 
-/**
- * Logs out the user by clearing the refreshToken cookie and database record.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Logs out the user by clearing the refreshToken cookie and database record.
 export const logout = async (req, res) => {
   const refreshToken = req.cookies?.refreshToken;
 
@@ -512,12 +500,7 @@ export const logout = async (req, res) => {
   return sendSuccess(res, 'Logged out successfully');
 };
 
-/**
- * Rotates access token using a valid refreshToken.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Rotates access token using a valid refreshToken.
 export const refresh = async (req, res) => {
   const refreshToken = req.cookies?.refreshToken;
 
@@ -615,12 +598,7 @@ export const refresh = async (req, res) => {
   }
 };
 
-/**
- * Returns currently authenticated user context.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Returns currently authenticated user context.
 export const getMe = async (req, res) => {
   if (!req.user) {
     return sendUnauthorized(res, 'User context missing');
@@ -677,13 +655,8 @@ export const getMe = async (req, res) => {
   });
 };
 
-/**
- * Super Admin registration and initial institution profile setup.
- * Disabled for public access: institutional onboarding is exclusively via RGES Admin Portal.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Super Admin registration and initial institution profile setup.
+// Disabled for public access: institutional onboarding is exclusively via RGES Admin Portal.
 export const signup = async (req, res) => {
   return sendForbidden(
     res,
@@ -691,13 +664,8 @@ export const signup = async (req, res) => {
   );
 };
 
-/**
- * Checks whether the platform requires initial Super Admin onboarding.
- * In multi-tenant RGES, onboarding is strictly managed via Admin Portal.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Checks whether the platform requires initial Super Admin onboarding.
+// In multi-tenant RGES, onboarding is strictly managed via Admin Portal.
 export const getSetupStatus = async (req, res) => {
   return sendSuccess(res, undefined, null, 200, {
     hasUsers: true,
@@ -708,13 +676,8 @@ export const getSetupStatus = async (req, res) => {
   });
 };
 
-/**
- * Setup OTP endpoint is disabled.
- * Institutional onboarding is managed via Admin Portal.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Setup OTP endpoint is disabled.
+// Institutional onboarding is managed via Admin Portal.
 export const sendSetupOtp = async (req, res) => {
   return sendForbidden(
     res,
@@ -722,13 +685,8 @@ export const sendSetupOtp = async (req, res) => {
   );
 };
 
-/**
- * OTP Verification endpoint is disabled.
- * Institutional onboarding is managed via Admin Portal.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// OTP Verification endpoint is disabled.
+// Institutional onboarding is managed via Admin Portal.
 export const verifySetupOtp = async (req, res) => {
   return sendForbidden(
     res,
@@ -736,13 +694,11 @@ export const verifySetupOtp = async (req, res) => {
   );
 };
 
-/**
- * Public endpoint to verify school status and metadata prior to user login.
- * Resolves school by identifier (email, username, admissionNumber, employeeId, or direct schoolId/code).
- *
- * @route GET /api/v1/auth/school-check
- * @route POST /api/v1/auth/school-check
- */
+// Public endpoint to verify school status and metadata prior to user login.
+// Resolves school by identifier (email, username, admissionNumber, employeeId, or direct schoolId/code).
+//
+// Route: GET /api/v1/auth/school-check
+// Route: POST /api/v1/auth/school-check
 export const checkSchoolStatus = async (req, res) => {
   try {
     const rawIdentifier =
@@ -853,13 +809,11 @@ export const checkSchoolStatus = async (req, res) => {
   }
 };
 
-/**
- * Public endpoint to handle forgotten password reset requests for students and staff.
- * (Parents cannot log in; parent accounts are disabled).
- *
- * @route POST /api/v1/auth/forgot-password
- * @access Public
- */
+// Public endpoint to handle forgotten password reset requests for students and staff.
+// (Parents cannot log in; parent accounts are disabled).
+//
+// Route: POST /api/v1/auth/forgot-password
+// Access: Public
 export const forgotPassword = async (req, res) => {
   try {
     const { identifier, newPassword } = req.body;

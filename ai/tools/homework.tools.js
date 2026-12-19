@@ -1,7 +1,5 @@
-/**
- * @file homework.tools.js
- * @description AI Tool definitions and executors for the Homework module.
- */
+// File: homework.tools.js
+// AI Tool definitions and executors for the Homework module.
 
 import Homework from '../../models/Homework.js';
 import { checkFallback } from '../../config/db.js';

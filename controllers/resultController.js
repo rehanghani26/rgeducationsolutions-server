@@ -28,13 +28,7 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Calculates grade and grade points for an individual subject score.
- *
- * @param {number} obtained - Marks obtained.
- * @param {number} maxMarks - Total marks for the subject.
- * @returns {{ grade: string, gradePoint: number }} Calculated grade object.
- */
+// Calculates grade and grade points for an individual subject score.
 const subjectGrade = (obtained, maxMarks) => {
   const pct = maxMarks > 0 ? (obtained / maxMarks) * 100 : 0;
   if (pct >= 91) return { grade: 'A+', gradePoint: 10.0 };
@@ -47,12 +41,7 @@ const subjectGrade = (obtained, maxMarks) => {
   return { grade: 'F', gradePoint: 0.0 };
 };
 
-/**
- * Computes aggregated scores, GPA, percentage, and passing status across all subject marks.
- *
- * @param {Array<Object>} marks - Subject mark records.
- * @returns {Object} Computed aggregate metrics.
- */
+// Computes aggregated scores, GPA, percentage, and passing status across all subject marks.
 const computeResultTotals = (marks) => {
   let totalObtained = 0;
   let totalMaxMarks = 0;
@@ -74,13 +63,7 @@ const computeResultTotals = (marks) => {
   return { enrichedMarks, totalObtained, totalMaxMarks, percentage, grade, gpa, isPassed, failedSubjects };
 };
 
-/**
- * Recomputes student rank order within a classroom for an examination.
- *
- * @param {string} examId - Examination ID.
- * @param {string} className - Class enum name.
- * @returns {Promise<void>}
- */
+// Recomputes student rank order within a classroom for an examination.
 const recomputeRanks = async (examId, className) => {
   try {
     const results = await Result.find({ examId, className }).sort({ percentage: -1 });
@@ -93,13 +76,7 @@ const recomputeRanks = async (examId, className) => {
   }
 };
 
-/**
- * Retrieves paginated examination results with multi-attribute filtering.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves paginated examination results with multi-attribute filtering.
 export const getResults = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
@@ -133,13 +110,7 @@ export const getResults = async (req, res) => {
   }
 };
 
-/**
- * Retrieves historical exam results for a specific student.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves historical exam results for a specific student.
 export const getStudentResults = async (req, res) => {
   try {
     const { studentId } = req.params;
@@ -167,13 +138,7 @@ export const getStudentResults = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a student's result for a specific examination.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves a student's result for a specific examination.
 export const getStudentExamResult = async (req, res) => {
   try {
     const { examId, studentId } = req.params;
@@ -200,13 +165,7 @@ export const getStudentExamResult = async (req, res) => {
   }
 };
 
-/**
- * Retrieves class result sheet and student completion status for an examination.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves class result sheet and student completion status for an examination.
 export const getClassResults = async (req, res) => {
   try {
     const { examId, className: rawClassParam } = req.params;
@@ -336,13 +295,7 @@ export const getClassResults = async (req, res) => {
   }
 };
 
-/**
- * Retrieves aggregate analytical performance metrics for an exam.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves aggregate analytical performance metrics for an exam.
 export const getExamStats = async (req, res) => {
   try {
     const { examId } = req.params;
@@ -385,13 +338,7 @@ export const getExamStats = async (req, res) => {
   }
 };
 
-/**
- * Bulk upserts student marks and triggers rank recomputation.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Bulk upserts student marks and triggers rank recomputation.
 export const bulkUpsertResults = async (req, res) => {
   try {
     let { className } = req.body;
@@ -496,13 +443,7 @@ export const bulkUpsertResults = async (req, res) => {
   }
 };
 
-/**
- * Publishes draft examination results making them visible to students and parents.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Publishes draft examination results making them visible to students and parents.
 export const publishResults = async (req, res) => {
   try {
     const { examId, className: rawClass } = req.params;
@@ -573,13 +514,7 @@ export const publishResults = async (req, res) => {
   }
 };
 
-/**
- * Updates an individual student's examination result record.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Updates an individual student's examination result record.
 export const updateResult = async (req, res) => {
   try {
     const { id } = req.params;
@@ -614,13 +549,7 @@ export const updateResult = async (req, res) => {
   }
 };
 
-/**
- * Deletes an individual student's examination result record.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Deletes an individual student's examination result record.
 export const deleteResult = async (req, res) => {
   try {
     const { id } = req.params;

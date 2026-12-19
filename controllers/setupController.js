@@ -18,18 +18,14 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file setupController.js
- * @description Setup Wizard API — computes live setup status by inspecting actual
- * database records across Settings, AcademicSession, MasterPeriod, and more.
- */
+// File: setupController.js
+// Setup Wizard API — computes live setup status by inspecting actual
+// database records across Settings, AcademicSession, MasterPeriod, and more.
 
 // ─── Step Evaluation Helpers ──────────────────────────────────────────────────
 
-/**
- * Step 1 — School Profile
- * Requires: schoolName, contactEmail, schoolPhone, addressLine1, city, state, country
- */
+// Step 1 — School Profile
+// Requires: schoolName, contactEmail, schoolPhone, addressLine1, city, state, country
 function evaluateSchoolProfile(settings) {
   const s = settings || {};
   const mandatory = [
@@ -52,10 +48,8 @@ function evaluateSchoolProfile(settings) {
   };
 }
 
-/**
- * Step 2 — Academic Session
- * Requires: at least one session that isCurrent === true
- */
+// Step 2 — Academic Session
+// Requires: at least one session that isCurrent === true
 async function evaluateAcademicSession(req) {
   const store = readProcurement(req);
   const sessions = await store.find("academicSessions");
@@ -67,10 +61,8 @@ async function evaluateAcademicSession(req) {
   };
 }
 
-/**
- * Step 3 — Master Periods
- * Requires: at least one MasterPeriod document exists
- */
+// Step 3 — Master Periods
+// Requires: at least one MasterPeriod document exists
 async function evaluateMasterPeriods() {
   try {
     if (checkFallback()) {
@@ -84,10 +76,8 @@ async function evaluateMasterPeriods() {
   }
 }
 
-/**
- * Step 4 — Academic Rules
- * Requires: defaultPassingPercentage is explicitly set.
- */
+// Step 4 — Academic Rules
+// Requires: defaultPassingPercentage is explicitly set.
 function evaluateAcademicRules(settings) {
   const sw = settings?.setupWizard || {};
   if (sw.academicRules) return { complete: true };
@@ -97,10 +87,8 @@ function evaluateAcademicRules(settings) {
   return { complete: Boolean(hasPassingPct) };
 }
 
-/**
- * Step 5 — Finance Policies
- * Requires explicit completion of Step 5 or Payment Configuration policies.
- */
+// Step 5 — Finance Policies
+// Requires explicit completion of Step 5 or Payment Configuration policies.
 function evaluateFinancePolicies(settings) {
   const sw = settings?.setupWizard || {};
   return { complete: Boolean(sw.financePolicies) };
@@ -208,12 +196,7 @@ export async function buildSetupStatus(req, settings, { recordCompletion = true 
 
 // ─── Route Handlers ───────────────────────────────────────────────────────────
 
-/**
- * Returns complete wizard progress by evaluating live DB records.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Returns complete wizard progress by evaluating live DB records.
 export const getSetupStatus = async (req, res) => {
   try {
     let settings;
@@ -236,12 +219,7 @@ export const getSetupStatus = async (req, res) => {
   }
 };
 
-/**
- * Marks a flag-based step as complete.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Marks a flag-based step as complete.
 export const completeStep = async (req, res) => {
   try {
     const step = req.body.step || req.body.stepKey;
@@ -286,12 +264,7 @@ export const completeStep = async (req, res) => {
   }
 };
 
-/**
- * Admin dismisses the wizard.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Admin dismisses the wizard.
 export const dismissWizard = async (req, res) => {
   try {
     if (checkFallback()) {
@@ -312,12 +285,7 @@ export const dismissWizard = async (req, res) => {
   }
 };
 
-/**
- * Super-admin only: resets all wizard flags to false.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Super-admin only: resets all wizard flags to false.
 export const resetWizard = async (req, res) => {
   try {
     const resetPayload = {

@@ -8,10 +8,8 @@ import tenantPlugin from "../utils/tenantPlugin.js";
 // Apply global multi-tenant schema plugin across all school collections
 mongoose.plugin(tenantPlugin);
 
-/**
- * @file db.js
- * @description MongoDB connection management with resilient reconnects and offline FallbackDb fallback.
- */
+// File: db.js
+// MongoDB connection management with resilient reconnects and offline FallbackDb fallback.
 
 // Fix for Node.js / Windows DNS SRV lookup failures with MongoDB Atlas clusters
 try {
@@ -60,11 +58,7 @@ const scheduleReconnect = () => {
   }, 10000); // Retry every 10 seconds in the background
 };
 
-/**
- * Connects to MongoDB Atlas or local MongoDB instance with resilient timeout configs.
- *
- * @returns {Promise<void>}
- */
+// Connects to MongoDB Atlas or local MongoDB instance with resilient timeout configs.
 export const connectDB = async () => {
   if (isConnecting || isConnected) return;
 
@@ -222,11 +216,7 @@ export const connectDB = async () => {
   }
 };
 
-/**
- * Gets the current connection status of MongoDB and FallbackDb.
- *
- * @returns {{ isConnected: boolean, isFallback: boolean, lastError: string|null, lastAttempt: string|null }}
- */
+// Gets the current connection status of MongoDB and FallbackDb.
 export const getDbState = () => {
   return {
     isConnected,
@@ -236,11 +226,7 @@ export const getDbState = () => {
   };
 };
 
-/**
- * Checks whether the application is currently running in Fallback mode.
- *
- * @returns {boolean} True if fallback is active.
- */
+// Checks whether the application is currently running in Fallback mode.
 export const checkFallback = () => {
   if (mongoose.connection && mongoose.connection.readyState === 1) {
     isConnected = true;
@@ -250,11 +236,7 @@ export const checkFallback = () => {
   return fallbackActive || !isConnected;
 };
 
-/**
- * Manually attempts to reconnect to the database.
- *
- * @returns {Promise<Object>} Updated DB state.
- */
+// Manually attempts to reconnect to the database.
 export const reconnectDB = async () => {
   isConnected = false;
   fallbackActive = true;

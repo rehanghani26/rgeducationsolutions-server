@@ -1,8 +1,6 @@
-/**
- * @file defaultRolePermissions.js
- * @description Out-of-the-box factory defaults for all system roles in RGES.
- * Serves as the single source of truth when no custom tenant override exists in DB.
- */
+// File: defaultRolePermissions.js
+// Out-of-the-box factory defaults for all system roles in RGES.
+// Serves as the single source of truth when no custom tenant override exists in DB.
 
 export const ALL_SYSTEM_MODULES = [
   { id: 'dashboard', name: 'Dashboard & Overview', category: 'Core' },
@@ -963,9 +961,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
   },
 };
 
-/**
- * Return default role configuration object for a given role identifier.
- */
+// Return default role configuration object for a given role identifier.
 export const getDefaultRolePermissions = (role) => {
   const key = String(role || '')
     .trim()

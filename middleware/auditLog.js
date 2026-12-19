@@ -2,31 +2,19 @@
 import { logActivity } from "../utils/activityLogger.js";
 import tenantContext from "../utils/tenantContext.js";
 
-/**
- * @file auditLog.js
- * @description Automatic audit logging middleware for authenticated API requests.
- */
+// File: auditLog.js
+// Automatic audit logging middleware for authenticated API requests.
 
 const SENSITIVE_KEYS = ["password", "confirmPassword", "refreshToken", "token"];
 
-/**
- * Removes sensitive authentication fields before storing request payload in audit logs.
- *
- * @param {Record<string, any>} [body={}] - Request body.
- * @returns {Record<string, any>} Sanitized payload.
- */
+// Removes sensitive authentication fields before storing request payload in audit logs.
 const sanitizeBody = (body = {}) => {
   const clean = { ...body };
   SENSITIVE_KEYS.forEach((key) => delete clean[key]);
   return clean;
 };
 
-/**
- * Maps HTTP methods to human-readable audit actions.
- *
- * @param {string} method - HTTP method.
- * @returns {string} Audit action name.
- */
+// Maps HTTP methods to human-readable audit actions.
 const methodToAction = (method) => {
   const map = {
     GET: "READ",
@@ -38,24 +26,13 @@ const methodToAction = (method) => {
   return map[method] || "READ";
 };
 
-/**
- * Extracts the target module name from the request path.
- *
- * @param {string} [path=''] - Request path.
- * @returns {string} Module name.
- */
+// Extracts the target module name from the request path.
 const extractModule = (path = "") => {
   const match = path.match(/\/api\/v1\/([^/?]+)/);
   return match ? match[1] : "system";
 };
 
-/**
- * Middleware that intercepts response completion and logs user activity.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @param {import('express').NextFunction} next - Express next middleware callback.
- */
+// Middleware that intercepts response completion and logs user activity.
 export const auditMiddleware = (req, res, next) => {
   if (/^\/admin\/(?:operations\/|schools\/[^/]+\/(?:access|status|usage|subscriptions)(?:\/|$))/.test(req.path)) return next();
   const start = Date.now();

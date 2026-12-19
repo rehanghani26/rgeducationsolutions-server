@@ -5,9 +5,7 @@ import { FallbackDb } from '../dbFallback.js';
 import tenantContext from '../../utils/tenantContext.js';
 import { isValidObjectId } from '../../utils/commonUtil.js';
 
-/**
- * Loads tenant notification settings, school display name, and branding logo.
- */
+// Loads tenant notification settings, school display name, and branding logo.
 export async function getTenantNotificationSettings(schoolId) {
   const cleanSchool = String(schoolId || tenantContext.getSchoolId() || '')
     .trim()

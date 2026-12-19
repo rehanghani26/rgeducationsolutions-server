@@ -23,11 +23,9 @@ import { getModuleMeta } from './notifications/moduleEvents.js';
 import tenantContext from '../utils/tenantContext.js';
 import { isValidObjectId } from '../utils/commonUtil.js';
 
-/**
- * @file notificationService.js
- * @description Modular multi-channel notification orchestrator (In-App + SSE, AWS SES Email,
- * Browser Web Push VAPID, and AWS SNS SMS / Mobile Push Endpoints).
- */
+// File: notificationService.js
+// Modular multi-channel notification orchestrator (In-App + SSE, AWS SES Email,
+// Browser Web Push VAPID, and AWS SNS SMS / Mobile Push Endpoints).
 
 const idStr = (val) => String(val?._id || val?.id || val || '').trim();
 
@@ -41,9 +39,7 @@ export const normalizeRoleName = (role) => {
   return clean;
 };
 
-/**
- * Resolves all candidate IDs for a request user (handles both User._id and Student/Teacher profileId).
- */
+// Resolves all candidate IDs for a request user (handles both User._id and Student/Teacher profileId).
 export function resolveUserIdentityIds(reqUser) {
   const ids = new Set();
   for (const raw of [
@@ -59,9 +55,7 @@ export function resolveUserIdentityIds(reqUser) {
   return Array.from(ids);
 }
 
-/**
- * Returns aggregated channel health/capabilities for Settings & Push registration.
- */
+// Returns aggregated channel health/capabilities for Settings & Push registration.
 export async function getNotificationChannelConfig(schoolId) {
   const settings = await getTenantNotificationSettings(schoolId);
   const sns = getSnsStatus(settings);
@@ -107,9 +101,7 @@ export async function getNotificationChannelConfig(schoolId) {
   };
 }
 
-/**
- * Fetches or creates per-user preferences.
- */
+// Fetches or creates per-user preferences.
 export async function getUserNotificationPreference(schoolId, userId) {
   const cleanUser = idStr(userId);
   const cleanSchool = String(schoolId || tenantContext.getSchoolId() || '')
@@ -194,9 +186,7 @@ export async function saveUserNotificationPreference(schoolId, userId, updates =
     .lean();
 }
 
-/**
- * Registers a Browser Web Push subscription or an AWS SNS Mobile device token.
- */
+// Registers a Browser Web Push subscription or an AWS SNS Mobile device token.
 export async function registerNotificationEndpoint({
   schoolId,
   userIds = [],
@@ -401,9 +391,7 @@ export function serializeNotificationForUser(item, userIds = []) {
   };
 }
 
-/**
- * Lists notifications visible to the authenticated user with unread count and pagination.
- */
+// Lists notifications visible to the authenticated user with unread count and pagination.
 export async function listUserNotifications(req, query = {}) {
   const schoolId = String(req.schoolId || req.user?.schoolId || '')
     .trim()
@@ -613,9 +601,7 @@ export async function dismissUserNotification(req, notificationId) {
   return true;
 }
 
-/**
- * Checks whether a channel is enabled for a given tenant + module + optional user preference.
- */
+// Checks whether a channel is enabled for a given tenant + module + optional user preference.
 function isChannelAllowed(settings, moduleKey, channel, userPref = null) {
   const modCfg = settings.notificationModuleSettings?.[moduleKey];
   if (modCfg && modCfg.enabled === false) return false;
@@ -636,13 +622,11 @@ function isChannelAllowed(settings, moduleKey, channel, userPref = null) {
   return true;
 }
 
-/**
- * Core modular notification dispatcher.
- *
- * Persists an In-App notification, emits real-time SSE events, and delivers Email (AWS SES),
- * Browser Web Push (VAPID), and AWS SNS (SMS & Mobile Push) asynchronously without ever throwing
- * into calling business workflows.
- */
+// Core modular notification dispatcher.
+//
+// Persists an In-App notification, emits real-time SSE events, and delivers Email (AWS SES),
+// Browser Web Push (VAPID), and AWS SNS (SMS & Mobile Push) asynchronously without ever throwing
+// into calling business workflows.
 export async function dispatchNotification({
   schoolId,
   sessionId = null,

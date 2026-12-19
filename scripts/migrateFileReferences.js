@@ -1,7 +1,5 @@
-﻿/**
- * Normalize existing S3 URLs and migrate legacy DB-hosted media.
- * Dry run by default. Run with --apply after reviewing the counts.
- */
+﻿// Normalize existing S3 URLs and migrate legacy DB-hosted media.
+﻿// Dry run by default. Run with --apply after reviewing the counts.
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';

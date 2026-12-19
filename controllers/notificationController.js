@@ -25,9 +25,7 @@ import {
   sendSuccess,
 } from '../utils/responseUtil.js';
 
-/**
- * GET /api/v1/notifications
- */
+// GET /api/v1/notifications
 export const getNotifications = async (req, res) => {
   try {
     const result = await listUserNotifications(req, req.query);
@@ -37,9 +35,7 @@ export const getNotifications = async (req, res) => {
   }
 };
 
-/**
- * GET /api/v1/notifications/unread-count
- */
+// GET /api/v1/notifications/unread-count
 export const getUnreadCount = async (req, res) => {
   try {
     const unreadCount = await getUserUnreadCount(req);
@@ -49,10 +45,8 @@ export const getUnreadCount = async (req, res) => {
   }
 };
 
-/**
- * GET /api/v1/notifications/stream
- * Authenticated SSE stream for live notification delivery.
- */
+// GET /api/v1/notifications/stream
+// Authenticated SSE stream for live notification delivery.
 export const streamNotifications = async (req, res) => {
   const schoolId = getSchool(req) || req.user?.schoolId || 'GLOBAL';
   const userIds = resolveUserIdentityIds(req.user);
@@ -64,9 +58,7 @@ export const streamNotifications = async (req, res) => {
   });
 };
 
-/**
- * PATCH /api/v1/notifications/:id/read
- */
+// PATCH /api/v1/notifications/:id/read
 export const markAsRead = async (req, res) => {
   try {
     const updated = await markNotificationRead(req, req.params.id);
@@ -90,9 +82,7 @@ export const markAsRead = async (req, res) => {
   }
 };
 
-/**
- * PATCH /api/v1/notifications/read-all
- */
+// PATCH /api/v1/notifications/read-all
 export const markAllAsRead = async (req, res) => {
   try {
     const result = await markAllNotificationsRead(req);
@@ -112,9 +102,7 @@ export const markAllAsRead = async (req, res) => {
   }
 };
 
-/**
- * DELETE /api/v1/notifications/:id
- */
+// DELETE /api/v1/notifications/:id
 export const deleteNotification = async (req, res) => {
   try {
     const removed = await dismissUserNotification(req, req.params.id);
@@ -128,9 +116,7 @@ export const deleteNotification = async (req, res) => {
   }
 };
 
-/**
- * GET /api/v1/notifications/push/config
- */
+// GET /api/v1/notifications/push/config
 export const getPushConfig = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;
@@ -180,9 +166,7 @@ export const getPushConfig = async (req, res) => {
   }
 };
 
-/**
- * POST /api/v1/notifications/push/subscribe
- */
+// POST /api/v1/notifications/push/subscribe
 export const subscribePush = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;
@@ -224,9 +208,7 @@ export const subscribePush = async (req, res) => {
   }
 };
 
-/**
- * POST /api/v1/notifications/push/unsubscribe
- */
+// POST /api/v1/notifications/push/unsubscribe
 export const unsubscribePush = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;
@@ -245,9 +227,7 @@ export const unsubscribePush = async (req, res) => {
   }
 };
 
-/**
- * GET /api/v1/notifications/preferences
- */
+// GET /api/v1/notifications/preferences
 export const getPreferences = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;
@@ -262,9 +242,7 @@ export const getPreferences = async (req, res) => {
   }
 };
 
-/**
- * PUT /api/v1/notifications/preferences
- */
+// PUT /api/v1/notifications/preferences
 export const updatePreferences = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;
@@ -276,17 +254,13 @@ export const updatePreferences = async (req, res) => {
   }
 };
 
-/**
- * GET /api/v1/notifications/modules
- */
+// GET /api/v1/notifications/modules
 export const getModulesCatalog = async (_req, res) => {
   return sendSuccess(res, undefined, { modules: getRegisteredModules() });
 };
 
-/**
- * POST /api/v1/notifications/test
- * Dispatches a test notification to the current user (and optional test email/phone) across selected channels.
- */
+// POST /api/v1/notifications/test
+// Dispatches a test notification to the current user (and optional test email/phone) across selected channels.
 export const sendTestNotification = async (req, res) => {
   try {
     const schoolId = getSchool(req) || req.user?.schoolId;

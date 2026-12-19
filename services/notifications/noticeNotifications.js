@@ -27,10 +27,8 @@ const STAFF_TEACHER_ROLES = new Set([
   'director',
 ]);
 
-/**
- * Resolves all active recipients in a school matching targetRoles (or 'all').
- * Supports all built-in roles, custom-* roles, students, and external parent contacts.
- */
+// Resolves all active recipients in a school matching targetRoles (or 'all').
+// Supports all built-in roles, custom-* roles, students, and external parent contacts.
 export async function resolveNoticeAudienceRecipients(schoolId, targetRoles = ['all']) {
   const cleanSchool = String(schoolId || '').trim().toUpperCase();
   const normalizedRoles = Array.from(
@@ -242,9 +240,7 @@ const mapNoticePriority = (priority) => {
   return 'normal';
 };
 
-/**
- * Dispatches multi-channel notifications for a published/updated notice across targetRoles.
- */
+// Dispatches multi-channel notifications for a published/updated notice across targetRoles.
 export async function dispatchNoticeNotification({
   schoolId,
   sessionId = null,

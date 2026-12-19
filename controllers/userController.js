@@ -26,10 +26,8 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Standard System Company/Staff Roles Definition.
- * Excludes student and parent accounts which are managed via student admissions.
- */
+// Standard System Company/Staff Roles Definition.
+// Excludes student and parent accounts which are managed via student admissions.
 export const SYSTEM_ROLES = [
   {
     id: 'super-admin',
@@ -117,13 +115,7 @@ const schoolUsers = (req) => FallbackDb.find('users').filter((user) => user.scho
 const schoolUser = (req, id) => schoolUsers(req).find((user) => String(user.id || user._id) === String(id));
 
 
-/**
- * Retrieves all company roles with active user counts.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves all company roles with active user counts.
 export const getRoles = async (req, res) => {
   try {
     let userCounts = {};
@@ -165,13 +157,7 @@ export const getRoles = async (req, res) => {
   }
 };
 
-/**
- * Retrieves company staff users with filtering and pagination.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves company staff users with filtering and pagination.
 export const getUsers = async (req, res) => {
   try {
     const { search, role, status, page = 1, limit = 100 } = req.query;
@@ -288,13 +274,7 @@ export const getUsers = async (req, res) => {
   }
 };
 
-/**
- * Retrieves user details by ID or username/employee ID, including linked teacher profile.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves user details by ID or username/employee ID, including linked teacher profile.
 export const getUserById = async (req, res) => {
   const { id } = req.params;
 
@@ -354,14 +334,8 @@ export const getUserById = async (req, res) => {
   }
 };
 
-/**
- * Creates a new company staff user.
- * Super Admin (Director) creation is forbidden; only one account permitted.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Creates a new company staff user.
+// Super Admin (Director) creation is forbidden; only one account permitted.
 export const createUser = async (req, res) => {
   const {
     username,
@@ -583,13 +557,7 @@ export const createUser = async (req, res) => {
   }
 };
 
-/**
- * Updates staff user profile, academic duties, or role assignment.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Updates staff user profile, academic duties, or role assignment.
 export const updateUser = async (req, res) => {
   const { id } = req.params;
   const {
@@ -822,13 +790,7 @@ export const updateUser = async (req, res) => {
   }
 };
 
-/**
- * Toggles a user's active/inactive status.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Toggles a user's active/inactive status.
 export const toggleUserStatus = async (req, res) => {
   const { id } = req.params;
   const currentUserId = req.user.id || req.user._id;
@@ -895,13 +857,7 @@ export const toggleUserStatus = async (req, res) => {
   }
 };
 
-/**
- * Resets a user's password and optionally forces password change on next login.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Resets a user's password and optionally forces password change on next login.
 export const resetUserPassword = async (req, res) => {
   const { id } = req.params;
   const { newPassword, forcePasswordChange = true } = req.body;
@@ -965,14 +921,8 @@ export const resetUserPassword = async (req, res) => {
   }
 };
 
-/**
- * Deletes a user account.
- * Super Admin account cannot be deleted; users cannot delete themselves.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Deletes a user account.
+// Super Admin account cannot be deleted; users cannot delete themselves.
 export const deleteUser = async (req, res) => {
   const { id } = req.params;
   const currentUserId = req.user.id || req.user._id;

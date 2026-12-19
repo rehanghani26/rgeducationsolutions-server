@@ -1,29 +1,15 @@
 // 7. Utilities
 import { sendError } from '../utils/responseUtil.js';
 
-/**
- * @file errorHandler.js
- * @description Centralized Express error-handling middleware.
- */
+// File: errorHandler.js
+// Centralized Express error-handling middleware.
 
-/**
- * Async handler wrapper to catch and forward errors to centralized error middleware.
- *
- * @param {Function} fn - Async controller function (req, res, next).
- * @returns {import('express').RequestHandler}
- */
+// Async handler wrapper to catch and forward errors to centralized error middleware.
 export const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
 };
 
-/**
- * Centralized error handler middleware for Express.
- *
- * @param {Error} err - Error instance.
- * @param {import('express').Request} req - Express request.
- * @param {import('express').Response} res - Express response.
- * @param {import('express').NextFunction} next - Express next function.
- */
+// Centralized error handler middleware for Express.
 export const errorHandler = (err, req, res, next) => {
   const isDev = process.env.NODE_ENV === 'development';
 

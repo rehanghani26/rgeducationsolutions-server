@@ -1,33 +1,24 @@
-/**
- * @file tool.executor.js
- * @description Secure AI Tool Executor.
- *
- * This module is the only entry point for executing AI tool calls.
- * It enforces:
- *   1. Tool name validation against the approved registry
- *   2. Argument presence check
- *   3. Error handling and structured error response
- *   4. Execution timing for logging
- *
- * SECURITY: The AI model can only trigger functions that exist in the registry.
- * Unknown function names are rejected with an error — never executed.
- */
+// File: tool.executor.js
+// Secure AI Tool Executor.
+//
+// This module is the only entry point for executing AI tool calls.
+// It enforces:
+//   1. Tool name validation against the approved registry
+//   2. Argument presence check
+//   3. Error handling and structured error response
+//   4. Execution timing for logging
+//
+// SECURITY: The AI model can only trigger functions that exist in the registry.
+// Unknown function names are rejected with an error — never executed.
 
 import { isToolRegistered, getToolExecutor } from './tool.registry.js';
 import { getAcademicScope } from '../utils/academicScope.js';
 import { permitsTool } from './tools/roleToolAccess.js';
 
-/**
- * Execute an AI tool call safely.
- *
- * @param {string} toolName - Name of the tool to execute
- * @param {object} args - Arguments from the AI model
- * @param {object} context - Runtime context: { user, ip, schoolId }
- *   - user: authenticated user from req.user
- *   - ip: request IP address
- *
- * @returns {Promise<ToolResult>}
- */
+// Execute an AI tool call safely.
+//
+//   - user: authenticated user from req.user
+//   - ip: request IP address
 export async function executeTool(toolName, args = {}, context = {}) {
   const startTime = Date.now();
 
@@ -91,10 +82,8 @@ export async function executeTool(toolName, args = {}, context = {}) {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/**
- * Log tool execution to console in a structured format.
- * Does NOT log sensitive data (args, user data).
- */
+// Log tool execution to console in a structured format.
+// Does NOT log sensitive data (args, user data).
 function logToolCall({ toolName, success, durationMs, error, user }) {
   const status = success ? '✓' : '✗';
   const errPart = error ? ` | Error: ${error}` : '';
@@ -103,10 +92,8 @@ function logToolCall({ toolName, success, durationMs, error, user }) {
   );
 }
 
-/**
- * Sanitize errors before sending to the AI model.
- * Never expose: stack traces, MongoDB internals, credentials.
- */
+// Sanitize errors before sending to the AI model.
+// Never expose: stack traces, MongoDB internals, credentials.
 function sanitizeError(error, toolName) {
   const msg = error.message || 'Unknown error';
 
@@ -131,10 +118,3 @@ function sanitizeError(error, toolName) {
   return msg;
 }
 
-/**
- * @typedef {object} ToolResult
- * @property {boolean} success
- * @property {string} toolName
- * @property {number} durationMs
- * @property {string} [error] - Error message if success === false
- */

@@ -67,9 +67,7 @@ function createProvider(name) {
   }
 }
 
-/**
- * Reset cached singletons. Useful when env vars change in tests.
- */
+// Reset cached singletons. Useful when env vars change in tests.
 export function resetProviders() {
   _primaryProvider = null;
   _fallbackProvider = null;

@@ -1,7 +1,5 @@
-/**
- * @file library.tools.js
- * @description AI Tool definitions and executors for the Library module (live MongoDB + FallbackDb).
- */
+// File: library.tools.js
+// AI Tool definitions and executors for the Library module (live MongoDB + FallbackDb).
 
 import Book from '../../models/Book.js';
 import Library from '../../models/Library.js';

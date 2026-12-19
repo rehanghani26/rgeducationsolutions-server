@@ -23,66 +23,48 @@ import {
 
 const router = express.Router();
 
-/**
- * All user management routes require authentication and Admin privileges
- */
+// All user management routes require authentication and Admin privileges
 router.use(protect);
 
 
-/**
- * @route   GET /api/v1/users/roles
- * @desc    Fetch all available staff/company roles with counts
- * @access  Private (Admin)
- */
+// Route: GET /api/v1/users/roles
+// Fetch all available staff/company roles with counts
+// Access: Private (Admin)
 router.get('/roles', requireRoleAccess('user-management', 'VIEW_STAFF_ROLES', 'super-admin', 'school-admin'), getRoles);
 
-/**
- * @route   GET /api/v1/users
- * @desc    Get paginated staff users with filters
- * @access  Private (Admin)
- */
+// Route: GET /api/v1/users
+// Get paginated staff users with filters
+// Access: Private (Admin)
 router.get('/', requireRoleAccess('user-management', 'VIEW_STAFF_ACCOUNTS', 'super-admin', 'school-admin'), getUsers);
 
-/**
- * @route   POST /api/v1/users
- * @desc    Create a new staff user
- * @access  Private (Admin)
- */
+// Route: POST /api/v1/users
+// Create a new staff user
+// Access: Private (Admin)
 router.post('/', requireRoleAccess('user-management', 'CREATE_USER', 'super-admin', 'school-admin'), createUser);
 
-/**
- * @route   GET /api/v1/users/:id
- * @desc    Get user details by ID
- * @access  Private (Admin)
- */
+// Route: GET /api/v1/users/:id
+// Get user details by ID
+// Access: Private (Admin)
 router.get('/:id', requireRoleAccess('user-management', 'VIEW_STAFF_ACCOUNTS', 'super-admin', 'school-admin'), getUserById);
 
-/**
- * @route   PUT /api/v1/users/:id
- * @desc    Update user details
- * @access  Private (Admin)
- */
+// Route: PUT /api/v1/users/:id
+// Update user details
+// Access: Private (Admin)
 router.put('/:id', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), updateUser);
 
-/**
- * @route   DELETE /api/v1/users/:id
- * @desc    Delete user
- * @access  Private (Admin)
- */
+// Route: DELETE /api/v1/users/:id
+// Delete user
+// Access: Private (Admin)
 router.delete('/:id', requireRoleAccess('user-management', 'DELETE_USER', 'super-admin', 'school-admin'), deleteUser);
 
-/**
- * @route   PATCH /api/v1/users/:id/status
- * @desc    Toggle user active/deactivated status
- * @access  Private (Admin)
- */
+// Route: PATCH /api/v1/users/:id/status
+// Toggle user active/deactivated status
+// Access: Private (Admin)
 router.patch('/:id/status', requireRoleAccess('user-management', 'TOGGLE_USER_STATUS', 'super-admin', 'school-admin'), toggleUserStatus);
 
-/**
- * @route   PATCH /api/v1/users/:id/reset-password
- * @desc    Reset user password
- * @access  Private (Admin)
- */
+// Route: PATCH /api/v1/users/:id/reset-password
+// Reset user password
+// Access: Private (Admin)
 router.patch('/:id/reset-password', requireRoleAccess('user-management', 'RESET_USER_PASSWORD', 'super-admin', 'school-admin'), resetUserPassword);
 router.post('/:id/send-email-otp', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), sendUserEmailOtp);
 router.post('/:id/verify-email-otp', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), verifyUserEmailOtp);

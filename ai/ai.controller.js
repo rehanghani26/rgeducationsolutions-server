@@ -6,21 +6,14 @@ import { checkAiQuota } from "../services/platformUsageService.js";
 // 7. Utilities
 import { sendBadRequest } from "../utils/responseUtil.js";
 
-/**
- * @file ai.controller.js
- * @description Controller for AI conversational assistant and health diagnostics.
- */
+// File: ai.controller.js
+// Controller for AI conversational assistant and health diagnostics.
 
 const MAX_MESSAGE_LENGTH = 4000;
 const MAX_HISTORY_LENGTH = 40;
 
-/**
- * GET /api/v1/ai/health
- * Returns provider status and health.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// GET /api/v1/ai/health
+// Returns provider status and health.
 export async function healthController(req, res) {
   try {
     const preferred = req.schoolAccess?.aiSettings?.provider;
@@ -47,13 +40,8 @@ export async function healthController(req, res) {
   }
 }
 
-/**
- * POST /api/v1/ai/chat
- * Handles AI chat conversation with tool execution and provider fallback.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// POST /api/v1/ai/chat
+// Handles AI chat conversation with tool execution and provider fallback.
 export async function chatController(req, res) {
   try {
     const { message, conversationHistory } = req.body;

@@ -4,15 +4,13 @@ import { formatClassName, formatSectionName } from '../utils/academicClass.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
-/**
- * ClassRoom — a session-scoped instantiation of a Class + Section.
- *
- * One ClassRoom document exists per (sessionId × className × sectionName).
- * It owns:
- *   • the class teacher assignment for that session
- *   • the enrolled student list for that session
- *   • a link to the session-specific ClassTimetable
- */
+// ClassRoom — a session-scoped instantiation of a Class + Section.
+//
+// One ClassRoom document exists per (sessionId × className × sectionName).
+// It owns:
+//   • the class teacher assignment for that session
+//   • the enrolled student list for that session
+//   • a link to the session-specific ClassTimetable
 const ClassRoomSchema = new mongoose.Schema(
   {
     // ── Session reference ─────────────────────────────────────────────────────

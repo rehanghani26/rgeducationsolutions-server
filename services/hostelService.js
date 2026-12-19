@@ -530,12 +530,11 @@ export async function changeHostelAllocation(req, action) {
     const now = new Date();
     const endAudit = { endedBy: actor, endedByName: access.actorName, endedRecordedAt: now };
     const reason = clean(req.body.reason, 'reason', false, 300);
-    /* Temporarily disabled with the attendance-style hostel workflow.
-    if (action === 'release') {
-      row.set({ active: false, status: row.status === 'reserved' ? 'cancelled' : 'checkedOut', endedAt: now, endedBy: actor, endReason: reason });
-      return row.save({ session });
-    }
-    */
+    // Temporarily disabled with the attendance-style hostel workflow.
+    // if (action === 'release') {
+    //   row.set({ active: false, status: row.status === 'reserved' ? 'cancelled' : 'checkedOut', endedAt: now, endedBy: actor, endReason: reason });
+    //   return row.save({ session });
+    // }
     const assignedAt = row.assignedAt || row.createdAt;
     if (action === 'leave') {
       const endedAt = onOrAfterHostelDay(hostelEventDate(req.body.leftOn, 'departure date', now), assignedAt,
@@ -547,14 +546,13 @@ export async function changeHostelAllocation(req, action) {
     const current = await HostelRoom.findOne({ schoolId, _id: row.roomId, 'beds._id': row.bedId }).session(session);
     if (!current) throw academicError('The allocated bed is no longer configured.', 409);
     const hostel = await getHostel(access, row.hostelId);
-    /* Temporarily disabled with the attendance-style hostel workflow.
-    if (action === 'check-in') {
-      if (row.status !== 'reserved') throw academicError('Only a reservation can be checked in.', 409);
-      await enrollmentFor(req, access, row.studentId, hostel.category);
-      row.set({ status: 'checkedIn', checkedInAt: now, checkedInBy: actor });
-      return row.save({ session });
-    }
-    */
+    // Temporarily disabled with the attendance-style hostel workflow.
+    // if (action === 'check-in') {
+    //   if (row.status !== 'reserved') throw academicError('Only a reservation can be checked in.', 409);
+    //   await enrollmentFor(req, access, row.studentId, hostel.category);
+    //   row.set({ status: 'checkedIn', checkedInAt: now, checkedInBy: actor });
+    //   return row.save({ session });
+    // }
     const { category, ...placement } = action === 'transfer' ? await bedPlacement(access, req.body.bedId) : {
       category: hostel.category,
       hostelId: hostel._id, hostelName: hostel.name, roomId: current._id, bedId: row.bedId,

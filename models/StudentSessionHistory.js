@@ -2,16 +2,14 @@ import mongoose from 'mongoose';
 import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
-/**
- * StudentSessionHistory — one record per student per academic session.
- *
- * Created when a student is enrolled into a ClassRoom for a session.
- * Updated (completedAt set, status → 'completed') when they are promoted,
- * demoted, transferred, or passed out.
- *
- * This gives you the full class timeline for any student by querying:
- *   StudentSessionHistory.find({ studentId }).sort({ enrolledAt: 1 })
- */
+// StudentSessionHistory — one record per student per academic session.
+//
+// Created when a student is enrolled into a ClassRoom for a session.
+// Updated (completedAt set, status → 'completed') when they are promoted,
+// demoted, transferred, or passed out.
+//
+// This gives you the full class timeline for any student by querying:
+//   StudentSessionHistory.find({ studentId }).sort({ enrolledAt: 1 })
 const StudentSessionHistorySchema = new mongoose.Schema(
   {
     // ── Student ───────────────────────────────────────────────────────────────

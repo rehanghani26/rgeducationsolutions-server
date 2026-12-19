@@ -13,13 +13,8 @@ export const standardGrades = CLASS_ENUM.map((name, index) => ({
 export const classKey = (value) =>
   String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-/**
- * Resolves any class input (e.g. "CLASS_5", "Class 5", "5", "cls-5", "Nursery", "nursary", { className, name })
- * to a canonical enum value from CLASS_ENUM, or null if not recognized.
- *
- * @param {string|Object} value
- * @returns {string|null}
- */
+// Resolves any class input (e.g. "CLASS_5", "Class 5", "5", "cls-5", "Nursery", "nursary", { className, name })
+// to a canonical enum value from CLASS_ENUM, or null if not recognized.
 export function normalizeClassName(value) {
   const raw =
     value && typeof value === 'object'
@@ -39,25 +34,15 @@ export function normalizeClassName(value) {
   return CLASS_ENUM.find((name) => classKey(name) === key || classKey(CLASS_LABELS[name]) === key) || null;
 }
 
-/**
- * Formats a class enum value (e.g. "CLASS_5") for display (e.g. "Class 5").
- *
- * @param {string} value
- * @returns {string}
- */
+// Formats a class enum value (e.g. "CLASS_5") for display (e.g. "Class 5").
 export function formatClassName(value) {
   const canonical = normalizeClassName(value);
   if (canonical) return CLASS_LABELS[canonical] || canonical;
   return String(value ?? '').trim();
 }
 
-/**
- * Resolves any section input (e.g. "SECTION_A", "Section A", "A", "sec-a", { sectionName, name })
- * to a canonical enum value from SECTION_ENUM, or null if not recognized.
- *
- * @param {string|Object} value
- * @returns {string|null}
- */
+// Resolves any section input (e.g. "SECTION_A", "Section A", "A", "sec-a", { sectionName, name })
+// to a canonical enum value from SECTION_ENUM, or null if not recognized.
 export function normalizeSectionName(value) {
   const raw =
     value && typeof value === 'object'
@@ -75,12 +60,7 @@ export function normalizeSectionName(value) {
   return SECTION_ENUM.find((name) => classKey(name) === key || classKey(SECTION_LABELS[name]) === key) || null;
 }
 
-/**
- * Formats a section enum value (e.g. "SECTION_A") for display (e.g. "Section A").
- *
- * @param {string} value
- * @returns {string}
- */
+// Formats a section enum value (e.g. "SECTION_A") for display (e.g. "Section A").
 export function formatSectionName(value) {
   if (!value) return '';
   if (/^all(?:[\s_]+sections?)?$/i.test(String(value).trim())) return 'All Sections';
@@ -110,12 +90,7 @@ export function gradeByValue(grades, value) {
   );
 }
 
-/**
- * Resolves a section string or object to a canonical { name, label, letter, standard } descriptor.
- *
- * @param {string|Object} value - Section enum name, display name, or letter (e.g., "SECTION_A", "Section A", "A").
- * @returns {{ name: string, label: string, letter: string, standard: boolean }|null}
- */
+// Resolves a section string or object to a canonical { name, label, letter, standard } descriptor.
 export function sectionByValue(value) {
   const raw =
     value && typeof value === 'object'
@@ -136,13 +111,7 @@ export function sectionByValue(value) {
   return null;
 }
 
-/**
- * Checks whether an enrollment or record belongs to the requested section.
- *
- * @param {string|Object|null} target - Requested section name or descriptor.
- * @param {Object|null} enrollment - Student enrollment or attendance record.
- * @returns {boolean}
- */
+// Checks whether an enrollment or record belongs to the requested section.
 export function sectionMatches(target, enrollment) {
   const resolvedTarget = sectionByValue(target);
   if (!resolvedTarget) return true;
@@ -155,13 +124,7 @@ export function sectionMatches(target, enrollment) {
   );
 }
 
-/**
- * Extracts and canonicalizes sectionName from request inputs.
- *
- * @param {string|Object} [sectionName]
- * @param {string} [classSection]
- * @returns {{ sectionName: string|undefined, resolved: Object|null }}
- */
+// Extracts and canonicalizes sectionName from request inputs.
 export function canonicalSectionDescriptor(sectionName, classSection) {
   const splitSection = String(classSection || '').split(/\s+[–—-]\s+/);
   const classSectionPart =

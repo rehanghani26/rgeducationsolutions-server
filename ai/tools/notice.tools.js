@@ -1,7 +1,5 @@
-/**
- * @file notice.tools.js
- * @description AI Tool definitions and executors for Notices/Announcements.
- */
+// File: notice.tools.js
+// AI Tool definitions and executors for Notices/Announcements.
 
 import * as noticeService from '../../services/noticeService.js';
 

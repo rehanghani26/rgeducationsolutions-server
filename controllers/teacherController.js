@@ -40,10 +40,8 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file teacherController.js
- * @description Controller for faculty teacher operations, credentials sync, and bulk actions.
- */
+// File: teacherController.js
+// Controller for faculty teacher operations, credentials sync, and bulk actions.
 
 async function teacherDirectoryProfiles(req, records) {
   const schedules = await readTeacherPeriods(req, records);
@@ -53,12 +51,7 @@ async function teacherDirectoryProfiles(req, records) {
   }));
 }
 
-/**
- * Retrieves paginated list of teachers.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves paginated list of teachers.
 export const getTeachers = async (req, res) => {
   try {
     const { page, limit, skip, sort, search, status } = parsePagination(
@@ -110,12 +103,7 @@ export const getTeachers = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a single teacher by ID or employeeId.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves a single teacher by ID or employeeId.
 export const getTeacherById = async (req, res) => {
   try {
     const teacher = await findTeacherProfile(req, req.params.id);
@@ -163,12 +151,7 @@ export const getTeacherFile = async (req, res) => {
   }
 };
 
-/**
- * Retrieves audit activity and login history for a teacher.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves audit activity and login history for a teacher.
 export const getTeacherActivity = async (req, res) => {
   try {
     const teacher = await findTeacherProfile(req, req.params.id);
@@ -194,12 +177,7 @@ export const getTeacherActivity = async (req, res) => {
   }
 };
 
-/**
- * Creates a new teacher record and companion user authentication account.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Creates a new teacher record and companion user authentication account.
 export const createTeacher = async (req, res) => {
   try {
     const { teacher, password } = await registerTeacher(req, req.body, { files: req.files });
@@ -237,12 +215,7 @@ export const deactivateTeacher = async (req, res) => {
   return updateTeacher(req, res);
 };
 
-/**
- * Resets teacher credentials.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Resets teacher credentials.
 export const resetTeacherPassword = async (req, res) => {
   try {
     const { id } = req.params;
@@ -289,12 +262,7 @@ export const resetTeacherPassword = async (req, res) => {
   }
 };
 
-/**
- * Deletes a teacher and companion User record.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Deletes a teacher and companion User record.
 export const deleteTeacher = async (req, res) => {
   try {
     const { id } = req.params;
@@ -343,12 +311,7 @@ export const deleteTeacher = async (req, res) => {
   }
 };
 
-/**
- * Bulk deletes multiple teachers.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Bulk deletes multiple teachers.
 export const bulkDeleteTeachers = async (req, res) => {
   try {
     const { ids = [] } = req.body;
@@ -396,12 +359,7 @@ export const bulkDeleteTeachers = async (req, res) => {
   }
 };
 
-/**
- * Exports teacher records in CSV format.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Exports teacher records in CSV format.
 export const exportTeachers = async (req, res) => {
   try {
     const records = checkFallback()
@@ -440,12 +398,7 @@ export const exportTeachers = async (req, res) => {
   }
 };
 
-/**
- * Retrieves teacher login credentials.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves teacher login credentials.
 export const getTeacherCredentials = async (req, res) => {
   try {
     const teacher = await findTeacherProfile(req, req.params.id);

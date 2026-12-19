@@ -4,9 +4,7 @@ import { FallbackDb } from './dbFallback.js';
 import { reconcileDueNoticesForSchool } from './noticeService.js';
 import { isSchedulerDatabaseUnavailable, runSchoolScheduledJob } from './schedulerSettingsService.js';
 
-/**
- * Discovers all schools with due scheduled or expiring notices and transitions them cleanly.
- */
+// Discovers all schools with due scheduled or expiring notices and transitions them cleanly.
 export async function runNoticeSchedulerTick({ now = new Date() } = {}) {
   if (isSchedulerDatabaseUnavailable()) return;
 

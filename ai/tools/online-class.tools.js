@@ -1,7 +1,5 @@
-/**
- * @file online-class.tools.js
- * @description AI Tool definitions and executors for the Online Classes module.
- */
+// File: online-class.tools.js
+// AI Tool definitions and executors for the Online Classes module.
 
 import OnlineClass from '../../models/OnlineClass.js';
 import { checkFallback } from '../../config/db.js';

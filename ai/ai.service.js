@@ -1,7 +1,5 @@
-/**
- * @file ai.service.js
- * @description Core AI Service — the agentic loop.
- */
+// File: ai.service.js
+// Core AI Service — the agentic loop.
 
 import { getProvider, getFallbackProvider, getProviderByName } from './providers/index.js';
 import { getAllToolDefinitions } from './tool.registry.js';
@@ -16,17 +14,7 @@ import { FallbackDb } from '../services/dbFallback.js';
 const MAX_TOOL_ITERATIONS = 6;
 const MAX_HISTORY_MESSAGES = 20; // Limit history sent to model to control token cost
 
-/**
- * Main AI chat function.
- *
- * @param {object} params
- * @param {string} params.userMessage - The user's latest message
- * @param {Array<{role:string,content:string}>} params.conversationHistory - Previous messages (user + assistant)
- * @param {object} params.user - Authenticated user (req.user)
- * @param {string} params.ip - Request IP address
- *
- * @returns {Promise<AiServiceResult>}
- */
+// Main AI chat function.
 export async function processAiChat({
   userMessage,
   conversationHistory = [],
@@ -259,10 +247,8 @@ export async function processAiChat({
 
 // ─── Provider call with failover ─────────────────────────────────────────────
 
-/**
- * Call the primary provider. If it fails and a fallback is configured,
- * try the fallback (only for safe calls — before any write tools execute).
- */
+// Call the primary provider. If it fails and a fallback is configured,
+// try the fallback (only for safe calls — before any write tools execute).
 async function callProviderWithFallback(messages, tools, preferredProvider = null) {
   let provider;
   try {
@@ -311,9 +297,3 @@ async function callProviderWithFallback(messages, tools, preferredProvider = nul
   }
 }
 
-/**
- * @typedef {object} AiServiceResult
- * @property {string} reply - Final text response from the AI
- * @property {Array<{tool: string, status: string, durationMs: number}>} toolCalls
- * @property {object|null} usage - Token usage stats
- */

@@ -1,7 +1,5 @@
-/**
- * @file exam.tools.js
- * @description AI Tool definitions and executors for the Exams module.
- */
+// File: exam.tools.js
+// AI Tool definitions and executors for the Exams module.
 
 import Exam from '../../models/Exam.js';
 import { checkFallback } from '../../config/db.js';

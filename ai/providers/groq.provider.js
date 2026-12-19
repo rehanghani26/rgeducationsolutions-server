@@ -1,11 +1,9 @@
-/**
- * @file groq.provider.js
- * @description Groq AI provider — uses the official groq-sdk.
- *
- * Env vars:
- *   GROQ_API_KEY  - required  (get from https://console.groq.com/keys)
- *   GROQ_MODEL    - optional, defaults to 'llama-3.3-70b-versatile'
- */
+// File: groq.provider.js
+// Groq AI provider — uses the official groq-sdk.
+//
+// Env vars:
+//   GROQ_API_KEY  - required  (get from https://console.groq.com/keys)
+//   GROQ_MODEL    - optional, defaults to 'llama-3.3-70b-versatile'
 
 import Groq from 'groq-sdk';
 import { AIProvider } from './base.provider.js';
@@ -26,10 +24,8 @@ export class GroqProvider extends AIProvider {
     this.model = process.env.GROQ_MODEL || DEFAULT_MODEL;
   }
 
-  /**
-   * Send messages with tool-calling support via groq-sdk.
-   * The SDK uses the same OpenAI-compatible format for tools and messages.
-   */
+  // Send messages with tool-calling support via groq-sdk.
+  // The SDK uses the same OpenAI-compatible format for tools and messages.
   async generateWithTools(messages, tools = [], options = {}) {
     const model = options.model || this.model;
 
@@ -90,10 +86,8 @@ export class GroqProvider extends AIProvider {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/**
- * Normalize tool parameter schema to standard JSON Schema (lowercase types).
- * Handles any Gemini-style uppercase types that may come from tool definitions.
- */
+// Normalize tool parameter schema to standard JSON Schema (lowercase types).
+// Handles any Gemini-style uppercase types that may come from tool definitions.
 function normalizeSchema(schema) {
   if (!schema || typeof schema !== 'object') {
     return { type: 'object', properties: {} };

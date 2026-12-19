@@ -31,19 +31,13 @@ import {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Ensure FallbackDb has an issuedCertificates collection initialized.
- */
+// Ensure FallbackDb has an issuedCertificates collection initialized.
 const ensureFallbackCertificates = () => {
   // Empty default - no hardcoded/seed certificates
 };
 
-/**
- * Generates a unique certificate number for the current year.
- * Format: CERT-{YEAR}-{000001} (6-digit zero-padded sequence)
- *
- * @returns {Promise<string>} Generated unique certificate identifier.
- */
+// Generates a unique certificate number for the current year.
+// Format: CERT-{YEAR}-{000001} (6-digit zero-padded sequence)
 const generateCertificateNumber = async () => {
   const year = new Date().getFullYear();
 
@@ -62,22 +56,12 @@ const generateCertificateNumber = async () => {
   return `CERT-${year}-${sequence}`;
 };
 
-/**
- * Generates a secure, opaque verification token.
- * Used in QR code URLs: /verify/certificate/{token}
- *
- * @returns {string} 64-character hexadecimal token.
- */
+// Generates a secure, opaque verification token.
+// Used in QR code URLs: /verify/certificate/{token}
 const generateVerificationToken = () => crypto.randomBytes(32).toString('hex');
 
-/**
- * Resolves recipient data from the database by type and ID.
- * Returns a normalized snapshot object regardless of recipient type.
- *
- * @param {'student'|'teacher'|'staff'} recipientType - Recipient type classifier.
- * @param {string} recipientId - Database identifier of recipient.
- * @returns {Promise<Object>} Resolved entity and normalized snapshot.
- */
+// Resolves recipient data from the database by type and ID.
+// Returns a normalized snapshot object regardless of recipient type.
 const resolveRecipient = async (recipientType, recipientId) => {
   if (checkFallback()) {
     if (recipientType === 'student') {
@@ -208,11 +192,9 @@ const resolveRecipient = async (recipientType, recipientId) => {
 
 // ─── Certificate Controllers ───────────────────────────────────────────────────
 
-/**
- * Issue a new individual institutional certificate.
- *
- * @route POST /api/v1/documents/certificates/issue
- */
+// Issue a new individual institutional certificate.
+//
+// Route: POST /api/v1/documents/certificates/issue
 
 async function certificatePlacement(req, recipientType, recipientId) {
   const scope = getAcademicScope();
@@ -323,11 +305,9 @@ export const issueCertificate = async (req, res) => {
   }
 };
 
-/**
- * Issue institutional certificates in bulk to multiple recipients.
- *
- * @route POST /api/v1/documents/certificates/bulk-issue
- */
+// Issue institutional certificates in bulk to multiple recipients.
+//
+// Route: POST /api/v1/documents/certificates/bulk-issue
 export const bulkIssueCertificates = async (req, res) => {
   try {
     const {
@@ -437,11 +417,9 @@ export const bulkIssueCertificates = async (req, res) => {
   }
 };
 
-/**
- * Retrieve paginated list of issued certificates with role-based filtering.
- *
- * @route GET /api/v1/documents/certificates
- */
+// Retrieve paginated list of issued certificates with role-based filtering.
+//
+// Route: GET /api/v1/documents/certificates
 export const getIssuedCertificates = async (req, res) => {
   try {
     const {
@@ -622,11 +600,9 @@ export const getIssuedCertificates = async (req, res) => {
   }
 };
 
-/**
- * Retrieve a specific issued certificate record by ID.
- *
- * @route GET /api/v1/documents/certificates/:id
- */
+// Retrieve a specific issued certificate record by ID.
+//
+// Route: GET /api/v1/documents/certificates/:id
 export const getIssuedCertificateById = async (req, res) => {
   try {
     if (checkFallback()) {
@@ -655,11 +631,9 @@ export const getIssuedCertificateById = async (req, res) => {
   }
 };
 
-/**
- * Revoke an active issued certificate.
- *
- * @route PATCH /api/v1/documents/certificates/:id/revoke
- */
+// Revoke an active issued certificate.
+//
+// Route: PATCH /api/v1/documents/certificates/:id/revoke
 export const revokeCertificate = async (req, res) => {
   try {
     const { revocationReason } = req.body;
@@ -724,11 +698,9 @@ export const revokeCertificate = async (req, res) => {
   }
 };
 
-/**
- * Verify a certificate public verification token or certificate number.
- *
- * @route GET /api/v1/documents/verify/:token
- */
+// Verify a certificate public verification token or certificate number.
+//
+// Route: GET /api/v1/documents/verify/:token
 export const verifyCertificate = async (req, res) => {
   try {
     const token = req.params.token;
@@ -812,11 +784,9 @@ export const verifyCertificate = async (req, res) => {
 
 // ─── Custom Template Controllers ───────────────────────────────────────────────
 
-/**
- * Retrieve active custom document templates.
- *
- * @route GET /api/v1/documents/templates/custom
- */
+// Retrieve active custom document templates.
+//
+// Route: GET /api/v1/documents/templates/custom
 export const getCustomTemplates = async (req, res) => {
   try {
     const { category } = req.query;
@@ -841,11 +811,9 @@ export const getCustomTemplates = async (req, res) => {
   }
 };
 
-/**
- * Create a new custom document layout template.
- *
- * @route POST /api/v1/documents/templates/custom
- */
+// Create a new custom document layout template.
+//
+// Route: POST /api/v1/documents/templates/custom
 export const createCustomTemplate = async (req, res) => {
   try {
     const { name, baseTemplateId, category, configuration } = req.body;
@@ -892,11 +860,9 @@ export const createCustomTemplate = async (req, res) => {
   }
 };
 
-/**
- * Update an existing custom document template.
- *
- * @route PUT /api/v1/documents/templates/custom/:id
- */
+// Update an existing custom document template.
+//
+// Route: PUT /api/v1/documents/templates/custom/:id
 export const updateCustomTemplate = async (req, res) => {
   try {
     const { name, configuration } = req.body;
@@ -937,11 +903,9 @@ export const updateCustomTemplate = async (req, res) => {
   }
 };
 
-/**
- * Soft delete (deactivate) a custom document template.
- *
- * @route DELETE /api/v1/documents/templates/custom/:id
- */
+// Soft delete (deactivate) a custom document template.
+//
+// Route: DELETE /api/v1/documents/templates/custom/:id
 export const deleteCustomTemplate = async (req, res) => {
   try {
     if (checkFallback()) {
@@ -1012,11 +976,9 @@ const DEFAULT_BUILTIN_TEMPLATES = {
   }
 };
 
-/**
- * Retrieve the active default document template configuration for a category.
- *
- * @route GET /api/v1/documents/templates/default/:category
- */
+// Retrieve the active default document template configuration for a category.
+//
+// Route: GET /api/v1/documents/templates/default/:category
 export const getDefaultTemplate = async (req, res) => {
   try {
     const category = req.params.category || 'student-id-card';
@@ -1123,11 +1085,9 @@ export const getDefaultTemplate = async (req, res) => {
   }
 };
 
-/**
- * Configure and designate an active institution-wide default template.
- *
- * @route POST /api/v1/documents/templates/default
- */
+// Configure and designate an active institution-wide default template.
+//
+// Route: POST /api/v1/documents/templates/default
 export const setDefaultTemplate = async (req, res) => {
   try {
     const { category, templateId, configuration, customTemplateId, name } = req.body;

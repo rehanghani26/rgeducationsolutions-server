@@ -130,10 +130,8 @@ async function getSecurityConfig(schoolId) {
   return { tenant, secCfg };
 }
 
-/**
- * Resolves only the school roles and user accounts that are permitted to review
- * password requests for `requesterRole` (matching RBAC + hierarchy rank rules).
- */
+// Resolves only the school roles and user accounts that are permitted to review
+// password requests for `requesterRole` (matching RBAC + hierarchy rank rules).
 async function resolveAuthorizedReviewers(schoolId, requesterRole, excludeUserIds = []) {
   const cleanRequesterRole = normalizeRole(requesterRole || 'student');
   const { roles = [] } = await listSchoolRolePermissions(schoolId);

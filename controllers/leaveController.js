@@ -46,13 +46,7 @@ import {
   sendError,
 } from '../utils/responseUtil.js';
 
-/**
- * Universal dynamic endpoint returning full leave history, pending requests, approval timeline, and stats.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Universal dynamic endpoint returning full leave history, pending requests, approval timeline, and stats.
 export const getApplicantLeaveProfile = async (req, res) => {
   try {
     const { id } = req.params;
@@ -185,13 +179,7 @@ export const getApplicantLeaveProfile = async (req, res) => {
   }
 };
 
-/**
- * Retrieves leave requests for the currently logged in user.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves leave requests for the currently logged in user.
 export const getMyLeaves = async (req, res) => {
   try {
     const userId = req.user?._id || req.user?.id;
@@ -223,13 +211,7 @@ export const getMyLeaves = async (req, res) => {
   }
 };
 
-/**
- * Central directory for administrators and faculty to view and filter leave applications.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Central directory for administrators and faculty to view and filter leave applications.
 export const getAllLeaves = async (req, res) => {
   try {
     const { page, limit, skip } = parsePagination(req.query);
@@ -356,13 +338,7 @@ export const getAllLeaves = async (req, res) => {
   }
 };
 
-/**
- * Submits a new leave request (self or on-behalf).
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Submits a new leave request (self or on-behalf).
 export const requestLeave = async (req, res) => {
   try {
     const {
@@ -486,13 +462,7 @@ export const requestLeave = async (req, res) => {
   }
 };
 
-/**
- * Reviews (approves or rejects) a leave application and synchronizes classroom attendance.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Reviews (approves or rejects) a leave application and synchronizes classroom attendance.
 export const reviewLeave = async (req, res) => {
   try {
     const id = req.params.id || req.params.leaveId;
@@ -609,13 +579,7 @@ export const reviewLeave = async (req, res) => {
   }
 };
 
-/**
- * Cancels a pending or approved leave application and rolls back synced attendance.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Cancels a pending or approved leave application and rolls back synced attendance.
 export const cancelLeave = async (req, res) => {
   try {
     const { id } = req.params;
@@ -694,13 +658,7 @@ export const cancelLeave = async (req, res) => {
   }
 };
 
-/**
- * Returns approved leaves active on a specific date for roster pre-marking.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Returns approved leaves active on a specific date for roster pre-marking.
 export const getActiveLeavesOnDate = async (req, res) => {
   try {
     const { date, className, sectionName, classRoomId, type = 'student' } = req.query;

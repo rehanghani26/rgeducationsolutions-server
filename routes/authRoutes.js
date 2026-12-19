@@ -20,78 +20,58 @@ import {
 
 const router = express.Router();
 
-/**
- * @route   GET /api/v1/auth/school-check
- * @route   POST /api/v1/auth/school-check
- * @desc    Verify school details and active/suspended status before user login
- * @access  Public
- */
+// Route: GET /api/v1/auth/school-check
+// Route: POST /api/v1/auth/school-check
+// Verify school details and active/suspended status before user login
+// Access: Public
 router.get('/school-check', checkSchoolStatus);
 router.post('/school-check', checkSchoolStatus);
 
-/**
- * @route   POST /api/v1/auth/forgot-password
- * @desc    Public student and staff password reset
- * @access  Public
- */
+// Route: POST /api/v1/auth/forgot-password
+// Public student and staff password reset
+// Access: Public
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', forgotPassword);
 
-/**
- * @route   GET /api/v1/auth/setup-status
- * @desc    Check whether system needs initial super admin setup
- * @access  Public
- */
+// Route: GET /api/v1/auth/setup-status
+// Check whether system needs initial super admin setup
+// Access: Public
 router.get('/setup-status', getSetupStatus);
 router.get('/has-users', getSetupStatus);
 
-/**
- * @route   POST /api/v1/auth/send-otp
- * @desc    Send OTP to verify super admin email on setup
- * @access  Public
- */
+// Route: POST /api/v1/auth/send-otp
+// Send OTP to verify super admin email on setup
+// Access: Public
 router.post('/send-otp', sendSetupOtp);
 
-/**
- * @route   POST /api/v1/auth/verify-otp
- * @desc    Verify OTP and activate initial super admin
- * @access  Public
- */
+// Route: POST /api/v1/auth/verify-otp
+// Verify OTP and activate initial super admin
+// Access: Public
 router.post('/verify-otp', verifySetupOtp);
 
-/**
- * @route   POST /api/v1/auth/login
- * @desc    Authenticate user and get access token
- * @access  Public
- */
+// Route: POST /api/v1/auth/login
+// Authenticate user and get access token
+// Access: Public
 router.post('/login', login);
 
-/**
- * @route   POST /api/v1/auth/signup
- * @desc    Super Admin institution setup registration
- * @access  Public
- */
+// Route: POST /api/v1/auth/signup
+// Super Admin institution setup registration
+// Access: Public
 router.post('/signup', signup);
 
-/**
- * @route   POST /api/v1/auth/logout
- * @desc    Invalidate refresh token and clear cookie
- * @access  Public
- */
+// Route: POST /api/v1/auth/logout
+// Invalidate refresh token and clear cookie
+// Access: Public
 router.post('/logout', logout);
 
-/**
- * @route   POST /api/v1/auth/refresh
- * @desc    Rotate access and refresh tokens
- * @access  Public
- */
+// Route: POST /api/v1/auth/refresh
+// Rotate access and refresh tokens
+// Access: Public
 router.post('/refresh', refresh);
 
-/**
- * @route   GET /api/v1/auth/me
- * @desc    Get currently authenticated user profile
- * @access  Private
- */
+// Route: GET /api/v1/auth/me
+// Get currently authenticated user profile
+// Access: Private
 router.get('/me', authenticateAccount, getMe);
 
 export default router;

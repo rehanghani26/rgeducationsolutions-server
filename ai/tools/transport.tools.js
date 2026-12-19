@@ -1,7 +1,5 @@
-/**
- * @file transport.tools.js
- * @description AI Tool definitions and executors for the Transport module (read-only).
- */
+// File: transport.tools.js
+// AI Tool definitions and executors for the Transport module (read-only).
 
 import Transport from '../../models/Transport.js';
 import { checkFallback } from '../../config/db.js';

@@ -1,8 +1,6 @@
 import { saveSchoolSettings, schoolAddress } from '../../services/schoolSettingsService.js';
-/**
- * @file settings.tools.js
- * @description AI Tool definitions and executors for School Settings & Class Syllabus (Books, Subjects, Curriculum).
- */
+// File: settings.tools.js
+// AI Tool definitions and executors for School Settings & Class Syllabus (Books, Subjects, Curriculum).
 
 import Setting from '../../models/Setting.js';
 import { checkFallback } from '../../config/db.js';

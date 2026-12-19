@@ -16,17 +16,10 @@ import {
   sendSuccess,
 } from "../utils/responseUtil.js";
 
-/**
- * @file auditLogController.js
- * @description Controller for audit logs, login histories, and entity activity tracking.
- */
+// File: auditLogController.js
+// Controller for audit logs, login histories, and entity activity tracking.
 
-/**
- * Retrieves paginated audit logs with search and filtering.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves paginated audit logs with search and filtering.
 export const getLogs = async (req, res) => {
   try {
     const { page, limit, skip, search } = parsePagination(req.query);
@@ -75,12 +68,7 @@ export const getLogs = async (req, res) => {
   }
 };
 
-/**
- * Retrieves user login history.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves user login history.
 export const getLoginHistory = async (req, res) => {
   try {
     const { userId } = req.params;
@@ -107,12 +95,7 @@ export const getLoginHistory = async (req, res) => {
   }
 };
 
-/**
- * Retrieves activity logs for a specific module record.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves activity logs for a specific module record.
 export const getRecordActivity = async (req, res) => {
   try {
     const { module, recordId } = req.params;

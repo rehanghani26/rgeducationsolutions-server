@@ -1,7 +1,5 @@
-/**
- * @file inventory.tools.js
- * @description AI Tool definitions and executors for the Inventory module.
- */
+// File: inventory.tools.js
+// AI Tool definitions and executors for the Inventory module.
 
 import Inventory from '../../models/Inventory.js';
 import { checkFallback } from '../../config/db.js';

@@ -1,11 +1,9 @@
 import crypto from 'crypto';
 
-/**
- * @file snsService.js
- * @description AWS SNS adapter using AWS Signature Version 4 over HTTPS Query API.
- * Supports SMS alerts, SNS Mobile Push Platform Endpoints (FCM/APNs), and Topics
- * using the existing AWS IAM credentials without requiring extra SDK packages.
- */
+// File: snsService.js
+// AWS SNS adapter using AWS Signature Version 4 over HTTPS Query API.
+// Supports SMS alerts, SNS Mobile Push Platform Endpoints (FCM/APNs), and Topics
+// using the existing AWS IAM credentials without requiring extra SDK packages.
 
 const SNS_API_VERSION = '2010-03-31';
 
@@ -57,10 +55,8 @@ export const getSnsStatus = (schoolSettings = null) => {
   };
 };
 
-/**
- * Normalizes a phone number to E.164 format.
- * Defaults 10-digit Indian mobile numbers to +91 unless SNS_DEFAULT_COUNTRY_CODE is overridden.
- */
+// Normalizes a phone number to E.164 format.
+// Defaults 10-digit Indian mobile numbers to +91 unless SNS_DEFAULT_COUNTRY_CODE is overridden.
 export const normalizePhoneNumber = (rawPhone) => {
   const raw = String(rawPhone || '').trim();
   if (!raw) return '';
@@ -110,9 +106,7 @@ const extractXmlTag = (xml, tag) => {
   return match ? decodeXmlEntities(match[1].trim()) : '';
 };
 
-/**
- * Executes a signed AWS SNS Query API request.
- */
+// Executes a signed AWS SNS Query API request.
 async function callSnsApi(params) {
   const { region, accessKeyId, secretAccessKey, sessionToken } = getAwsConfig();
   if (!region || !accessKeyId || !secretAccessKey) {
@@ -198,9 +192,7 @@ async function callSnsApi(params) {
   return text;
 }
 
-/**
- * Send an SMS message via AWS SNS.
- */
+// Send an SMS message via AWS SNS.
 export async function sendSms({
   phoneNumber,
   message,
@@ -255,9 +247,7 @@ export async function sendSms({
   }
 }
 
-/**
- * Register a mobile device push token (FCM/APNs) as an AWS SNS Platform Endpoint.
- */
+// Register a mobile device push token (FCM/APNs) as an AWS SNS Platform Endpoint.
 export async function registerPlatformEndpoint({
   token,
   platformApplicationArn,
@@ -309,9 +299,7 @@ export async function registerPlatformEndpoint({
   }
 }
 
-/**
- * Publish a push notification directly to an AWS SNS Mobile Platform Endpoint ARN.
- */
+// Publish a push notification directly to an AWS SNS Mobile Platform Endpoint ARN.
 export async function publishToEndpoint({
   endpointArn,
   title,
@@ -375,9 +363,7 @@ export async function publishToEndpoint({
   }
 }
 
-/**
- * Publish an alert to an AWS SNS Topic ARN (useful for future broadcast channels).
- */
+// Publish an alert to an AWS SNS Topic ARN (useful for future broadcast channels).
 export async function publishToTopic({ topicArn, subject = '', message }) {
   if (!topicArn || !isSnsConfigured()) {
     return { success: false, skipped: true, error: 'Topic ARN or AWS SNS missing.' };

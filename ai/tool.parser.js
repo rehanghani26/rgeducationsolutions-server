@@ -1,26 +1,19 @@
-/**
- * @file tool.parser.js
- * @description Extracts structured tool calls from raw LLM text responses.
- *
- * Handles models (such as reasoning models or text-only completions) that emit
- * tool calls as JSON in their textual output instead of OpenAI structured tool_calls.
- *
- * Supported formats:
- *   1. Plain JSON: {"tool": "getStudents", "arguments": {}}
- *   2. OpenAI style: {"name": "getStudents", "arguments": {}}
- *   3. Wrapped in tool_calls: {"tool_calls": [{"name": "getStudents", "arguments": {}}]}
- *   4. Markdown code blocks: ```json\n{"tool": "getStudents", "arguments": {}}\n```
- *   5. JSON arrays: [{"tool": "getStudents", "arguments": {}}]
- */
+// File: tool.parser.js
+// Extracts structured tool calls from raw LLM text responses.
+//
+// Handles models (such as reasoning models or text-only completions) that emit
+// tool calls as JSON in their textual output instead of OpenAI structured tool_calls.
+//
+// Supported formats:
+//   1. Plain JSON: {"tool": "getStudents", "arguments": {}}
+//   2. OpenAI style: {"name": "getStudents", "arguments": {}}
+//   3. Wrapped in tool_calls: {"tool_calls": [{"name": "getStudents", "arguments": {}}]}
+//   4. Markdown code blocks: ```json\n{"tool": "getStudents", "arguments": {}}\n```
+//   5. JSON arrays: [{"tool": "getStudents", "arguments": {}}]
 
 import { isToolRegistered, resolveToolName } from './tool.registry.js';
 
-/**
- * Parses text and returns an array of valid tool calls, or an empty array if none found.
- *
- * @param {string} text - Raw model text
- * @returns {Array<{id: string, name: string, arguments: object}>}
- */
+// Parses text and returns an array of valid tool calls, or an empty array if none found.
 export function parseTextToolCalls(text) {
   if (!text || typeof text !== 'string') return [];
 

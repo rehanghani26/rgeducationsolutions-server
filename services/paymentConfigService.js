@@ -599,11 +599,9 @@ function haversineKm(a, b) {
   return roundMoney(2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h))));
 }
 
-/**
- * Deterministic 4-layer Transport Fare Resolution Engine.
- * Priority: Stop Override -> Area/Zone -> Distance Slab -> Route Default -> Global Fallback
- * Followed by: Vehicle Override / Vehicle Type Adjustment -> Trip Direction (Round-Trip vs One-Way).
- */
+// Deterministic 4-layer Transport Fare Resolution Engine.
+// Priority: Stop Override -> Area/Zone -> Distance Slab -> Route Default -> Global Fallback
+// Followed by: Vehicle Override / Vehicle Type Adjustment -> Trip Direction (Round-Trip vs One-Way).
 export function resolveTransportFare(
   config = {},
   { route = null, stopId = '', vehicle = null, direction = 'round_trip', campusLocation = null } = {}

@@ -1,8 +1,6 @@
 import { getAcademicScope } from '../../utils/academicScope.js';
-/**
- * @file result.tools.js
- * @description AI Tool definitions and executors for Results, Marksheets, and Grade Analytics.
- */
+// File: result.tools.js
+// AI Tool definitions and executors for Results, Marksheets, and Grade Analytics.
 
 import Result from '../../models/Result.js';
 import Exam from '../../models/Exam.js';

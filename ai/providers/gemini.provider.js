@@ -1,14 +1,12 @@
-/**
- * @file gemini.provider.js
- * @description Google Gemini AI provider implementation.
- *
- * Uses the official @google/generative-ai SDK with function-calling support.
- * Normalizes responses to the same internal format as GroqProvider.
- *
- * Env vars:
- *   GEMINI_API_KEY  - required
- *   GEMINI_MODEL    - optional, defaults to 'gemini-1.5-flash'
- */
+// File: gemini.provider.js
+// Google Gemini AI provider implementation.
+//
+// Uses the official @google/generative-ai SDK with function-calling support.
+// Normalizes responses to the same internal format as GroqProvider.
+//
+// Env vars:
+//   GEMINI_API_KEY  - required
+//   GEMINI_MODEL    - optional, defaults to 'gemini-1.5-flash'
 
 import { AIProvider } from './base.provider.js';
 import { trackProviderUsage } from '../../services/platformUsageService.js';
@@ -16,10 +14,8 @@ import { trackProviderUsage } from '../../services/platformUsageService.js';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const DEFAULT_MODEL = 'gemini-2.0-flash';
 
-/**
- * Pick the correct API version for a given Gemini model.
- * Experimental/preview models use v1beta; everything else uses v1.
- */
+// Pick the correct API version for a given Gemini model.
+// Experimental/preview models use v1beta; everything else uses v1.
 function getApiVersion(modelName) {
   const expPatterns = ['exp', 'preview', 'thinking', 'latest'];
   return expPatterns.some((p) => modelName.includes(p)) ? 'v1beta' : 'v1';
@@ -43,10 +39,8 @@ export class GeminiProvider extends AIProvider {
     this.modelName = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   }
 
-  /**
-   * Send messages with tool-calling support using native fetch.
-   * Gemini uses functionDeclarations and contents payload format.
-   */
+  // Send messages with tool-calling support using native fetch.
+  // Gemini uses functionDeclarations and contents payload format.
   async generateWithTools(messages, tools = [], options = {}) {
     const modelName = options.model || this.modelName;
 
@@ -167,14 +161,12 @@ export class GeminiProvider extends AIProvider {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/**
- * Convert our internal message array to Gemini's chat format.
- * - system messages      → systemInstruction (separate config field)
- * - user/assistant text  → history with text parts
- * - assistant tool_calls → history with functionCall parts (Gemini format)
- * - tool results         → history with functionResponse parts
- * - last user message    → extracted separately for the current turn
- */
+// Convert our internal message array to Gemini's chat format.
+// - system messages      → systemInstruction (separate config field)
+// - user/assistant text  → history with text parts
+// - assistant tool_calls → history with functionCall parts (Gemini format)
+// - tool results         → history with functionResponse parts
+// - last user message    → extracted separately for the current turn
 function convertMessagesToGemini(messages) {
   let systemInstruction = '';
   const geminiHistory = [];
@@ -244,10 +236,8 @@ function safeParseArgs(args) {
   try { return JSON.parse(args); } catch { return {}; }
 }
 
-/**
- * Normalize a tool parameter schema to Gemini's format.
- * Gemini expects uppercase type strings: STRING, NUMBER, OBJECT, ARRAY, BOOLEAN.
- */
+// Normalize a tool parameter schema to Gemini's format.
+// Gemini expects uppercase type strings: STRING, NUMBER, OBJECT, ARRAY, BOOLEAN.
 function normalizeGeminiSchema(schema) {
   if (!schema || typeof schema !== 'object') {
     return { type: 'OBJECT', properties: {} };

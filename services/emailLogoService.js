@@ -92,10 +92,8 @@ async function readManagedLogoBuffer(reference) {
   return null;
 }
 
-/**
- * Resolves a school logo reference into an email-safe image source (`data:` URI for preview,
- * `cid:` inline attachment or public `https://` URL for SMTP delivery).
- */
+// Resolves a school logo reference into an email-safe image source (`data:` URI for preview,
+// `cid:` inline attachment or public `https://` URL for SMTP delivery).
 export async function resolveEmailLogo({ schoolLogo = '', forPreview = false } = {}) {
   const raw = String(schoolLogo || '').trim();
   if (!raw) return { src: '', attachment: null, hasLogo: false };

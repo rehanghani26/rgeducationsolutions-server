@@ -1,7 +1,5 @@
-/**
- * @file fee.tools.js
- * @description AI Tool definitions and executors for the Fees/Finance module.
- */
+// File: fee.tools.js
+// AI Tool definitions and executors for the Fees/Finance module.
 
 import Fee from '../../models/Fee.js';
 import Student from '../../models/Student.js';

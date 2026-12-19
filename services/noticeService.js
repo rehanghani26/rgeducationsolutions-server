@@ -187,10 +187,8 @@ function generateNoticeCode() {
   return `NTC-${year}-${rand}`;
 }
 
-/**
- * Atomically transitions due scheduled notices -> published (+ dispatches notifications)
- * and expired published notices -> expired for a given school.
- */
+// Atomically transitions due scheduled notices -> published (+ dispatches notifications)
+// and expired published notices -> expired for a given school.
 export async function reconcileDueNoticesForSchool(schoolId, { now = new Date() } = {}) {
   const cleanSchool = String(schoolId || '').trim().toUpperCase();
   if (!cleanSchool) return { published: 0, expired: 0 };
@@ -502,9 +500,7 @@ export function serializeNotice(notice, caps, { includeAnalytics = false } = {})
   };
 }
 
-/**
- * Lists all built-in and custom roles for the tenant, plus preset audience groups.
- */
+// Lists all built-in and custom roles for the tenant, plus preset audience groups.
 export async function getNoticeRolesCatalog(req) {
   const schoolId = getSchoolId(req);
   let customRows = [];
@@ -588,9 +584,7 @@ export async function getNoticeRolesCatalog(req) {
   };
 }
 
-/**
- * Lists notices filtered by role, access scope, status, category, priority, date range, and search.
- */
+// Lists notices filtered by role, access scope, status, category, priority, date range, and search.
 export async function listNotices(req, query = {}) {
   const caps = await resolveNoticeCapabilities(req);
 
@@ -759,12 +753,10 @@ export async function listNotices(req, query = {}) {
   };
 }
 
-/**
- * Returns chronological timeline events across accessible notices.
- * - Admins / Notice Managers see full lifecycle activity across all roles (or filtered role).
- * - Non-admin readers (e.g., students, staff) see ONLY published notices targeted to their role or 'all',
- *   without internal admin activity (no dispatch counts, creation logs, drafts, or archives).
- */
+// Returns chronological timeline events across accessible notices.
+// - Admins / Notice Managers see full lifecycle activity across all roles (or filtered role).
+// - Non-admin readers (e.g., students, staff) see ONLY published notices targeted to their role or 'all',
+//   without internal admin activity (no dispatch counts, creation logs, drafts, or archives).
 export async function getNoticeTimeline(req, query = {}) {
   const caps = await resolveNoticeCapabilities(req);
   const requestedView = String(query.view || 'board').toLowerCase();

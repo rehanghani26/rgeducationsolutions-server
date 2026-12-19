@@ -1,16 +1,14 @@
-/**
- * @file tool.registry.js
- * @description Central AI Tool Registry.
- *
- * This file is the single place to register all AI tools.
- * Adding a new tool requires:
- *   1. Create server/ai/tools/yourmodule.tools.js
- *   2. Import its definitions and executors here
- *   3. Spread them into the registry
- *
- * The rest of the system (tool.executor.js, ai.service.js) never
- * needs to change when new tools are added.
- */
+// File: tool.registry.js
+// Central AI Tool Registry.
+//
+// This file is the single place to register all AI tools.
+// Adding a new tool requires:
+//   1. Create server/ai/tools/yourmodule.tools.js
+//   2. Import its definitions and executors here
+//   3. Spread them into the registry
+//
+// The rest of the system (tool.executor.js, ai.service.js) never
+// needs to change when new tools are added.
 
 import { studentToolDefinitions, studentToolExecutors } from './tools/student.tools.js';
 import { attendanceToolDefinitions, attendanceToolExecutors } from './tools/attendance.tools.js';
@@ -36,11 +34,8 @@ import { permitsTool } from './tools/roleToolAccess.js';
 
 // ─── Combined Definitions (schema for the AI model) ──────────────────────────
 
-/**
- * All tool definitions — passed to the AI provider on each request.
- * The AI selects tools from this list based on user intent.
- * @type {Array<{name: string, description: string, parameters: object}>}
- */
+// All tool definitions — passed to the AI provider on each request.
+// The AI selects tools from this list based on user intent.
 export const ALL_TOOL_DEFINITIONS = [
   ...workspaceDefinitions,
   ...studentToolDefinitions,
@@ -66,10 +61,7 @@ export const ALL_TOOL_DEFINITIONS = [
 
 // ─── Combined Executors (implementation functions) ────────────────────────────
 
-/**
- * All tool executor functions — keyed by tool name.
- * @type {Record<string, Function>}
- */
+// All tool executor functions — keyed by tool name.
 const ALL_EXECUTORS = {
   ...workspaceExecutors,
   ...studentToolExecutors,
@@ -125,41 +117,27 @@ const APPROVED_TOOLS = new Set(Object.keys(ALL_EXECUTORS));
 
 // ─── Registry API ─────────────────────────────────────────────────────────────
 
-/**
- * Check if a tool name is registered and safe to execute (supports aliases).
- * @param {string} toolName
- * @returns {boolean}
- */
+// Check if a tool name is registered and safe to execute (supports aliases).
 export function isToolRegistered(toolName) {
   if (!toolName) return false;
   const resolved = resolveToolName(toolName);
   return APPROVED_TOOLS.has(resolved);
 }
 
-/**
- * Get the executor function for a registered tool (supports aliases).
- * Returns null if the tool is not registered.
- * @param {string} toolName
- * @returns {Function|null}
- */
+// Get the executor function for a registered tool (supports aliases).
+// Returns null if the tool is not registered.
 export function getToolExecutor(toolName) {
   if (!toolName) return null;
   const resolved = resolveToolName(toolName);
   return ALL_EXECUTORS[resolved] || null;
 }
 
-/**
- * Get all registered tool names (for logging/debugging).
- * @returns {string[]}
- */
+// Get all registered tool names (for logging/debugging).
 export function getRegisteredToolNames() {
   return [...APPROVED_TOOLS];
 }
 
-/**
- * Get all tool definitions for the AI provider.
- * @returns {Array}
- */
+// Get all tool definitions for the AI provider.
 export function getAllToolDefinitions(user, policy) {
   return ALL_TOOL_DEFINITIONS.filter(({ name }) => permitsTool(name, user, policy));
 }

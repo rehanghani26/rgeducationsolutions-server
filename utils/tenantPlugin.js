@@ -1,10 +1,8 @@
 import tenantContext from "./tenantContext.js";
 
-/**
- * @file tenantPlugin.js
- * @description Global Mongoose plugin for single-database, shared-collection multi-tenancy.
- * Injects mandatory schoolId field and automatically enforces tenant query/mutation scoping.
- */
+// File: tenantPlugin.js
+// Global Mongoose plugin for single-database, shared-collection multi-tenancy.
+// Injects mandatory schoolId field and automatically enforces tenant query/mutation scoping.
 
 export const tenantPlugin = (schema, options = {}) => {
   // Check if collection is platform or global master

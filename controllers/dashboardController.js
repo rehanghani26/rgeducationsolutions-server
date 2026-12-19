@@ -56,17 +56,10 @@ export async function getCampusOverview(req, res) {
   }
 }
 
-/**
- * @file dashboardController.js
- * @description Role-aware metrics, analytical KPIs, and charts for executive, faculty, and student dashboards.
- */
+// File: dashboardController.js
+// Role-aware metrics, analytical KPIs, and charts for executive, faculty, and student dashboards.
 
-/**
- * Retrieves role-based statistics (Admin, Faculty, Student).
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves role-based statistics (Admin, Faculty, Student).
 export const getStats = async (req, res) => {
   try {
     let stats = {};
@@ -445,12 +438,7 @@ export const getStats = async (req, res) => {
   }
 };
 
-/**
- * Retrieves dynamic charts and trend data.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves dynamic charts and trend data.
 export const getCharts = async (req, res) => {
   try {
     const { role, id, profileId } = req.user;
@@ -618,12 +606,7 @@ export const getCharts = async (req, res) => {
   }
 };
 
-/**
- * Retrieves aggregate analytical telemetry on student enrollments, attendance averages, and gender stats.
- *
- * @param {import('express').Request} req - Express request
- * @param {import('express').Response} res - Express response
- */
+// Retrieves aggregate analytical telemetry on student enrollments, attendance averages, and gender stats.
 export const getStudentsAnalytics = async (req, res) => {
   try {
     let totalStudents = 0;

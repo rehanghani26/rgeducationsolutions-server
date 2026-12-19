@@ -5,10 +5,8 @@ import { fileURLToPath } from "url";
 import { academicCollections, academicFields, getAcademicScope } from "../utils/academicScope.js";
 import tenantContext from "../utils/tenantContext.js";
 
-/**
- * @file dbFallback.js
- * @description Local persistent in-memory JSON database engine for resilient offline fallback operation.
- */
+// File: dbFallback.js
+// Local persistent in-memory JSON database engine for resilient offline fallback operation.
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,9 +90,7 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-/**
- * Loads persisted fallback database state from JSON disk storage.
- */
+// Loads persisted fallback database state from JSON disk storage.
 const loadData = () => {
   try {
     if (fs.existsSync(DATA_FILE)) {
@@ -168,9 +164,7 @@ const loadData = () => {
   }
 };
 
-/**
- * Persists fallback database state to disk.
- */
+// Persists fallback database state to disk.
 const saveData = () => {
   revision += 1;
   try {
@@ -182,9 +176,7 @@ const saveData = () => {
 
 loadData();
 
-/**
- * Generic synchronous CRUD operations for fallback collections.
- */
+// Generic synchronous CRUD operations for fallback collections.
 function matchesAcademicScope(collection, record) {
   if (!academicCollections[collection]) return true;
   const scope = getAcademicScope();

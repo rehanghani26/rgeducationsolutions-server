@@ -11,12 +11,10 @@ import { studentAccessError } from "../utils/studentStatus.js";
 import { getSubscriptionAccess } from '../services/accountSubscriptionService.js';
 import { findSchoolAccess, isSchoolHeld, matchesSchool, sendSchoolHold } from '../services/schoolAccessService.js';
 
-/**
- * @file auth.js
- * @description Centralized multi-tenant authentication middleware.
- * Generates and verifies JWT tokens embedding { userId, schoolId, role }.
- * Attaches authenticated tenant context to req and tenantContext AsyncLocalStorage.
- */
+// File: auth.js
+// Centralized multi-tenant authentication middleware.
+// Generates and verifies JWT tokens embedding { userId, schoolId, role }.
+// Attaches authenticated tenant context to req and tenantContext AsyncLocalStorage.
 
 const getJwtSecret = () =>
   process.env.JWT_SECRET || "super_secret_jwt_access_key_ChangeMe";
@@ -27,13 +25,7 @@ const getJwtRefreshSecret = () =>
 export const verifyAccessToken = (token) => jwt.verify(token, getJwtSecret());
 export const verifyRefreshToken = (token) => jwt.verify(token, getJwtRefreshSecret());
 
-/**
- * Generates access and refresh JWT tokens containing userId, schoolId, and role.
- *
- * @param {Object} user - User document or fallback record.
- * @param {Object} [school=null] - School tenant metadata.
- * @returns {{ accessToken: string, refreshToken: string }} Token pair.
- */
+// Generates access and refresh JWT tokens containing userId, schoolId, and role.
 export const generateTokens = (user, school = null) => {
   const schoolId =
     user.schoolId ||
@@ -61,15 +53,9 @@ export const generateTokens = (user, school = null) => {
   return { accessToken, refreshToken };
 };
 
-/**
- * Middleware that protects routes by verifying Bearer JWT tokens.
- * Validates user, extracts userId, schoolId, and role, and wraps downstream handlers
- * within tenantContext AsyncLocalStorage for automatic query scoping.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @param {import('express').NextFunction} next - Express next middleware callback.
- */
+// Middleware that protects routes by verifying Bearer JWT tokens.
+// Validates user, extracts userId, schoolId, and role, and wraps downstream handlers
+// within tenantContext AsyncLocalStorage for automatic query scoping.
 export const protect = (req, res, next) => authenticate(req, res, next, true);
 export const authenticateAccount = (req, res, next) => authenticate(req, res, next, false);
 

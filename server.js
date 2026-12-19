@@ -1,8 +1,7 @@
 // 1. Node.js built-in modules
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 // 2. External packages
 import cookieParser from 'cookie-parser';
@@ -15,20 +14,23 @@ import morgan from 'morgan';
 // 3. Configuration
 import { connectDB, getDbState, reconnectDB } from './config/db.js';
 
-// 5. Middleware
+// 4. Middleware
 import { auditMiddleware } from './middleware/auditLog.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { tenantMiddleware } from './middleware/tenant.js';
 import { collectApiUsage } from './middleware/platformUsage.js';
-import { startUsageCollection } from './services/platformUsageService.js';
-import tenantContext from './utils/tenantContext.js';
-import { startScheduler, stopScheduler } from './services/schedulerService.js';
-import { getPublicGatewayStatus } from './services/cashfreeService.js';
+import { tenantMiddleware } from './middleware/tenant.js';
+
+// 5. Controllers & Services
 import { verifyReceiptPublic } from './controllers/financeController.js';
 import { subscriptionWebhook } from './controllers/subscriptionController.js';
-import subscriptionRoutes from './routes/subscriptionRoutes.js';
+import { getPublicGatewayStatus } from './services/cashfreeService.js';
+import { startUsageCollection } from './services/platformUsageService.js';
+import { startScheduler, stopScheduler } from './services/schedulerService.js';
 
-// 8. Other internal modules (Routes)
+// 6. Utilities
+import tenantContext from './utils/tenantContext.js';
+
+// 7. Routes
 import adminRoutes from './routes/adminRoutes.js';
 import aiRoutes from './ai/ai.routes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
@@ -41,13 +43,13 @@ import dashboardRoutes from './routes/dashboardRoutes.js';
 import documentRoutes from './routes/documentRoutes.js';
 import erpRoutes from './routes/erpRoutes.js';
 import examRoutes from './routes/examRoutes.js';
-import financeRoutes from './routes/financeRoutes.js';
 import fileRoutes from './routes/fileRoutes.js';
+import financeRoutes from './routes/financeRoutes.js';
 import homeworkRoutes from './routes/homeworkRoutes.js';
 import inventoryRoutes from './routes/inventoryRoutes.js';
 import leaveRoutes from './routes/leaveRoutes.js';
-import notificationRoutes from './routes/notificationRoutes.js';
 import noticeRoutes from './routes/noticeRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
 import onlineClassRoutes from './routes/onlineClassRoutes.js';
 import payrollRoutes from './routes/payrollRoutes.js';
 import periodRoutes from './routes/periodRoutes.js';
@@ -58,22 +60,35 @@ import roleAccessRoutes from './routes/roleAccessRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import setupRoutes from './routes/setupRoutes.js';
 import studentRoutes from './routes/studentRoutes.js';
+import subscriptionRoutes from './routes/subscriptionRoutes.js';
 import syllabusRoutes from './routes/syllabusRoutes.js';
 import teacherRoutes from './routes/teacherRoutes.js';
-import userRoutes from './routes/userRoutes.js';
 import usageRoutes from './routes/usageRoutes.js';
+import userRoutes from './routes/userRoutes.js';
 import vendorRoutes from './routes/vendorRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Setup environment configurations
+// Load environment variables from server/.env.
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Apply global middlewares
+// Reads deployment metadata from `.deploy-meta.json` when available.
+function readDeployMetadata() {
+  try {
+    const metaPath = path.join(__dirname, '.deploy-meta.json');
+    if (!fs.existsSync(metaPath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Global middleware configuration.
 app.use(
   helmet({
     contentSecurityPolicy: false, // Allow easy integration in development
@@ -103,9 +118,10 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cookieParser());
 app.use(morgan('dev'));
 
+// Block direct HTTP access to the local fallback database file.
 app.use('/uploads/fallback_db.json', (_req, res) => res.sendStatus(404));
 
-// Serve uploads folder as static with inline display support for PDFs and images
+// Serve uploads folder as static with inline display support for PDFs and images.
 app.use(
   '/uploads',
   express.static(path.join(__dirname, 'uploads'), {
@@ -121,13 +137,12 @@ app.use(
   })
 );
 
-// Connect database
+// Connect database and start background services/scheduler.
 connectDB();
 startUsageCollection();
 startScheduler();
-// Start all school background jobs through the shared scheduler.
 
-// Automatic cleanup of corrupted student records from failed raw binary xlsx imports
+// Automatic cleanup of corrupted student records from failed raw binary xlsx imports.
 setTimeout(async () => {
   try {
     const { cleanCorruptedStudents } = await import('./controllers/studentController.js');
@@ -140,7 +155,7 @@ setTimeout(async () => {
   }
 }, 3000);
 
-// Global response middleware: ensures schoolId is automatically attached to all API JSON responses
+// Global response middleware: attaches schoolId to JSON responses when absent.
 app.use((req, res, next) => {
   const originalJson = res.json.bind(res);
   res.json = function (body) {
@@ -181,86 +196,61 @@ app.use((req, res, next) => {
   next();
 });
 
-// Audit logging for authenticated API requests
+// Audit logging for authenticated API requests.
 app.use('/api/v1', auditMiddleware);
 
-// Super Admin API routes (bypass tenant requirements)
+// Super Admin API routes (bypass tenant requirements).
 app.use('/api/v1/admin', adminRoutes);
 
-// Public / S2S Cashfree Payment Webhook & Receipt QR Verification (signature / token gated)
+// Public / S2S Cashfree Payment Webhook & Receipt QR Verification (signature / token gated).
 app.post('/api/v1/subscriptions/webhook/cashfree', subscriptionWebhook);
 app.get('/api/v1/finance/verify-receipt/:token', verifyReceiptPublic);
 
-// Multi-tenant resolution middleware for School ERP routes
+// Multi-tenant resolution middleware for School ERP routes.
 app.use(['/api/v1', '/api'], tenantMiddleware);
 
-// Register API Routes
+// Register API routes.
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/subscriptions', subscriptionRoutes);
 app.use('/api/v1/telemetry', usageRoutes);
 app.use('/api/v1/dashboard', dashboardRoutes);
-app.use('/api/v1/students', studentRoutes);
-app.use('/api/students', studentRoutes);
+app.use(['/api/v1/students', '/api/students'], studentRoutes);
 app.use('/api/v1/teachers', teacherRoutes);
 app.use('/api/v1/inventory', inventoryRoutes);
 app.use(['/api/v1/vendors', '/api/v1/inventory/vendors'], vendorRoutes);
 app.use('/api/v1/finance', financeRoutes);
 app.use('/api/v1/files', fileRoutes);
 app.use('/api/v1/erp', erpRoutes);
-
-app.use('/api/v1/company', companyRoutes);
+app.use(['/api/v1/company', '/api/company'], companyRoutes);
 app.use('/api/v1/audit-logs', auditLogRoutes);
 app.use('/api/v1/exams', examRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/periods', periodRoutes);
-app.use('/api/v1/sessions', sessionRoutes);
-app.use('/api/sessions', sessionRoutes);
-app.use('/api/company', companyRoutes);
+app.use(['/api/v1/sessions', '/api/sessions'], sessionRoutes);
 app.use('/api/v1/online-classes', onlineClassRoutes);
 app.use('/api/v1/homework', homeworkRoutes);
 app.use('/api/v1/portal', portalRoutes);
-app.use('/api/v1/users', userRoutes);
-app.use('/api/users', userRoutes);
-app.use('/api/v1/profile', profileRoutes);
-app.use('/api/profile', profileRoutes);
+app.use(['/api/v1/users', '/api/users'], userRoutes);
+app.use(['/api/v1/profile', '/api/profile'], profileRoutes);
 app.use('/api/v1/ai', aiRoutes);
 app.use('/api/v1/results', resultRoutes);
 app.use('/api/v1/syllabus', syllabusRoutes);
 app.use('/api/v1/documents', documentRoutes);
 app.use('/api/v1/setup', setupRoutes);
 app.use(['/api/v1/role-access', '/api/role-access'], roleAccessRoutes);
-
-app.use('/api/v1/classes', classRoutes); // ClassRoom module
-app.use(['/api/v1/leaves', '/api/leaves'], leaveRoutes); // Universal Leave Management module
-app.use(['/api/v1/notifications', '/api/notifications'], notificationRoutes); // Modular Notification Hub
-
-// Notice Board routes
+app.use('/api/v1/classes', classRoutes);
+app.use(['/api/v1/leaves', '/api/leaves'], leaveRoutes);
+app.use(['/api/v1/notifications', '/api/notifications'], notificationRoutes);
 app.use(['/api/v1/notices', '/api/notices'], noticeRoutes);
+app.use(['/api/v1/budget', '/api/budget'], budgetRoutes);
+app.use(['/api/v1/payroll', '/api/payroll'], payrollRoutes);
 
-app.use('/api/v1/budget', budgetRoutes);
-app.use('/api/budget', budgetRoutes);
-app.use('/api/v1/payroll', payrollRoutes);
-app.use('/api/payroll', payrollRoutes);
-
-
-function readDeployMetadata() {
-  try {
-    const metaPath = path.join(__dirname, ".deploy-meta.json");
-    if (!fs.existsSync(metaPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch (_err) {
-    return null;
-  }
-}
-
-// Health check endpoint (mounted at both /api/health and /health for reverse-proxy compatibility)
-app.get(['/api/health', '/health'], (req, res) => {
+// Health check endpoint (mounted at both /api/health and /health for reverse-proxy compatibility).
+app.get(['/api/health', '/health'], (_req, res) => {
   const dbStatus = getDbState();
   const deployMeta = readDeployMetadata();
   const commit = deployMeta?.commit || process.env.DEPLOY_SHA || null;
-  const shortCommit =
-    deployMeta?.shortCommit || (commit ? String(commit).slice(0, 7) : null);
+  const shortCommit = deployMeta?.shortCommit || (commit ? String(commit).slice(0, 7) : null);
   const slot = deployMeta?.slot || process.env.DEPLOY_SLOT || null;
   const environment =
     deployMeta?.environment || process.env.DEPLOY_ENV || process.env.NODE_ENV || 'development';
@@ -293,8 +283,8 @@ app.get(['/api/health', '/health'], (req, res) => {
   });
 });
 
-// Database reconnect endpoint
-app.all('/api/reconnect-db', async (req, res) => {
+// Database reconnect endpoint.
+app.all('/api/reconnect-db', async (_req, res) => {
   const dbStatus = await reconnectDB();
   return res.json({
     success: dbStatus.isConnected,
@@ -305,16 +295,17 @@ app.all('/api/reconnect-db', async (req, res) => {
   });
 });
 
-// Centralized error handling middleware
+// Centralized error handling middleware.
 app.use(errorHandler);
 
-// Start server listening
+// Start HTTP server.
 const httpServer = app.listen(PORT, () => {
   console.log(
     `🚀 RGES Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`
   );
 });
 
+// Stops background scheduler and drains active HTTP connections on shutdown.
 const shutdownGracefully = (signal) => {
   console.log(`🛑 Received ${signal}, draining active connections...`);
   stopScheduler();
@@ -326,5 +317,5 @@ const shutdownGracefully = (signal) => {
   }, 1200).unref();
 };
 
-process.once("SIGTERM", () => shutdownGracefully("SIGTERM"));
-process.once("SIGINT", () => shutdownGracefully("SIGINT"));
+process.once('SIGTERM', () => shutdownGracefully('SIGTERM'));
+process.once('SIGINT', () => shutdownGracefully('SIGINT'));

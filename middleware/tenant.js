@@ -15,7 +15,11 @@ export async function tenantMiddleware(req, res, next) {
   if (!isPublicAuth) {
     const token = req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1] || req.cookies?.accessToken;
     if (token) {
-      try { claims = verifyAccessToken(token); } catch { /* protect returns the authentication error */ }
+      try {
+        claims = verifyAccessToken(token);
+      } catch {
+        // protect returns the authentication error.
+      }
     }
   }
 

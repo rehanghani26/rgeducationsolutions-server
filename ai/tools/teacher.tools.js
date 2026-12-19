@@ -1,7 +1,5 @@
-/**
- * @file teacher.tools.js
- * @description AI Tool definitions and executors for the Teachers module.
- */
+// File: teacher.tools.js
+// AI Tool definitions and executors for the Teachers module.
 
 import Teacher from '../../models/Teacher.js';
 import { checkFallback } from '../../config/db.js';

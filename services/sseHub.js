@@ -1,7 +1,5 @@
-/**
- * @file sseHub.js
- * @description Tenant- and user-isolated Server-Sent Events (SSE) hub for real-time in-app notifications.
- */
+// File: sseHub.js
+// Tenant- and user-isolated Server-Sent Events (SSE) hub for real-time in-app notifications.
 
 const connections = new Map();
 
@@ -24,9 +22,7 @@ const writeSseEvent = (res, event, data) => {
   }
 };
 
-/**
- * Registers an authenticated Express response stream for SSE notifications.
- */
+// Registers an authenticated Express response stream for SSE notifications.
 export function registerSseClient(req, res, { schoolId, userId, userIds = [], role }) {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -75,9 +71,7 @@ export function registerSseClient(req, res, { schoolId, userId, userIds = [], ro
   });
 }
 
-/**
- * Emits an SSE event to specific user IDs or matching roles within a tenant.
- */
+// Emits an SSE event to specific user IDs or matching roles within a tenant.
 export function emitSseNotification(
   schoolId,
   { userIds = [], roles = [], broadcast = false },

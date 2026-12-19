@@ -2,9 +2,7 @@ import mongoose from 'mongoose';
 import tenantPlugin from '../utils/tenantPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
-/**
- * Per-user notification channel & module opt-in/out preferences.
- */
+// Per-user notification channel & module opt-in/out preferences.
 const NotificationPreferenceSchema = new mongoose.Schema(
   {
     userId: {

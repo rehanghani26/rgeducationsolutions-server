@@ -19,10 +19,8 @@ import {
   updateRolePermissions,
 } from "../controllers/roleAccessController.js";
 
-/**
- * @file setupRoutes.js
- * @description API routes for the School ERP Setup Wizard & Role Access Control.
- */
+// File: setupRoutes.js
+// API routes for the School ERP Setup Wizard & Role Access Control.
 
 const router = express.Router();
 

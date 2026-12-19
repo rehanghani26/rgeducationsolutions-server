@@ -2,11 +2,9 @@ import mongoose from 'mongoose';
 import tenantPlugin from '../utils/tenantPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
-/**
- * Stores registered push delivery targets per user and school:
- * - web_push: Browser Push API VAPID subscription (endpoint + keys)
- * - sns_mobile: Native/FCM/APNs device token + AWS SNS EndpointArn
- */
+// Stores registered push delivery targets per user and school:
+// - web_push: Browser Push API VAPID subscription (endpoint + keys)
+// - sns_mobile: Native/FCM/APNs device token + AWS SNS EndpointArn
 const NotificationEndpointSchema = new mongoose.Schema(
   {
     userId: {

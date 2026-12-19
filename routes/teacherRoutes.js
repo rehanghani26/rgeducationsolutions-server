@@ -80,11 +80,9 @@ function readTeacherProfile(req, res, next) {
   });
 }
 
-/**
- * @route   GET /api/v1/teachers/export/csv
- * @desc    Export teachers list as CSV
- * @access  Private (Admin / Principal)
- */
+// Route: GET /api/v1/teachers/export/csv
+// Export teachers list as CSV
+// Access: Private (Admin / Principal)
 const requireTeachersRead = requireRoleAccess('teachers');
 
 router.get(
@@ -94,11 +92,9 @@ router.get(
   exportTeachers
 );
 
-/**
- * @route   POST /api/v1/teachers/bulk-import
- * @desc    Bulk import faculty staff records
- * @access  Private (Admin / Principal)
- */
+// Route: POST /api/v1/teachers/bulk-import
+// Bulk import faculty staff records
+// Access: Private (Admin / Principal)
 router.post(
   '/bulk-import',
   protect,
@@ -106,11 +102,9 @@ router.post(
   bulkImportTeachers
 );
 
-/**
- * @route   GET /api/v1/teachers
- * @desc    Get paginated teachers with filters
- * @access  Private
- */
+// Route: GET /api/v1/teachers
+// Get paginated teachers with filters
+// Access: Private
 router.get('/', protect, requireTeachersRead, getTeachers);
 
 // Leaves management (Registered above /:id parameter matching route to prevent route clashing)

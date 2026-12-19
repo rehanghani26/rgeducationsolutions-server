@@ -30,10 +30,8 @@ export function isValidEmailAddress(value = '') {
 const matchesFallbackSchool = (record, cleanSchool) =>
   String(record?.schoolId || 'IQRA_P01001').trim().toUpperCase() === cleanSchool;
 
-/**
- * Loads the set of normalized verified email addresses belonging to active Users,
- * Students, and Teachers in a school.
- */
+// Loads the set of normalized verified email addresses belonging to active Users,
+// Students, and Teachers in a school.
 export async function loadVerifiedEmailSet(schoolId, candidates = null) {
   const cleanSchool = String(schoolId || '').trim().toUpperCase();
   if (!cleanSchool) return new Set();

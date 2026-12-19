@@ -16,10 +16,8 @@ import { FallbackDb } from "../services/dbFallback.js";
 // 7. Utilities
 import { isValidObjectId } from "./commonUtil.js";
 
-/**
- * @file learningScope.js
- * @description Role-based data scoping and multi-tenant access control for academic entities.
- */
+// File: learningScope.js
+// Role-based data scoping and multi-tenant access control for academic entities.
 
 export const ADMIN_ROLES = [
   "super-admin",

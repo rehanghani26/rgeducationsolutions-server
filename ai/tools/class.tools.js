@@ -1,10 +1,8 @@
 import { scopedStudentRoster } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
 import { formatClassName, gradeByValue, normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
-/**
- * @file class.tools.js
- * @description AI Tool definitions and executors for Classes, Sections, and Subjects.
- */
+// File: class.tools.js
+// AI Tool definitions and executors for Classes, Sections, and Subjects.
 
 import ClassRoom from '../../models/ClassRoom.js';
 import Section from '../../models/Section.js';

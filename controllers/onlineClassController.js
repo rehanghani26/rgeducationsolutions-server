@@ -35,21 +35,10 @@ import {
   sendError
 } from '../utils/responseUtil.js';
 
-/**
- * Normalizes string for case-insensitive comparison.
- *
- * @param {string} value - Raw string.
- * @returns {string} Lowercase trimmed string.
- */
+// Normalizes string for case-insensitive comparison.
 const normalizeText = (value) => String(value || '').trim().toLowerCase();
 
-/**
- * Sorts array of online class objects by date or string field.
- *
- * @param {Array<Object>} items - Array of records.
- * @param {string} [sort='-scheduledDate'] - Sort direction and field name.
- * @returns {Array<Object>} Sorted records.
- */
+// Sorts array of online class objects by date or string field.
 const sortRecords = (items, sort = '-scheduledDate') => {
   const desc = sort.startsWith('-');
   const field = desc ? sort.slice(1) : sort;
@@ -64,13 +53,7 @@ const sortRecords = (items, sort = '-scheduledDate') => {
   });
 };
 
-/**
- * Applies search and category filters to fallback online classes in-memory.
- *
- * @param {Array<Object>} items - Array of records.
- * @param {Object} query - Express query object.
- * @returns {Array<Object>} Filtered records.
- */
+// Applies search and category filters to fallback online classes in-memory.
 const applyFallbackFilters = (items, query) => {
   const { search = '', status = '', className = '', sectionName = '', date = '' } = query;
   let filtered = [...items];
@@ -91,12 +74,7 @@ const applyFallbackFilters = (items, query) => {
   return filtered;
 };
 
-/**
- * Aggregates analytical statistics for online classes.
- *
- * @param {Array<Object>} items - Array of online classes.
- * @returns {Object} Metric counts.
- */
+// Aggregates analytical statistics for online classes.
 const buildOnlineClassStats = (items) => {
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -109,13 +87,7 @@ const buildOnlineClassStats = (items) => {
   };
 };
 
-/**
- * Builds MongoDB scoped query filter for online classes.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {Object} query - Query parameters.
- * @returns {Promise<{ scopedFilter: Object, filter: Object }>}
- */
+// Builds MongoDB scoped query filter for online classes.
 const buildMongoQueryFilter = async (req, query) => {
   const scopedFilter = await buildScopedMongoFilter(req, {
     teacherField: 'teacher',
@@ -142,12 +114,7 @@ const buildMongoQueryFilter = async (req, query) => {
   };
 };
 
-/**
- * Filters and sanitizes attached learning resources.
- *
- * @param {Array<Object>} [resources=[]] - Input resources.
- * @returns {Array<Object>} Cleaned resources.
- */
+// Filters and sanitizes attached learning resources.
 const cleanResources = (resources = []) => (
   Array.isArray(resources)
     ? resources
@@ -160,15 +127,7 @@ const cleanResources = (resources = []) => (
     : []
 );
 
-/**
- * Builds create or update payload with actor identity.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {Object} data - Body data.
- * @param {Object} [options] - Options object.
- * @param {boolean} [options.partial=false] - Whether this is a partial update.
- * @returns {Promise<Object>}
- */
+// Builds create or update payload with actor identity.
 const buildPayload = async (req, data, { partial = false } = {}) => {
   const role = getRole(req);
   const teacher = isTeacherRole(role) ? await getTeacherProfileForUser(req) : null;
@@ -233,25 +192,14 @@ const buildPayload = async (req, data, { partial = false } = {}) => {
   };
 };
 
-/**
- * Validates required fields on an online class payload.
- *
- * @param {Object} payload - Input payload.
- * @returns {string} Error message or empty string.
- */
+// Validates required fields on an online class payload.
 const validatePayload = (payload) => {
   const required = ['title', 'subject', 'className', 'scheduledDate', 'startTime', 'endTime', 'meetingLink'];
   const missing = required.filter((field) => !payload[field]);
   return missing.length ? `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} required` : '';
 };
 
-/**
- * Asserts user authorization to view a specific online class record.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {Object} record - Record to inspect.
- * @returns {Promise<boolean>}
- */
+// Asserts user authorization to view a specific online class record.
 const requireVisibleRecord = async (req, record) => {
   const role = getRole(req);
   if (!record) return false;
@@ -260,13 +208,7 @@ const requireVisibleRecord = async (req, record) => {
   return visible.length > 0;
 };
 
-/**
- * Retrieves paginated online class schedules with scope authorization.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves paginated online class schedules with scope authorization.
 export const getOnlineClasses = async (req, res) => {
   try {
     const { page, limit, skip, sort } = parsePagination(req.query);
@@ -323,13 +265,7 @@ export const getOnlineClasses = async (req, res) => {
   }
 };
 
-/**
- * Retrieves a single online class session by ID.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves a single online class session by ID.
 export const getOnlineClassById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -352,13 +288,7 @@ export const getOnlineClassById = async (req, res) => {
   }
 };
 
-/**
- * Retrieves activity audit logs for an online class session.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Retrieves activity audit logs for an online class session.
 export const getOnlineClassActivity = async (req, res) => {
   try {
     const logs = await getRecordActivity('online-classes', req.params.id);
@@ -368,13 +298,7 @@ export const getOnlineClassActivity = async (req, res) => {
   }
 };
 
-/**
- * Schedules a new virtual online class.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Schedules a new virtual online class.
 export const createOnlineClass = async (req, res) => {
   try {
     const payload = await buildPayload(req, req.body);
@@ -405,13 +329,7 @@ export const createOnlineClass = async (req, res) => {
   }
 };
 
-/**
- * Updates details of a scheduled online class session.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Updates details of a scheduled online class session.
 export const updateOnlineClass = async (req, res) => {
   try {
     const { id } = req.params;
@@ -450,13 +368,7 @@ export const updateOnlineClass = async (req, res) => {
   }
 };
 
-/**
- * Deletes a scheduled online class session.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Deletes a scheduled online class session.
 export const deleteOnlineClass = async (req, res) => {
   try {
     const { id } = req.params;
@@ -494,13 +406,7 @@ export const deleteOnlineClass = async (req, res) => {
   }
 };
 
-/**
- * Records student attendance for joining an online virtual session.
- *
- * @param {import('express').Request} req - Express request object.
- * @param {import('express').Response} res - Express response object.
- * @returns {Promise<void>}
- */
+// Records student attendance for joining an online virtual session.
 export const joinOnlineClass = async (req, res) => {
   try {
     const { id } = req.params;

@@ -327,27 +327,21 @@ Example: "I found 3 students named 'Raj' — which one do you mean? (Class 5, Cl
 Remember: You have real access to live school data. Use it confidently and accurately.`;
 }
 
-/**
- * Get yesterday's date in YYYY-MM-DD format.
- */
+// Get yesterday's date in YYYY-MM-DD format.
 function getPreviousDay(today) {
   const d = new Date(`${today}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().split('T')[0];
 }
 
-/**
- * Get tomorrow's date in YYYY-MM-DD format.
- */
+// Get tomorrow's date in YYYY-MM-DD format.
 function getNextDay(today) {
   const d = new Date(`${today}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().split('T')[0];
 }
 
-/**
- * Get the Monday of the current week.
- */
+// Get the Monday of the current week.
 function getWeekStart(today) {
   const d = new Date(`${today}T00:00:00.000Z`);
   const day = d.getUTCDay();
@@ -356,19 +350,14 @@ function getWeekStart(today) {
   return d.toISOString().split('T')[0];
 }
 
-/**
- * Get the Sunday of the current week.
- */
+// Get the Sunday of the current week.
 function getWeekEnd(today) {
   const d = new Date(`${getWeekStart(today)}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + 6);
   return d.toISOString().split('T')[0];
 }
 
-/**
- * Get current date in YYYY-MM-DD in local timezone.
- * @returns {string}
- */
+// Get current date in YYYY-MM-DD in local timezone.
 export function getCurrentDate() {
   return new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
 }

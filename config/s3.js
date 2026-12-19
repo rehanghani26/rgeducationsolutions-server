@@ -11,17 +11,15 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
-/**
- * @file s3.js
- * @description AWS S3 client configuration and helpers for private-bucket uploads and presigned URL access.
- *
- * All S3 objects live in a PRIVATE bucket.
- * - Uploads   : PutObjectCommand (server-side, IAM credentials)
- * - Downloads : presigned GetObjectCommand URL (time-limited, no public access)
- *
- * Backward-compatibility: Cloudinary URLs and local /uploads/ paths stored in existing
- * records are passed through unchanged.
- */
+// File: s3.js
+// AWS S3 client configuration and helpers for private-bucket uploads and presigned URL access.
+//
+// All S3 objects live in a PRIVATE bucket.
+// - Uploads   : PutObjectCommand (server-side, IAM credentials)
+// - Downloads : presigned GetObjectCommand URL (time-limited, no public access)
+//
+// Backward-compatibility: Cloudinary URLs and local /uploads/ paths stored in existing
+// records are passed through unchanged.
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
@@ -57,12 +55,7 @@ const getS3Client = () => {
 
 // ─── Type Helpers ─────────────────────────────────────────────────────────────
 
-/**
- * Returns true when the value looks like an S3 object key.
- *
- * @param {any} value
- * @returns {boolean}
- */
+// Returns true when the value looks like an S3 object key.
 export const isS3Key = (value) =>
   typeof value === "string" &&
   /^(?:school-erp|company\/logos)\/[A-Za-z0-9_./%-]+$/.test(value) &&
@@ -85,7 +78,9 @@ export function getStoredFileId(value) {
       key = key.slice(bucket.length + 1);
       return isS3Key(key) ? key : "";
     }
-  } catch { /* Existing non-S3 references are handled by their callers. */ }
+  } catch {
+    // Existing non-S3 references are handled by their callers.
+  }
   return "";
 }
 
@@ -144,13 +139,7 @@ export async function getFileObject(id) {
 
 // ─── Core Functions ───────────────────────────────────────────────────────────
 
-/**
- * Generate a unique, collision-resistant S3 object key.
- *
- * @param {string} folder - Destination key prefix (e.g. 'school-erp/students/photos')
- * @param {string} [originalName=''] - Original file name for extension preservation
- * @returns {string} Unique key
- */
+// Generate a unique, collision-resistant S3 object key.
 export const generateS3Key = (folder, originalName = "") => {
   const extension = path.extname(originalName).toLowerCase();
   const ext = /^\.[a-z0-9]{1,12}$/.test(extension) ? extension : "";
@@ -158,16 +147,7 @@ export const generateS3Key = (folder, originalName = "") => {
   return `${folder}/${Date.now()}-${uniqueHex}${ext}`;
 };
 
-/**
- * Upload a Buffer to the private S3 bucket.
- *
- * @param {Object} opts
- * @param {Buffer} opts.buffer - File data buffer
- * @param {string} opts.key - Destination S3 key
- * @param {string} opts.contentType - MIME type
- * @param {string} [opts.contentDisposition] - Content disposition header
- * @returns {Promise<string>} Uploaded S3 key
- */
+// Upload a Buffer to the private S3 bucket.
 export const uploadToS3 = async ({
   buffer,
   key,
@@ -188,13 +168,7 @@ export const uploadToS3 = async ({
   return key;
 };
 
-/**
- * Generate a presigned GET URL for a private S3 object.
- *
- * @param {string} key - S3 object key
- * @param {number} [expiresIn=3600] - Presigned URL validity in seconds
- * @returns {Promise<string>} Presigned URL
- */
+// Generate a presigned GET URL for a private S3 object.
 export const getPresignedUrl = async (key, expiresIn = 3600) => {
   if (!key) throw new Error("S3 key is required to generate a presigned URL");
   const client = getS3Client();
@@ -205,25 +179,15 @@ export const getPresignedUrl = async (key, expiresIn = 3600) => {
   return getSignedUrl(client, command, { expiresIn });
 };
 
-/**
- * Normalize managed file references for API responses.
- * Legacy external URLs and local upload paths remain readable.
- *
- * @param {string} value - Stored URL or S3 key
- * @returns {Promise<string>}
- */
+// Normalize managed file references for API responses.
+// Legacy external URLs and local upload paths remain readable.
 export const resolveFileUrl = async (value) => {
   if (!value) return "";
   return getStoredFileId(value) || value; // Cloudinary URL, /uploads/ path — pass through unchanged
 };
 
-/**
- * Best-effort batch deletion of private S3 objects.
- * Skips silently when AWS S3 environment variables are not configured.
- *
- * @param {string[]} keys
- * @returns {Promise<{ deletedCount: number, attemptedCount: number }>}
- */
+// Best-effort batch deletion of private S3 objects.
+// Skips silently when AWS S3 environment variables are not configured.
 export const deleteS3Objects = async (keys = []) => {
   const uniqueKeys = [...new Set((keys || []).filter((k) => isS3Key(k)))];
   if (!uniqueKeys.length) return { deletedCount: 0, attemptedCount: 0 };

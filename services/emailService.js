@@ -7,10 +7,8 @@ import { activeEmailTemplate, defaultEmailBranding } from "./notifications/email
 import { getTenantNotificationSettings } from "./notifications/tenantSettings.js";
 import { resolveEmailLogo } from "./emailLogoService.js";
 
-/**
- * @file emailService.js
- * @description Outbound transactional email service using Nodemailer over AWS SES SMTP.
- */
+// File: emailService.js
+// Outbound transactional email service using Nodemailer over AWS SES SMTP.
 
 // ─── SMTP Transporter (lazy-initialised so the server boots without SES vars) ─
 
@@ -682,9 +680,7 @@ export function buildDefaultEditableHtml({
 
 // ─── Core Email API ───────────────────────────────────────────────────────────
 
-/**
- * Send a transactional email via Nodemailer + AWS SES SMTP.
- */
+// Send a transactional email via Nodemailer + AWS SES SMTP.
 export async function sendEmail({
   to,
   subject,
@@ -750,9 +746,7 @@ export async function sendEmail({
   }
 }
 
-/**
- * Sends OTP Verification Email for Super Admin registration.
- */
+// Sends OTP Verification Email for Super Admin registration.
 export async function sendOtpEmail({ to, name, otp }) {
   const safeName = escapeHtml(name);
   const subject = `🔐 ${otp} is your RGES Super Admin Setup OTP`;
@@ -771,16 +765,12 @@ export async function sendOtpEmail({ to, name, otp }) {
   return await sendEmail({ to, subject, html, event: "platform.registration_otp" });
 }
 
-/**
- * Sends OTP Verification Email for Student Email Verification.
- */
+// Sends OTP Verification Email for Student Email Verification.
 export async function sendStudentOtpEmail({ to, name = "Student", otp, schoolId, actor = null }) {
   return sendVerificationOtpEmail({ to, name, otp, schoolId, actor, targetType: "student" });
 }
 
-/**
- * Sends OTP Verification Email for User, Teacher, or Student Email Verification.
- */
+// Sends OTP Verification Email for User, Teacher, or Student Email Verification.
 export async function sendVerificationOtpEmail({
   to,
   name = "User",
@@ -848,9 +838,7 @@ function interpolateCustomHtml(rawHtml, tokensMap, escapeKeys) {
   });
 }
 
-/**
- * Renders a modular ERP notification email synchronously when `logoSrc` is already resolved.
- */
+// Renders a modular ERP notification email synchronously when `logoSrc` is already resolved.
 export function renderNotificationEmail({
   template,
   branding = defaultEmailBranding,
@@ -1027,9 +1015,7 @@ export function renderNotificationEmail({
   };
 }
 
-/**
- * Resolves the school's logo (for preview data URI or SMTP CID attachment) and renders the email.
- */
+// Resolves the school's logo (for preview data URI or SMTP CID attachment) and renders the email.
 export async function prepareNotificationEmail({
   schoolLogo = "",
   forPreview = false,
