@@ -608,11 +608,31 @@ function isChannelAllowed(settings, moduleKey, channel, userPref = null) {
   if (modCfg && modCfg[channel] === false) return false;
 
   if (userPref) {
-    if (Array.isArray(userPref.mutedModules) && userPref.mutedModules.includes(moduleKey)) {
+    const cleanMod = String(moduleKey || '').trim().toLowerCase();
+    const aliases = new Set([
+      cleanMod,
+      ...(cleanMod === 'fees' ? ['feereminder'] : []),
+      ...(cleanMod === 'feereminder' ? ['fees'] : []),
+      ...(cleanMod === 'exams' ? ['results'] : []),
+      ...(cleanMod === 'results' ? ['exams'] : []),
+    ]);
+    const mutedSet = new Set(
+      (Array.isArray(userPref.mutedModules) ? userPref.mutedModules : []).map((m) =>
+        String(m || '').trim().toLowerCase()
+      )
+    );
+    if (Array.from(aliases).some((alias) => mutedSet.has(alias))) {
       return false;
     }
     if (userPref.channels && userPref.channels[channel] === false) return false;
-    if (userPref.moduleChannels?.[moduleKey]?.[channel] === false) return false;
+    if (userPref.moduleChannels && typeof userPref.moduleChannels === 'object') {
+      const normalizedChannels = new Map(
+        Object.entries(userPref.moduleChannels).map(([k, v]) => [String(k).toLowerCase(), v])
+      );
+      if (Array.from(aliases).some((alias) => normalizedChannels.get(alias)?.[channel] === false)) {
+        return false;
+      }
+    }
   }
 
   if (channel === 'inApp') return settings.enableInAppNotifications !== false;
@@ -699,7 +719,10 @@ export async function dispatchNotification({
       if (checkFallback()) {
         const allPrefs = FallbackDb.find('notificationPreferences') || [];
         allPrefs.forEach((p) => {
-          if (recipientUserIds.includes(String(p.userId))) {
+          if (
+            recipientUserIds.includes(String(p.userId)) &&
+            (!cleanSchool || String(p.schoolId || cleanSchool).toUpperCase() === cleanSchool)
+          ) {
             prefByUser.set(String(p.userId), p);
           }
         });

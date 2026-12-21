@@ -26,7 +26,7 @@ const validTypeIds = new Set(emailTypes.map((t) => t.id));
 
 // These modules publish email through dispatchNotification. Some catalog entries
 // describe planned events and have no producer yet.
-const sendingModules = ['attendance', 'leave', 'fees', 'notices', 'security', 'exams'];
+const sendingModules = ['attendance', 'leave', 'fees', 'notices', 'security', 'exams', 'birthday'];
 const academicDefaults = ['exams.scheduled', 'exams.results_published'];
 const plannedEvents = ['fees.custom_charge_added', 'fees.refund_processed'];
 export const emailEvents = getRegisteredModules()

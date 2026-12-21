@@ -182,6 +182,7 @@ function accountFields(teacher) {
     role: teacher.role, name: teacher.name,
     profileId: recordId(teacher), isActive: teacher.status === 'active',
     isEmailVerified: Boolean(teacher.isEmailVerified),
+    ...(teacher.dob !== undefined ? { dob: teacher.dob } : {}),
     forcePasswordChange: teacher.forcePasswordChange, accountExpiryDate: teacher.accountExpiryDate,
     loginRestriction: teacher.loginRestriction, twoFactorEnabled: teacher.twoFactorEnabled,
   };

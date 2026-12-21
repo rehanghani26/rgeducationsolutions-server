@@ -86,7 +86,7 @@ export const EMAIL_LAYOUTS = [
 const definitions = [
   [
     'verification',
-    'Student verification',
+    'Student Verification',
     'student.verification_otp',
     '',
     [
@@ -104,7 +104,7 @@ const definitions = [
   ],
   [
     'feeReminder',
-    'Fee reminder',
+    'Fee Reminders',
     'fees.due_reminder',
     '/fees',
     [
@@ -122,7 +122,7 @@ const definitions = [
   ],
   [
     'fees',
-    'Fee transactions',
+    'Fee Transactions',
     'fees.receipt_issued',
     '/fees',
     [
@@ -158,7 +158,7 @@ const definitions = [
   ],
   [
     'exams',
-    'Exam announcement',
+    'Exam Schedule',
     'exams.scheduled',
     '/exams',
     [
@@ -194,7 +194,7 @@ const definitions = [
   ],
   [
     'teachers',
-    'Teacher communication',
+    'Teacher Communication',
     'teachers.message',
     '',
     [
@@ -212,14 +212,14 @@ const definitions = [
   ],
   [
     'custom',
-    'Custom message',
+    'Personal Message',
     'custom.message',
     '',
     [
-      ['School letter', '{{message}}'],
-      ['Personal note', 'Hello {{name}},\n\n{{message}}'],
+      ['Personal letter', 'Dear {{name}},\n\n{{message}}\n\nWarm regards,\n{{school}}'],
+      ['Personal note', 'Hello {{name}},\n\n{{message}}\n\nWarm regards,\n{{school}}'],
       ['Community update', 'Dear school community,\n\n{{message}}'],
-      ['Invitation', '{{message}}\n\nWe look forward to seeing you.'],
+      ['Invitation', 'Dear {{name}},\n\n{{message}}\n\nWe look forward to seeing you.'],
       ['Follow-up', 'Following up from {{school}}:\n\n{{message}}'],
       ['Campus spotlight', 'Message from {{school}}:\n\n{{message}}'],
       ['Pass & voucher', 'Reference note for {{name}}:\n\n{{message}}'],
@@ -230,7 +230,7 @@ const definitions = [
   ],
   [
     'attendance',
-    'Attendance',
+    'Attendance Alerts',
     'attendance.student.absent',
     '/attendance',
     [
@@ -248,7 +248,7 @@ const definitions = [
   ],
   [
     'leave',
-    'Leave management',
+    'Leave Management',
     'leave.applied',
     '/leave',
     [
@@ -266,7 +266,7 @@ const definitions = [
   ],
   [
     'security',
-    'Account security',
+    'Account Security',
     'security.password_changed',
     '/settings/password-security',
     [
@@ -280,6 +280,24 @@ const definitions = [
       ['Minimal alert', 'Hello {{name}},\n\n{{message}}'],
       ['Critical notice', 'Important security notice from {{school}}:\n\n{{message}}'],
       ['Security timeline', 'Account security event recorded:\n\n{{message}}'],
+    ],
+  ],
+  [
+    'birthday',
+    'Birthday Wishes',
+    'birthday.wished',
+    '/',
+    [
+      ['Warm birthday greeting', 'Dear {{name}},\n\n{{message}}'],
+      ['Principal’s birthday note', 'Dear {{name}},\n\nOn behalf of everyone at {{school}}, we wish you a very Happy Birthday!\n\n{{message}}'],
+      ['Campus celebration', 'Happy Birthday, {{name}}!\n\n{{message}}\n\nHave a joyful celebration today!'],
+      ['Special day wishes', 'Warmest birthday wishes from {{school}}!\n\n{{message}}'],
+      ['School community wish', 'Dear {{name}},\n\nThe entire {{school}} family celebrates your birthday today.\n\n{{message}}'],
+      ['Festive keepsake', 'Happy Birthday to {{name}} from {{school}}!\n\n{{message}}'],
+      ['Birthday pass', 'Birthday greeting for {{name}} at {{school}}:\n\n{{message}}'],
+      ['Minimal birthday note', 'Happy Birthday, {{name}}!\n\n{{message}}'],
+      ['Celebration poster', 'Celebrating {{name}} today at {{school}}!\n\n{{message}}'],
+      ['Milestone wish', 'Another wonderful year begins for {{name}} at {{school}}!\n\n{{message}}'],
     ],
   ],
 ];
@@ -301,7 +319,7 @@ export const emailTypes = definitions.map(([id, label, event, route, choices]) =
       footer:
         id === 'verification'
           ? 'This code expires in {{minutes}} minutes. Keep it private.'
-          : '{{school}}',
+          : '{{school}} · RG Education Solutions',
       button: route ? 'Open in portal' : '',
       htmlMode: 'structured',
       htmlContent: '',

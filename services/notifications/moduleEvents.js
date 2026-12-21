@@ -134,6 +134,18 @@ export const NOTIFICATION_MODULES = [
       OWN_CHANGED: 'security.password_changed',
     },
   },
+  {
+    key: 'birthday',
+    label: 'Birthday Wishes',
+    type: 'general',
+    description:
+      'Automated birthday greeting emails and in-app wishes for students, teachers, and staff.',
+    active: true,
+    defaultRoute: '/',
+    events: {
+      WISHED: 'birthday.wished',
+    },
+  },
 ];
 
 const MODULE_MAP = new Map(NOTIFICATION_MODULES.map((m) => [m.key, m]));

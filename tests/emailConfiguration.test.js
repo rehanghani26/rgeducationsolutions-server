@@ -157,9 +157,9 @@ test('school email settings, 10 layouts, HTML editor, school logo, and monitorin
   assert.equal(messages.length, 2);
   assert.match(messages[1].html, /Hello &lt;school&gt; Attendance/);
 
-  // Verify all 11 message types have 10 unique presets and distinct HTML layouts
+  // Verify all 12 message types have 10 unique presets and distinct HTML layouts
   const library = await request(first, 'GET');
-  assert.equal(library.types.length, 11);
+  assert.equal(library.types.length, 12);
   const layoutOutputs = new Set();
   for (const type of library.types) {
     assert.equal(new Set(type.presets.map((p) => p.name)).size, 10);

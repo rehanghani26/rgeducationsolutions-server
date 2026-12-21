@@ -28,6 +28,10 @@ const UserSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  emailServiceEnabled: {
+    type: Boolean,
+    default: true
+  },
   employeeId: {
     type: String,
     trim: true,

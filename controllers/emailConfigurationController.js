@@ -285,6 +285,7 @@ const sampleMessages = {
   leave: 'Your leave application for Friday has been reviewed.',
   security: 'A change to your school account has been recorded.',
   verification: 'Confirm your address in the student portal.',
+  birthday: 'Wishing you a very Happy Birthday filled with joy, health, and bright achievements in the year ahead!',
 };
 
 const sampleDetails = {
@@ -313,6 +314,10 @@ const sampleDetails = {
   leave: [
     { label: 'Applicant', value: 'Aarav Sharma' },
     { label: 'Decision', value: 'Approved' },
+  ],
+  birthday: [
+    { label: 'Celebrant', value: 'Aarav Sharma' },
+    { label: 'Date', value: '21 December' },
   ],
 };
 

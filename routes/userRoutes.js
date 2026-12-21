@@ -20,6 +20,11 @@ import {
   sendUserEmailOtp,
   verifyUserEmailOtp,
 } from '../controllers/emailVerificationController.js';
+import {
+  getUserEmails,
+  sendUserDirectEmail,
+  toggleUserEmailService,
+} from '../controllers/entityEmailController.js';
 
 const router = express.Router();
 
@@ -41,6 +46,21 @@ router.get('/', requireRoleAccess('user-management', 'VIEW_STAFF_ACCOUNTS', 'sup
 // Create a new staff user
 // Access: Private (Admin)
 router.post('/', requireRoleAccess('user-management', 'CREATE_USER', 'super-admin', 'school-admin'), createUser);
+
+// Route: GET /api/v1/users/:id/emails
+// Get user email service status and complete email history timeline
+// Access: Private (Admin)
+router.get('/:id/emails', requireRoleAccess('user-management', 'VIEW_STAFF_ACCOUNTS', 'super-admin', 'school-admin'), getUserEmails);
+
+// Route: POST /api/v1/users/:id/emails/send
+// Send a direct email to a staff user
+// Access: Private (Admin)
+router.post('/:id/emails/send', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), sendUserDirectEmail);
+
+// Route: PATCH /api/v1/users/:id/email-service
+// Toggle email services or per-module alerts for a staff user
+// Access: Private (Admin)
+router.patch('/:id/email-service', requireRoleAccess('user-management', 'UPDATE_USER', 'super-admin', 'school-admin'), toggleUserEmailService);
 
 // Route: GET /api/v1/users/:id
 // Get user details by ID

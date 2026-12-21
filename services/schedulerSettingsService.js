@@ -10,10 +10,16 @@ export const schedulerDefaults = {
   notice: { enabled: true, intervalMinutes: 0.5 },
   fees: { enabled: true, intervalMinutes: 360 },
   rollover: { enabled: true, intervalMinutes: 1 },
+  birthday: { enabled: true, intervalMinutes: 60 },
 };
 // Change the default intervals here. Existing schools can override them in Settings.
 
-const jobModules = { notice: 'notifications', fees: 'fees', rollover: 'sessions' };
+const jobModules = {
+  notice: 'notifications',
+  fees: 'fees',
+  rollover: 'sessions',
+  birthday: 'notifications',
+};
 const lastRuns = new Map();
 const failureCooldowns = new Map();
 const runningJobs = new Set();
@@ -35,6 +41,7 @@ export async function readSchedulerSettings(schoolId) {
     notice: { ...schedulerDefaults.notice, ...saved?.notice },
     fees: { ...schedulerDefaults.fees, ...saved?.fees },
     rollover: { ...schedulerDefaults.rollover, ...saved?.rollover },
+    birthday: { ...schedulerDefaults.birthday, ...saved?.birthday },
   };
 }
 // Load only this school's settings and use defaults for older school records.
@@ -45,8 +52,9 @@ export async function saveSchedulerSettings(schoolId, input) {
 
   const settings = { enabled: input.enabled };
   for (const job of Object.keys(jobModules)) {
-    const enabled = input[job]?.enabled;
-    const intervalMinutes = input[job]?.intervalMinutes;
+    const rawJob = input[job] === undefined && job === 'birthday' ? schedulerDefaults.birthday : input[job];
+    const enabled = rawJob?.enabled;
+    const intervalMinutes = rawJob?.intervalMinutes;
     if (typeof enabled !== 'boolean' || typeof intervalMinutes !== 'number' ||
         !Number.isSafeInteger(intervalMinutes * 2) || intervalMinutes < 0.5) {
       throw procurementError('Choose an on/off setting and an interval in 0.5-minute steps for each job.');

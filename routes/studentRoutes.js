@@ -34,6 +34,11 @@ import {
   uploadStudentFile,
   verifyStudentEmailOtp,
 } from "../controllers/studentController.js";
+import {
+  getStudentEmails,
+  sendStudentDirectEmail,
+  toggleStudentEmailService,
+} from "../controllers/entityEmailController.js";
 
 const router = express.Router();
 const readStudentDirectory = requireRoleAccess("students");
@@ -96,6 +101,19 @@ router.get(
   getStudentCredentials
 );
 router.get('/:id/activity', protect, readStudentDirectory, getStudentActivity);
+router.get('/:id/emails', protect, readStudentDirectory, getStudentEmails);
+router.post(
+  '/:id/emails/send',
+  protect,
+  requireRoleAccess('students', 'EDIT_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
+  sendStudentDirectEmail
+);
+router.patch(
+  '/:id/email-service',
+  protect,
+  requireRoleAccess('students', 'EDIT_STUDENT', 'super-admin', 'school-admin', 'principal', 'admin', 'director'),
+  toggleStudentEmailService
+);
 router.get('/:id', protect, readStudentRecord, getStudentById);
 router.post(
   '/promote',

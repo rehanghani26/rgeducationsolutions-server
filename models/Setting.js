@@ -561,6 +561,13 @@ const SettingSchema = new mongoose.Schema(
           onDirectReset: true,
           onOwnChange: true,
         },
+        birthday: {
+          enabled: true,
+          inApp: true,
+          email: true,
+          sms: false,
+          push: true,
+        },
       },
     },
 

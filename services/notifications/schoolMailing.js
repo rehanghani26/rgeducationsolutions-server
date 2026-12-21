@@ -11,6 +11,7 @@ import { loadVerifiedEmailSet } from '../emailVerificationService.js';
 import { normalizeEmail } from '../../utils/commonUtil.js';
 import { emailTypes, activeEmailTemplate } from './emailTypes.js';
 import { getEmailConfiguration, invalidEmailConfiguration as invalid } from './emailConfiguration.js';
+import { isPreferenceBlockingModuleEmail } from '../entityEmailService.js';
 import { getTenantNotificationSettings } from './tenantSettings.js';
 import { normalizeEmailActor } from '../schoolEmailService.js';
 
@@ -28,20 +29,20 @@ async function records(key, schoolId, projection) {
 }
 
 export async function schoolDirectory(schoolId, module = 'custom') {
+  const originalModule = module;
   module = ({ feeReminder: 'fees', results: 'exams' })[module] || module;
   const [students, teachers, users, preferences] = await Promise.all([
-    records('students', schoolId, 'name email isEmailVerified status user'),
-    records('teachers', schoolId, 'name email isEmailVerified status user'),
-    records('users', schoolId, 'name email isEmailVerified status isActive role profileId'),
+    records('students', schoolId, 'name email isEmailVerified emailServiceEnabled status user'),
+    records('teachers', schoolId, 'name email isEmailVerified emailServiceEnabled status user'),
+    records('users', schoolId, 'name email isEmailVerified emailServiceEnabled status isActive role profileId'),
     records('notificationPreferences', schoolId, 'userId channels mutedModules moduleChannels'),
   ]);
   const mutedIds = new Set(
     preferences
       .filter(
         (p) =>
-          p.channels?.email === false ||
-          p.mutedModules?.includes(module) ||
-          p.moduleChannels?.[module]?.email === false
+          isPreferenceBlockingModuleEmail(p, module) ||
+          isPreferenceBlockingModuleEmail(p, originalModule)
       )
       .map((p) => String(p.userId))
   );
@@ -77,6 +78,8 @@ export async function schoolDirectory(schoolId, module = 'custom') {
         continue;
       }
       if (
+        row.emailServiceEnabled === false ||
+        linked?.emailServiceEnabled === false ||
         mutedIds.has(id) ||
         mutedIds.has(String(linked?._id || linked?.id)) ||
         mutedIds.has(String(linked?.profileId))

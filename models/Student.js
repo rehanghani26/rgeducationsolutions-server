@@ -51,6 +51,10 @@ const StudentSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    emailServiceEnabled: {
+      type: Boolean,
+      default: true,
+    },
     alternatePhone: {
       type: String,
       trim: true,

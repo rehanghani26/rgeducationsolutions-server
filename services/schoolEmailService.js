@@ -13,6 +13,7 @@ import {
 import { getTenantNotificationSettings } from './notifications/tenantSettings.js';
 import { emailTypes, typeForEvent } from './notifications/emailTypes.js';
 import { getEmailConfiguration } from './notifications/emailConfiguration.js';
+import { findBlockedRecipientsForSchoolEmail } from './entityEmailService.js';
 import tenantContext from '../utils/tenantContext.js';
 
 export const emailSchoolFields = 'schoolId schoolName schoolCode schoolLogo status +emailPolicy +emailMeter';
@@ -90,6 +91,7 @@ function inferModuleFromEvent(event = '') {
 function inferSourceFromEvent(event = '') {
   const key = String(event || '').toLowerCase();
   if (key.startsWith('mailing.')) return 'mailing';
+  if (key.endsWith('.direct_email')) return 'direct';
   if (key.endsWith('.verification_otp') || (key.startsWith('auth.') && key.endsWith('_otp'))) return 'verification';
   if (key === 'settings.test' || key.endsWith('.test')) return 'test';
   return 'automated';
@@ -208,6 +210,31 @@ async function recordOutcome(attempt, changes) {
   }
 }
 
+async function recordBlockedAttempt(row, reason) {
+  try {
+    const blockedDoc = {
+      ...row,
+      status: 'blocked',
+      reason,
+      acceptedCount: 0,
+      completedAt: new Date(),
+      durationMs: 0,
+    };
+    if (checkFallback()) {
+      await FallbackDb.transaction(['schoolEmails'], ({ schoolEmails }) => {
+        schoolEmails.push({
+          ...blockedDoc,
+          _id: String(new mongoose.Types.ObjectId()),
+        });
+      });
+    } else if (!process.env.MONGODB_URI?.trim() || mongoose.connection?.readyState === 1) {
+      await SchoolEmail.create({ ...blockedDoc, _id: new mongoose.Types.ObjectId() });
+    }
+  } catch (err) {
+    console.error('Unable to log blocked email attempt', err?.message || err);
+  }
+}
+
 export async function trackSchoolEmail(
   {
     schoolId,
@@ -248,13 +275,20 @@ export async function trackSchoolEmail(
     }
   }
 
+  let resolvedModuleId =
+    (templateType && validModuleIds.has(templateType) ? templateType : null) || typeForEvent(event);
+  const safeActor = normalizeEmailActor(actor);
+  const resolvedModule = String(module || inferModuleFromEvent(event)).trim();
+  const resolvedSource = String(source || inferSourceFromEvent(event)).trim();
+  const safePreview = sensitiveSubject
+    ? 'One-time verification code sent securely.'
+    : String(previewText || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+
   if (event !== 'platform.registration_otp' && !isAuthSecurityOtpEvent(event)) {
     const tenantSettings = await getTenantNotificationSettings(sid);
     if (tenantSettings.enableEmailAlerts === false) {
       throw emailPolicyError('Email sending is disabled for this school.', 403);
     }
-    const resolvedModuleId =
-      (templateType && validModuleIds.has(templateType) ? templateType : null) || typeForEvent(event);
     const emailConfig = getEmailConfiguration(tenantSettings.emailConfiguration);
     if (emailConfig.disabledModules.includes(resolvedModuleId)) {
       const modLabel = emailTypes.find((t) => t.id === resolvedModuleId)?.label || resolvedModuleId;
@@ -262,12 +296,44 @@ export async function trackSchoolEmail(
     }
   }
 
-  const safeActor = normalizeEmailActor(actor);
-  const resolvedModule = String(module || inferModuleFromEvent(event)).trim();
-  const resolvedSource = String(source || inferSourceFromEvent(event)).trim();
-  const safePreview = sensitiveSubject
-    ? 'One-time verification code sent securely.'
-    : String(previewText || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (!isVerificationOtpEvent(event) && !isAuthSecurityOtpEvent(event)) {
+    const { blockedReasonsByEmail, allowedRecipients } =
+      await findBlockedRecipientsForSchoolEmail(sid, deliverableRecipients, resolvedModuleId || resolvedModule);
+    if (!allowedRecipients.length) {
+      const firstBlockedEmail = String(deliverableRecipients[0] || '').trim().toLowerCase();
+      const reason =
+        blockedReasonsByEmail.get(firstBlockedEmail) ||
+        'Email service is turned off for this recipient.';
+      await recordBlockedAttempt(
+        {
+          schoolId: sid,
+          createdAt: new Date(),
+          event,
+          module: resolvedModule,
+          source: resolvedSource,
+          templateType: templateType || resolvedModule,
+          templatePreset: templatePreset ? String(templatePreset) : '',
+          templateName: templateName ? String(templateName) : '',
+          layout: layout ? String(layout) : '',
+          sender,
+          ...(replyTo ? { replyTo } : {}),
+          recipients: deliverableRecipients,
+          count: deliverableRecipients.length,
+          subject: sensitiveSubject ? 'Verification code' : subject,
+          ...(safePreview ? { previewText: safePreview } : {}),
+          actor: safeActor,
+          ...(entityType ? { entityType: String(entityType) } : {}),
+          ...(entityId ? { entityId: String(entityId) } : {}),
+          ...(entityLabel && !sensitiveSubject
+            ? { entityLabel: String(entityLabel).slice(0, 140) }
+            : {}),
+        },
+        reason
+      );
+      throw emailPolicyError(reason, 403);
+    }
+    deliverableRecipients = allowedRecipients;
+  }
 
   const attempt = await reserve({
     schoolId: sid,

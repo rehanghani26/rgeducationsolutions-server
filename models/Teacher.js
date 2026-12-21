@@ -71,6 +71,10 @@ const TeacherSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    emailServiceEnabled: {
+      type: Boolean,
+      default: true,
+    },
     addressDetails: addressDetailsSchema,
     address: {
       type: String,

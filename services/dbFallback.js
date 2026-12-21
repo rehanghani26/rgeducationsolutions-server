@@ -80,6 +80,7 @@ const initialDb = {
   schoolEmails: [],
   emailConfigurations: [],
   schoolMailings: [],
+  birthdayWishes: [],
 };
 
 let db = { ...initialDb };
@@ -156,6 +157,7 @@ const loadData = () => {
       if (!db.schoolEmails) db.schoolEmails = [];
       if (!db.emailConfigurations) db.emailConfigurations = [];
       if (!db.schoolMailings) db.schoolMailings = [];
+      if (!db.birthdayWishes) db.birthdayWishes = [];
 
       saveData();
     } else {

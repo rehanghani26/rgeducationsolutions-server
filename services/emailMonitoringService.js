@@ -22,10 +22,11 @@ export const MODULE_LABELS = {
   exams: 'Exams',
   results: 'Results',
   teachers: 'Teachers & Staff',
-  custom: 'Custom / Composer',
-  attendance: 'Attendance',
+  custom: 'Personal Message',
+  attendance: 'Attendance Alerts',
   leave: 'Leave Management',
   security: 'Account Security',
+  birthday: 'Birthday Wishes',
   test: 'Configuration Test',
   general: 'General',
 };
@@ -33,6 +34,7 @@ export const MODULE_LABELS = {
 export const SOURCE_LABELS = {
   automated: 'Automated Trigger',
   mailing: 'Bulk Composer',
+  direct: 'Direct Email',
   verification: 'Verification OTP',
   test: 'Test Send',
 };
@@ -82,6 +84,7 @@ function resolveSourceKey(doc) {
   if (doc.source) return doc.source;
   const ev = String(doc.event || '').toLowerCase();
   if (ev.startsWith('mailing.')) return 'mailing';
+  if (ev.endsWith('.direct_email')) return 'direct';
   if (ev === 'student.verification_otp') return 'verification';
   if (ev === 'settings.test' || ev.endsWith('.test')) return 'test';
   return 'automated';
@@ -119,7 +122,7 @@ function buildEmptyTrend(days = TREND_DAYS) {
   return buckets;
 }
 
-function buildAnalyticsFromRecords(records, periods) {
+export function buildAnalyticsFromRecords(records, periods) {
   const dayStart = +new Date(periods.day + 'T00:00:00+05:30');
   const monthStart = +new Date(periods.month + '-01T00:00:00+05:30');
 

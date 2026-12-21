@@ -1,6 +1,7 @@
 import { runNoticeSchedulerTick } from './noticeSchedulerService.js';
 import { runFeeSchedulerTick } from './feeSchedulerService.js';
 import { runAcademicRolloverTick } from './sessionRolloverService.js';
+import { runBirthdaySchedulerTick } from './birthdaySchedulerService.js';
 
 const checkIntervalMs = 30_000;
 // Check every 30 seconds. Individual school intervals are in schedulerSettingsService.js.
@@ -34,7 +35,12 @@ export function startScheduler() {
   }
   if (timer) return timer;
 
-  const jobs = [runNoticeSchedulerTick, runFeeSchedulerTick, runAcademicRolloverTick];
+  const jobs = [
+    runNoticeSchedulerTick,
+    runFeeSchedulerTick,
+    runAcademicRolloverTick,
+    runBirthdaySchedulerTick,
+  ];
   const tick = () => {
     for (const job of jobs) {
       void runJob(job);

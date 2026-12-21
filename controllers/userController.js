@@ -705,7 +705,7 @@ export const updateUser = async (req, res) => {
         delete updated[field];
       });
 
-      if (updateData.email !== undefined || updateData.isEmailVerified !== undefined) {
+      if (updateData.email !== undefined || updateData.isEmailVerified !== undefined || updateData.dob !== undefined) {
         const linkedTeacher =
           FallbackDb.findOne('teachers', { user: id }) ||
           (updated.employeeId ? FallbackDb.findOne('teachers', { employeeId: updated.employeeId }) : null);
@@ -713,6 +713,7 @@ export const updateUser = async (req, res) => {
           FallbackDb.update('teachers', linkedTeacher._id || linkedTeacher.id, {
             email: updated.email,
             isEmailVerified: Boolean(updated.isEmailVerified),
+            ...(updateData.dob !== undefined ? { dob: updated.dob } : {}),
           });
         }
       }
@@ -753,6 +754,7 @@ export const updateUser = async (req, res) => {
           name: user.name,
           email: user.email,
           isEmailVerified: Boolean(user.isEmailVerified),
+          ...(updateData.dob !== undefined ? { dob: user.dob } : {}),
           phone: user.phone || '000-000-0000',
           qualification: user.qualification,
           designation: user.designation,

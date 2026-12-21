@@ -163,14 +163,18 @@ function resolveClientActionUrl(actionUrl = "") {
 }
 
 function applySenderDisplayName(rawSender, senderName = "") {
-  const cleanName = String(senderName || "")
+  let cleanName = String(senderName || "")
     .replace(/[\r\n<>"]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   const baseSender = typeof rawSender === "string"
     ? rawSender.replace(/^(["']?)RG EduCore(?: ERP)?\1(?=\s*<)/i, "RGES")
     : rawSender;
-  if (!cleanName || typeof baseSender !== "string") return baseSender;
+  if (typeof baseSender !== "string") return baseSender;
+  if (!cleanName && !baseSender.includes("<")) {
+    cleanName = "RG Education Solutions";
+  }
+  if (!cleanName) return baseSender;
   const angleMatch = baseSender.match(/<([^<>]+)>/);
   const addr = angleMatch ? angleMatch[1].trim() : baseSender.trim();
   if (!addr) return baseSender;
@@ -188,7 +192,13 @@ function renderBrandMark({ logoSrc, schoolName, accent, accentDark, size = 40, l
   return `<div style="width:${size}px;height:${size}px;line-height:${size}px;text-align:center;border-radius:${radius};background:linear-gradient(135deg,${accent},${accentDark});background-color:${accent};color:#ffffff;font-weight:800;font-size:${Math.round(size * 0.38)}px;letter-spacing:0.5px;">${initials}</div>`;
 }
 
-function buildDetailTableHtml({ details, dark = false, striped = false, borderColor = "#e7e0d6" }) {
+function buildDetailTableHtml({
+  details,
+  dark = false,
+  striped = false,
+  compact = false,
+  borderColor = "#e7e0d6",
+}) {
   const valid = (Array.isArray(details) ? details : []).filter(
     (d) => d && d.label && d.value !== undefined && d.value !== ""
   );
@@ -197,6 +207,15 @@ function buildDetailTableHtml({ details, dark = false, striped = false, borderCo
   const valueColor = dark ? "#fafaf9" : "#1c1917";
   const bg = dark ? "#18181b" : "#faf7f2";
   const altBg = dark ? "#27272a" : "#ffffff";
+  if (compact) {
+    const items = valid
+      .map(
+        (d) =>
+          `<span style="display:inline-block;margin-right:14px;"><span style="color:${labelColor};font-weight:600;">${escapeHtml(d.label)}:</span> <strong style="color:${valueColor};font-weight:700;">${escapeHtml(d.value)}</strong></span>`
+      )
+      .join("");
+    return `<div style="background:${bg};border:1px solid ${borderColor};border-radius:8px;padding:9px 13px;margin:0 0 18px 0;font-size:12px;line-height:1.6;">${items}</div>`;
+  }
   const rows = valid
     .map((d, idx) => {
       const rowBg = striped ? (idx % 2 === 0 ? bg : altBg) : "transparent";
@@ -807,11 +826,14 @@ export async function sendVerificationOtpEmail({
       : cleanType === "teacher"
         ? "TeacherVerification"
         : "UserVerification";
+  const effectiveSenderName =
+    branding?.senderName ||
+    (settings.schoolName ? `${settings.schoolName} · RG Education Solutions` : "RG Education Solutions");
   return sendEmail({
     to,
     ...mail,
     replyTo: branding?.replyTo,
-    senderName: branding?.senderName,
+    senderName: effectiveSenderName,
     schoolId,
     event,
     tracking: {
@@ -1075,6 +1097,7 @@ export function renderNotificationEmail({
   priority = "normal",
   actionUrl = "",
   details = [],
+  detailsLayout = "table",
 }) {
   const senderName = schoolName || "RGES";
   const resolvedBranding = { ...defaultEmailBranding, ...branding };
@@ -1120,6 +1143,7 @@ export function renderNotificationEmail({
     details,
     dark: isDark,
     striped: isStriped,
+    compact: detailsLayout === "compact",
     borderColor: isDark ? "#3f3f46" : "#e7e0d6",
   });
 
@@ -1266,6 +1290,7 @@ export async function prepareNotificationEmail({
 export async function sendNotificationEmail({
   to,
   schoolId,
+  schoolName = "",
   event,
   schoolLogo = "",
   branding,
@@ -1275,10 +1300,14 @@ export async function sendNotificationEmail({
   if (!to || !isEmailConfigured()) return { success: false, skipped: true };
   const mail = await prepareNotificationEmail({
     ...notification,
+    schoolName,
     schoolLogo,
     branding,
     forPreview: false,
   });
+  const effectiveSenderName =
+    branding?.senderName ||
+    (schoolName ? `${schoolName} · RG Education Solutions` : "RG Education Solutions");
   return sendEmail({
     to,
     schoolId,
@@ -1288,7 +1317,7 @@ export async function sendNotificationEmail({
     text: mail.text,
     attachments: mail.attachments,
     replyTo: branding?.replyTo,
-    senderName: branding?.senderName,
+    senderName: effectiveSenderName,
     tracking: {
       ...tracking,
       previewText: mail.previewText,

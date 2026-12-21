@@ -38,6 +38,11 @@ import {
   sendTeacherEmailOtp,
   verifyTeacherEmailOtp,
 } from "../controllers/emailVerificationController.js";
+import {
+  getTeacherEmails,
+  sendTeacherDirectEmail,
+  toggleTeacherEmailService,
+} from "../controllers/entityEmailController.js";
 
 const router = express.Router();
 requireRoleAccess("leave", "APPROVE_LEAVE", "super-admin", "school-admin", "principal", "director", "teacher", "head-teacher", "hod", "coordinator");
@@ -155,6 +160,19 @@ router.post(
   verifyTeacherEmailOtp
 );
 router.get('/:id/activity', protect, requireTeachersRead, getTeacherActivity);
+router.get('/:id/emails', protect, requireTeachersRead, getTeacherEmails);
+router.post(
+  '/:id/emails/send',
+  protect,
+  requireRoleAccess('teachers', 'EDIT_TEACHER', 'super-admin', 'school-admin', 'principal'),
+  sendTeacherDirectEmail
+);
+router.patch(
+  '/:id/email-service',
+  protect,
+  requireRoleAccess('teachers', 'EDIT_TEACHER', 'super-admin', 'school-admin', 'principal'),
+  toggleTeacherEmailService
+);
 const readTeacherPrivateFile = requireRoleAccess('teachers', 'VIEW_TEACHER_FILES', 'super-admin', 'school-admin', 'principal', 'director');
 router.get('/:id/files/:kind', protect, (req, res, next) => (req.params.kind === 'photo' ? requireTeachersRead : readTeacherPrivateFile)(req, res, next), getTeacherFile);
 router.get('/:id', protect, requireTeachersRead, getTeacherById);

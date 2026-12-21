@@ -20,11 +20,19 @@ import Teacher from "../models/Teacher.js";
 
 // 6. Services
 import { FallbackDb } from "../services/dbFallback.js";
+import { getSchoolBirthdays } from "../services/birthdayService.js";
+import { processSchoolBirthdays } from "../services/birthdaySchedulerService.js";
 import { loadCampusOverview, loadStudentOverview } from "../services/dashboardOverviewService.js";
+import { isEmailConfigured } from "../services/emailService.js";
+import { getTenantNotificationSettings } from "../services/notificationService.js";
+import { getEmailConfiguration } from "../services/notifications/emailConfiguration.js";
+import { allowsRoleAccess } from "../services/roleAccessService.js";
+import { logActivity } from "../utils/activityLogger.js";
 import { isStudentVisible, studentVisibilityFilter } from '../utils/studentStatus.js';
 
 // 7. Utilities
 import {
+  sendBadRequest,
   sendError,
   sendForbidden,
   sendNotFound,
@@ -821,3 +829,121 @@ export const getStudentsAnalytics = async (req, res) => {
     return sendError(res, "Server error", 500);
   }
 };
+
+export async function getBirthdays(req, res) {
+  const schoolId = String(req.schoolId || req.user?.schoolId || '').trim().toUpperCase();
+  if (!schoolId) return sendForbidden(res, 'A school account is required.');
+  try {
+    const rawDays = req.query?.days;
+    const parsedDays = rawDays === undefined ? 30 : Number(rawDays);
+    const daysAhead = Number.isFinite(parsedDays) ? Math.max(0, Math.min(60, Math.floor(parsedDays))) : 30;
+    const includeManageDetails =
+      !req.roleAccess?.platformDisabledModules?.includes('settings') &&
+      allowsRoleAccess(req.roleAccess, 'settings', 'UPDATE_SETTINGS');
+
+    const data = await getSchoolBirthdays(schoolId, {
+      daysAhead,
+      currentUser: req.user,
+      includeManageDetails,
+    });
+    return sendSuccess(res, undefined, data);
+  } catch (error) {
+    return sendError(res, 'Unable to load birthdays.', 500, error);
+  }
+}
+
+export async function sendBirthdayWishes(req, res) {
+  const schoolId = String(req.schoolId || req.user?.schoolId || '').trim().toUpperCase();
+  if (!schoolId) return sendForbidden(res, 'A school account is required.');
+  try {
+    const { personKey = '', force = false } = req.body || {};
+    const cleanKey = typeof personKey === 'string' ? personKey.trim() : '';
+
+    const [settings, birthdays] = await Promise.all([
+      getTenantNotificationSettings(schoolId),
+      getSchoolBirthdays(schoolId, {
+        daysAhead: 0,
+        currentUser: req.user,
+        includeManageDetails: true,
+      }),
+    ]);
+
+    const emailConfig = getEmailConfiguration(settings.emailConfiguration);
+    if (cleanKey) {
+      const target = birthdays.today.find((item) => item.personKey === cleanKey);
+      if (!target) {
+        return sendNotFound(res, 'No birthday record found for today matching this person.');
+      }
+      if (!target.email) {
+        return sendBadRequest(res, 'No email address is registered for this person.');
+      }
+      if (!target.isEmailVerified) {
+        return sendForbidden(
+          res,
+          'Only verified student, teacher, or user email addresses can receive birthday wishes.'
+        );
+      }
+      if (settings.enableEmailAlerts === false) {
+        return sendForbidden(res, 'School email delivery is disabled in Email Studio.');
+      }
+      if (
+        emailConfig.disabledModules.includes('birthday') ||
+        emailConfig.disabledEvents.includes('birthday.wished')
+      ) {
+        return sendForbidden(res, 'Birthday wish emails are currently disabled in Email Studio.');
+      }
+      if (!isEmailConfigured()) {
+        return sendError(res, 'Server email SMTP is not configured.', 503);
+      }
+      if (target.wishStatus?.emailStatus === 'sent' && !force) {
+        return sendSuccess(res, 'Birthday wish email has already been sent today.', {
+          alreadySent: true,
+          summary: { totalToday: 1, emailsSent: 0, inAppSent: 0, skipped: 1, failed: 0 },
+        });
+      }
+    }
+
+    const summary = await processSchoolBirthdays(schoolId, {
+      manual: true,
+      actor: req.user,
+      personKey: cleanKey,
+      force: Boolean(force),
+    });
+
+    if (cleanKey && summary.failed > 0 && summary.emailsSent === 0) {
+      return sendError(
+        res,
+        'Unable to send birthday wish email. Check Email Studio quota or SMTP configuration.',
+        502
+      );
+    }
+
+    if (summary.emailsSent > 0 || summary.inAppSent > 0) {
+      await logActivity({
+        schoolId,
+        userId: req.user?._id || req.user?.id,
+        action: 'SEND_BIRTHDAY_WISHES',
+        module: 'dashboard',
+        details: cleanKey
+          ? `Sent birthday wish for ${cleanKey}`
+          : `Processed today's birthday wishes (${summary.emailsSent} email(s), ${summary.inAppSent} in-app)`,
+        ipAddress: req.ip,
+        userAgent: req.headers?.['user-agent'],
+      });
+    }
+
+    const message = cleanKey
+      ? 'Birthday wish email sent successfully.'
+      : summary.totalToday === 0
+        ? 'No birthdays scheduled for today.'
+        : summary.emailsSent > 0
+          ? `Sent ${summary.emailsSent} birthday wish email(s).`
+          : summary.inAppSent > 0
+            ? `Sent ${summary.inAppSent} in-app birthday wish(es).`
+            : 'All eligible birthday wishes for today have already been processed.';
+
+    return sendSuccess(res, message, { summary });
+  } catch (error) {
+    return sendError(res, 'Unable to send birthday wishes.', 500, error);
+  }
+}
