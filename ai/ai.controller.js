@@ -27,15 +27,16 @@ export async function healthController(req, res) {
     return res.json({
       success: true,
       status: "ready",
-      provider: provider.name,
-      fallback: fallback ? fallback.name : null,
+      provider: "RGES AI",
+      fallback: fallback ? "RGES AI" : null,
       aiSettings: req.schoolAccess?.aiSettings || null,
     });
   } catch (error) {
+    console.error("[AI Health] Error:", error.message);
     return res.status(503).json({
       success: false,
       status: "degraded",
-      error: error.message,
+      error: "RGES AI is temporarily unavailable.",
     });
   }
 }
@@ -119,41 +120,39 @@ export async function chatController(req, res) {
       "[AI Controller] ────────────────────────────────────────────"
     );
 
-    // ── Provider-specific friendly errors ─────────────────────────────────────
-    const isDev = process.env.NODE_ENV !== "production";
-    let userMessage = isDev
-      ? `AI Assistant Notice: ${error.message}`
-      : "The AI assistant is temporarily busy or unavailable. Please try again.";
+    // ── Branded user-facing errors (never expose provider/key details) ────────
+    let userMessage =
+      "RGES AI is temporarily busy or unavailable. Please try again in a moment.";
 
     const msg = error.message || "";
 
     if (
-      msg.includes("API Key not valid") ||
-      msg.includes("Invalid API key") ||
-      msg.includes("API_KEY_INVALID") ||
-      msg.includes("PERMISSION_DENIED") ||
-      (msg.includes("API key") && (msg.includes("invalid") || msg.includes("expired")))
-    ) {
-      userMessage =
-        "AI provider API key is invalid or expired. Please update the API key in the server .env file.";
-    } else if (
       msg.includes("rate limit") ||
       msg.toLowerCase().includes("quota") ||
       msg.includes("429")
     ) {
       userMessage =
-        "AI rate limit reached. Please wait a moment and try again.";
+        "RGES AI rate limit reached. Please wait a moment and try again.";
     } else if (
       msg.includes("timeout") ||
       msg.includes("ETIMEDOUT") ||
       msg.includes("ECONNRESET")
     ) {
-      userMessage = "The AI request timed out. Please try again.";
-    } else if (msg.includes("unavailable") || msg.includes("503") || msg.includes("410")) {
+      userMessage = "RGES AI request timed out. Please try again.";
+    } else if (
+      msg.includes("API Key not valid") ||
+      msg.includes("Invalid API key") ||
+      msg.includes("API_KEY_INVALID") ||
+      msg.includes("PERMISSION_DENIED") ||
+      msg.includes("403") ||
+      msg.includes("401") ||
+      msg.includes("unavailable") ||
+      msg.includes("503") ||
+      msg.includes("410") ||
+      msg.includes("is not set")
+    ) {
       userMessage =
-        msg.length < 300 ? msg : "AI service is temporarily unavailable. Please try again.";
-    } else if (msg.includes("is not set")) {
-      userMessage = `AI configuration error: ${msg}`;
+        "RGES AI is temporarily unavailable. Please try again in a moment.";
     }
 
     // Always respond with HTTP 200 so the chat interface displays the assistant bubble gracefully

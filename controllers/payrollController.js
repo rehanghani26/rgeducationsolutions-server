@@ -369,6 +369,22 @@ export const getPayrollStaff = async (req, res) => {
           totalPayrollCost += salaryStructure.adjustedNetPay;
         }
 
+        const roleKey = String(u.role || '').trim().toLowerCase().replace(/_/g, '-');
+        const defaultDepartmentMap = {
+          accountant: 'Finance',
+          librarian: 'Library',
+          peon: 'Support & Facilities',
+          principal: 'Administration',
+          director: 'Administration',
+          'school-admin': 'Administration',
+          'super-admin': 'Administration',
+          admin: 'Administration',
+        };
+        const resolvedDepartment =
+          (u.department && String(u.department).trim()) ||
+          defaultDepartmentMap[roleKey] ||
+          'Academics';
+
         return {
           _id: u._id,
           employeeId: u.employeeId || `EMP-${String(u._id).slice(-4)}`,
@@ -376,7 +392,7 @@ export const getPayrollStaff = async (req, res) => {
           email: u.email,
           role: u.role,
           designation: u.designation || u.role,
-          department: u.department || 'Academics',
+          department: resolvedDepartment,
           avatar: u.avatar || u.photo || '',
           joiningDate: u.joiningDate,
           isSalaryConfigured: isConfigured,

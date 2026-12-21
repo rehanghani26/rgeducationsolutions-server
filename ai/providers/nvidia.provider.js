@@ -124,10 +124,10 @@ export function getModelProfile(modelName = SELECTED_MODEL) {
 // Fallback candidates if active model returns 404 or 410
 const RELIABLE_NVIDIA_MODELS = [
   MODEL_NVIDIA_3_5,
-  MODEL_NEMOTRON_70B,
   MODEL_NVIDIA_3,
-  MODEL_LLAMA_3_1_70B,
-  MODEL_LLAMA_3_1_8B,
+  "nvidia/nemotron-3.5-bolt-e4b",
+  "qwen/qwen4-35b-a3b",
+  "google/gemma-3-12b-it",
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -137,9 +137,7 @@ export class NvidiaProvider extends AIProvider {
   constructor() {
     super("NVIDIA");
 
-    const apiKey =
-      process.env.NVIDIA_API_KEY ||
-      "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";
+    const apiKey = process.env.NVIDIA_API_KEY;
     if (!apiKey) {
       throw new Error("NVIDIA_API_KEY is not set in environment variables.");
     }

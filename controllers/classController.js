@@ -186,7 +186,22 @@ export const createClassRoom = async (req, res) => {
       if (await db.one('classRooms', { sessionId, className, sectionName })) {
         throw Object.assign(new Error('This class and section already exist in the session.'), { statusCode: 409 });
       }
-      return db.create('classRooms', fields);
+      const trimmedRoom = String(room || '').trim();
+      if (trimmedRoom) {
+        const existingRooms = await db.find('classRooms', { sessionId });
+        const roomTaken = existingRooms.find(
+          (r) =>
+            r.status !== 'archived' &&
+            String(r.room || '').trim().toLowerCase() === trimmedRoom.toLowerCase()
+        );
+        if (roomTaken) {
+          throw Object.assign(
+            new Error(`Lecture room "${trimmedRoom}" is already assigned to ${roomTaken.displayName || `${roomTaken.className} ${roomTaken.sectionName}`}.`),
+            { statusCode: 409 }
+          );
+        }
+      }
+      return db.create('classRooms', { ...fields, room: trimmedRoom });
     });
 
     return sendCreated(res, undefined, { classRoom });

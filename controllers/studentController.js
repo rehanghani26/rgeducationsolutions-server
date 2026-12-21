@@ -1648,8 +1648,22 @@ export const getStudents = async (req, res) => {
         status,
         searchFields: STUDENT_SEARCH_FIELDS,
       });
+      const statsPool = matching.filter((student) => {
+        if (status && String(student.status || 'active').toLowerCase() !== String(status).toLowerCase()) {
+          return false;
+        }
+        if (!search) return true;
+        const q = String(search).toLowerCase();
+        return STUDENT_SEARCH_FIELDS.some((field) => String(student[field] || '').toLowerCase().includes(q));
+      });
+      const stats = {
+        total: statsPool.length,
+        active: statsPool.filter((s) => String(s.status || 'active').toLowerCase() === 'active').length,
+        aadhaarVerified: statsPool.filter((s) => Boolean(s.aadhaarNumber)).length,
+        passout: matching.filter((s) => ['passout', 'graduated'].includes(String(s.status || '').toLowerCase())).length,
+      };
       const data = await Promise.all(result.data.map(resolveStudentFileUrls));
-      return res.json({ success: true, ...result, students: data, data });
+      return res.json({ success: true, ...result, stats, students: data, data });
     }
 
     const { classStr, sectionStr } = parseClassSectionQuery(
@@ -1774,7 +1788,8 @@ export const getStudents = async (req, res) => {
 
     const filter =
       conditions.length > 1 ? { $and: conditions } : conditions.length === 1 ? conditions[0] : {};
-    const [students, total] = await Promise.all([
+    const statsBaseFilter = { ...studentVisibilityFilter };
+    const [students, total, totalActive, totalAadhaarVerified, totalPassout] = await Promise.all([
       Student.find(filter)
         .populate('user', 'username email role isActive lastLogin')
         .populate('parentId', 'name phone email')
@@ -1783,6 +1798,15 @@ export const getStudents = async (req, res) => {
         .limit(limit)
         .lean(),
       Student.countDocuments(filter),
+      Student.countDocuments({
+        $and: [filter, { $or: [{ status: 'active' }, { status: { $exists: false } }, { status: null }] }],
+      }),
+      Student.countDocuments({
+        $and: [filter, { aadhaarNumber: { $exists: true, $nin: [null, ''] } }],
+      }),
+      Student.countDocuments({
+        $and: [statsBaseFilter, { status: { $in: ['Passout', 'passout', 'graduated'] } }],
+      }),
     ]);
 
     const resolvedStudents = await Promise.all(
@@ -1793,6 +1817,12 @@ export const getStudents = async (req, res) => {
       success: true,
       students: resolvedStudents,
       data: resolvedStudents,
+      stats: {
+        total,
+        active: totalActive,
+        aadhaarVerified: totalAadhaarVerified,
+        passout: totalPassout,
+      },
       ...paginateResult(resolvedStudents, total, { page, limit }),
     });
   } catch (error) {

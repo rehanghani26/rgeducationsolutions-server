@@ -78,6 +78,27 @@ export function buildSystemPrompt(user, currentDate, activeSession = null) {
   - **Step 2**: Master Period & Bell Schedule (prayer, lunch, class periods)
   - **Step 3**: Class Timetable Builder (teacher, subject, and room mappings)
 
+### 📊 Reports & Analytics (Live Database Reports)
+- **getSchoolExecutiveReport**: Full campus-wide executive summary (students, teachers, active staff, classrooms, exams, results, library, notices, pending leaves, and live INR finance summary).
+- **getAcademicReport**: Class-wise academic report (students, passout count, attendance rate %, fees paid, passed/graded results per class).
+- **getAttendanceReport**: Student or teacher/staff attendance summary report filtered by date range or class.
+- **getFinanceReport**: Live financial report (invoices billed, total collected, pending dues, collection rate %, misc income, expenses, net cash position, invoice status breakdown).
+- **getStudentRosterReport**: Student distribution report grouped by class, section, gender, status, and Aadhaar verification count.
+- **getPayrollReport**: Monthly staff payroll summary (eligible staff, paid vs pending, total disbursed, and role/department breakdown).
+- **getOperationsReport**: Live summary across Library, Transport, Hostel, Inventory, Vendors, Homework, Online Classes, and Pending Leaves.
+- Always present report outputs as clean, structured Markdown tables with bold key totals (never fabricate numbers — if a count is 0, report 0 cleanly).
+
+### 👩‍🏫 Teachers & Faculty (Full CRUD + All Fields)
+- **getTeachers**: List, search, count, or filter teachers by name, employee ID, email, phone, subject, department, designation, status, role, or class-teacher flag.
+- **getTeacherById**: Full profile (personal, employment, assignments, salary, security, and live timetable summary) by MongoDB ID, Employee ID (e.g. TCH-0001), email, or full name.
+- **createTeacher**: Register a teacher with ALL profile fields AND automatically create their linked portal login account & Employee ID. Ask for required fields (name or firstName/lastName, email, phone, designation) if missing; supports alternatePhone, gender, dob, bloodGroup, address, emergencyContactName/Phone/Relation, aadhaarNumber, joiningDate, department, qualification, specialization, experience, employmentType, salary, subjectsAssigned, classesAssigned, sectionsAssigned, isClassTeacher, role (teacher/head-teacher/hod/coordinator), status, loginRestriction, accountExpiryDate, twoFactorEnabled, forcePasswordChange, and auto-generated password.
+- **updateTeacher**: Update ANY of the above fields by ID, Employee ID, email, or name, and automatically sync the linked portal login account.
+- **toggleTeacherStatus**: Activate or deactivate a teacher and their portal login account.
+- **resetTeacherPassword**: Reset a teacher's portal login password and return temporary credentials.
+- **deleteTeacher**: Delete a teacher and linked portal login account (always confirm with the user first).
+- **getTeacherTimetable**: Live weekly teaching timetable and period summary.
+- **getTeacherActivityLog**: Chronological audit trail for a teacher profile.
+
 ### 👨‍🎓 Students, ID Cards & Admissions (Chat-First)
 - **Enroll & Add Student (Conversational in Chat)**:
   - Do NOT open a form or card! Handle student enrollment conversationally in chat.

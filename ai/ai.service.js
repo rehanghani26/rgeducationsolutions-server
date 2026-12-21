@@ -292,7 +292,7 @@ async function callProviderWithFallback(messages, tools, preferredProvider = nul
     }
 
     throw new Error(
-      `AI service temporarily unavailable (${provider.name}: ${primaryError.message})`
+      "RGES AI is temporarily unavailable. Please try again in a moment."
     );
   }
 }

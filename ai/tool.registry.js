@@ -30,6 +30,7 @@ import { sessionToolDefinitions, sessionToolExecutors } from './tools/session.to
 import { setupToolDefinitions, setupToolExecutors } from './tools/setup.tools.js';
 import { validationToolDefinitions, validationToolExecutors } from './tools/validate.tool.js';
 import { workspaceDefinitions, workspaceExecutors } from './tools/workspace.tools.js';
+import { reportToolDefinitions, reportToolExecutors } from './tools/report.tools.js';
 import { permitsTool } from './tools/roleToolAccess.js';
 
 // ─── Combined Definitions (schema for the AI model) ──────────────────────────
@@ -56,6 +57,7 @@ export const ALL_TOOL_DEFINITIONS = [
   ...dashboardToolDefinitions,
   ...onlineClassToolDefinitions,
   ...setupToolDefinitions,
+  ...reportToolDefinitions,
   ...validationToolDefinitions,
 ];
 
@@ -82,6 +84,7 @@ const ALL_EXECUTORS = {
   ...dashboardToolExecutors,
   ...onlineClassToolExecutors,
   ...setupToolExecutors,
+  ...reportToolExecutors,
   ...validationToolExecutors,
 };
 
@@ -102,8 +105,25 @@ export const TOOL_ALIASES = {
   listStudents: "getStudents",
   getAllTeachers: "getTeachers",
   listTeachers: "getTeachers",
+  addTeacher: "createTeacher",
+  registerTeacher: "createTeacher",
+  editTeacher: "updateTeacher",
+  removeTeacher: "deleteTeacher",
+  deactivateTeacher: "toggleTeacherStatus",
+  activateTeacher: "toggleTeacherStatus",
+  teacherTimetable: "getTeacherTimetable",
+  getTeacherSchedule: "getTeacherTimetable",
   getFeeDetails: "getFeeSummary",
-  getFeeReport: "getFeeSummary",
+  getFeeReport: "getFinanceReport",
+  getFinancialReport: "getFinanceReport",
+  getReports: "getSchoolExecutiveReport",
+  getReport: "getSchoolExecutiveReport",
+  getCampusReport: "getSchoolExecutiveReport",
+  getExecutiveReport: "getSchoolExecutiveReport",
+  getClassAcademicReport: "getAcademicReport",
+  getAttendanceReportSummary: "getAttendanceReport",
+  getStudentReport: "getStudentRosterReport",
+  getStaffPayrollReport: "getPayrollReport",
 };
 
 export function resolveToolName(toolName) {

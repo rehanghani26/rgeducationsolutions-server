@@ -1,14 +1,16 @@
 import { allowsRoleAccess, normalizeRole } from '../../services/roleAccessService.js';
 
 const readTools = {
-  academics: 'getClasses getSections getSubjects getClassStudents getClassTimetable getTodayTimetable',
+  academics: 'getClasses getSections getSubjects getClassStudents getClassTimetable getTodayTimetable getStudentTimetableSchedule',
   syllabus: 'getAcademicWorkspace getMyAcademicPlan getClassSyllabus',
-  students: 'getStudents getStudentById getStudentComprehensiveReport getStudentEnrollmentForm getStudentFamily getStudentDisciplinary getStudentAnalytics',
-  attendance: 'getAttendanceStatus getAttendanceByDate getAttendanceStats getStudentAttendance getMyAttendanceSummary getLowAttendanceStudents getStudentAttendanceRecord',
-  teachers: 'getTeachers getTeacherById',
-  fees: 'getFeeSummary getStudentFee getPendingFees getStudentFeeLedger',
+  students: 'getStudents getStudentById getStudentComprehensiveReport getStudentEnrollmentForm getStudentFamily getStudentDisciplinary getStudentAnalytics getStudentRosterReport',
+  attendance: 'getAttendanceStatus getAttendanceByDate getAttendanceStats getStudentAttendance getMyAttendanceSummary getLowAttendanceStudents getStudentAttendanceRecord getAttendanceReport',
+  teachers: 'getTeachers getTeacherById getTeacherTimetable',
+  fees: 'getFeeSummary getStudentFee getPendingFees getStudentFeeLedger getFinanceReport',
   exams: 'getExams getExamDetails getExamAnalytics',
   results: 'getStudentMarksheet getStudentAcademicReport',
+  reports: 'getSchoolExecutiveReport getAcademicReport getAttendanceReport getFinanceReport getStudentRosterReport getPayrollReport getOperationsReport',
+  payroll: 'getPayrollReport',
   settings: 'getSchoolSettings getSchoolSetupOverview getAcademicSetupProgress getSetupWizardStatus getSetupStepGuide',
   sessions: 'getActiveAcademicSession listAcademicSessions',
   homework: 'getHomework getStudentHomework',
@@ -35,9 +37,13 @@ const actionTools = {
     ADD_PERIOD_SLOT: 'runSetupStep3_MasterPeriods',
   },
   attendance: { MARK_ATTENDANCE: 'markAttendance', EDIT_ATTENDANCE: 'updateAttendanceRecord' },
-  'audit-logs': { VIEW_RECORD_ACTIVITY: 'getStudentActivityLog' },
+  'audit-logs': { VIEW_RECORD_ACTIVITY: 'getStudentActivityLog getTeacherActivityLog' },
   certificates: { CREATE_CERTIFICATE: 'generateStudentCertificate' },
-  teachers: { ADD_TEACHER: 'createTeacher', EDIT_TEACHER: 'updateTeacher' },
+  teachers: {
+    ADD_TEACHER: 'createTeacher',
+    EDIT_TEACHER: 'updateTeacher toggleTeacherStatus resetTeacherPassword',
+    DELETE_TEACHER: 'deleteTeacher',
+  },
   fees: { COLLECT_FEE: 'collectFee' },
   exams: { CREATE_EXAM: 'createExam', EDIT_EXAM: 'scheduleExamSubject updateExamStatus' },
   results: {

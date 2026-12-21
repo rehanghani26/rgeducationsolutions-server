@@ -1633,59 +1633,104 @@ export const studentToolExecutors = {
     };
   },
 
-  // Student Medical Profile & Emergency Contacts
+  // Student Medical Profile & Emergency Contacts (Live Database Data)
   async getStudentMedicalProfile(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
+
+    const emergencyContacts = [];
+    if (student.parentName || student.parentContact) {
+      emergencyContacts.push({
+        relation: 'Primary Guardian',
+        name: student.parentName || 'Not recorded',
+        phone: student.parentContact || 'Not recorded',
+      });
+    }
+    if (student.motherName || student.motherContact) {
+      emergencyContacts.push({
+        relation: 'Mother',
+        name: student.motherName || 'Not recorded',
+        phone: student.motherContact || 'Not recorded',
+      });
+    }
+    if (student.alternatePhone) {
+      emergencyContacts.push({
+        relation: 'Alternate Contact',
+        name: student.emergencyContactName || 'Emergency Contact',
+        phone: student.alternatePhone,
+      });
+    }
 
     return {
       success: true,
       student: formatStudentDetail(student),
       medical: {
-        bloodGroup: student.bloodGroup || 'O+',
-        allergies: ['Penicillin (Moderate)', 'Dust / Pollen (Mild)'],
-        chronicConditions: 'None reported',
-        visionCorrection: 'Eyeglasses (-1.25 D)',
-        dietaryRestrictions: 'Vegetarian',
-        vaccinationStatus: 'Fully Vaccinated (Up to date)',
-        emergencyContacts: [
-          { relation: 'Father', name: student.parentName || 'Parent / Guardian', phone: student.parentContact || '9876543210' },
-          { relation: 'Mother', name: 'Mrs. S. Sharma', phone: '9876543211' },
-          { relation: 'Family Physician', name: 'Dr. Rajiv Anand', phone: '9811223344' },
-        ],
-        preferredHospital: 'City Care Multi-Specialty Hospital',
+        bloodGroup: student.bloodGroup || 'Not recorded',
+        allergies: Array.isArray(student.allergies) ? student.allergies : (student.allergies ? [student.allergies] : []),
+        chronicConditions: student.medicalConditions || student.chronicConditions || 'Not recorded',
+        emergencyContacts,
+        note: emergencyContacts.length ? undefined : 'No medical or emergency contact details recorded yet.',
       },
     };
   },
 
-  // Student Family & Siblings Linkage
+  // Student Family & Siblings Linkage (Live Database Query)
   async getStudentFamily(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
+
+    let siblings = [];
+    try {
+      const siblingOr = [];
+      if (student.parentId) siblingOr.push({ parentId: student.parentId });
+      if (student.parentContact && String(student.parentContact).trim().length >= 8) {
+        siblingOr.push({ parentContact: String(student.parentContact).trim() });
+      }
+      if (siblingOr.length > 0 && !checkFallback()) {
+        const matches = await Student.find({
+          $or: siblingOr,
+          _id: { $ne: student._id },
+        })
+          .select('name class section rollNumber admissionNumber status')
+          .limit(10)
+          .lean();
+        siblings = matches.map((s) => ({
+          id: String(s._id),
+          name: s.name,
+          class: s.class || '—',
+          section: s.section || '—',
+          rollNumber: s.rollNumber ?? null,
+          admissionNumber: s.admissionNumber || '—',
+          status: s.status || 'active',
+        }));
+      }
+    } catch {
+      siblings = [];
+    }
 
     return {
       success: true,
       student: formatStudentDetail(student),
       family: {
         primaryGuardian: {
-          name: student.parentName || 'Parent / Guardian',
-          relation: 'Father',
-          phone: student.parentContact || '9876543210',
-          email: student.parentEmail || 'guardian@example.com',
-          occupation: 'Professional / Business',
-          address: student.address || '',
+          name: student.parentName || 'Not recorded',
+          relation: student.fatherName ? 'Father / Guardian' : 'Primary Guardian',
+          phone: student.parentContact || 'Not recorded',
+          email: student.parentEmail || 'Not recorded',
+          address: student.address || 'Not recorded',
         },
-        siblings: [
-          {
-            name: 'Ananya Sharma',
-            relation: 'Sister',
-            class: 'Class 7',
-            section: 'B',
-            rollNumber: 14,
-            admissionNumber: 'STD-2026-0045',
-            status: 'Active',
-          },
-        ],
+        father: student.fatherName
+          ? { name: student.fatherName, occupation: student.fatherOccupation || 'Not recorded' }
+          : null,
+        mother: student.motherName
+          ? {
+              name: student.motherName,
+              phone: student.motherContact || 'Not recorded',
+              occupation: student.motherOccupation || 'Not recorded',
+            }
+          : null,
+        siblings,
+        message: siblings.length ? undefined : `No linked siblings found for ${student.name}.`,
       },
     };
   },
@@ -1730,119 +1775,127 @@ export const studentToolExecutors = {
     };
   },
 
-  // Student Disciplinary & Behavioral Merits/Demerits
+  // Student Disciplinary & Behavioral Records (Live Database Data)
   async getStudentDisciplinary(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
 
-    const records = [
-      {
-        id: 'disc-01',
-        date: '2026-05-02',
-        type: 'Merit',
-        title: 'Outstanding Discipline in Assembly',
-        points: '+15',
-        awardedBy: 'Vice Principal',
-        details: 'Commended for guiding junior students during the morning assembly.',
-      },
-      {
-        id: 'disc-02',
-        date: '2026-04-18',
-        type: 'Commendation',
-        title: 'Best Presentation - Science Exhibition',
-        points: '+25',
-        awardedBy: 'Science Department Head',
-        details: 'Awarded first prize for the renewable energy model.',
-      },
-    ];
+    const records = Array.isArray(student.disciplinaryRecords)
+      ? student.disciplinaryRecords
+      : [];
 
     return {
       success: true,
       student: formatStudentDetail(student),
       disciplinary: {
-        meritPoints: 40,
-        demeritPoints: 0,
-        overallConduct: 'Exemplary',
-        disciplinaryStatus: 'Clear / Good Standing',
+        totalRecords: records.length,
         records,
+        message: records.length
+          ? `${records.length} disciplinary record(s) found for ${student.name}.`
+          : `No disciplinary incidents recorded for ${student.name}.`,
       },
     };
   },
 
-  // Student Homework & Daily Assignments
+  // Student Homework & Daily Assignments (Live Database Query)
   async getStudentHomework(args, context) {
     const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
     if (!student) return { success: false, error: 'Student not found.' };
 
-    const homeworkList = [
-      {
-        id: 'hw-01',
-        subject: 'Mathematics',
-        title: 'Arithmetic Progression Problem Set 5.2',
-        assignedDate: '2026-05-18',
-        dueDate: '2026-05-21',
-        status: 'Submitted',
-        grade: 'A+',
-        teacherNotes: 'Clean working and step-by-step proofs.',
-      },
-      {
-        id: 'hw-02',
-        subject: 'Science (Chemistry)',
-        title: 'Chemical Reactions and Equations Lab Questions',
-        assignedDate: '2026-05-19',
-        dueDate: '2026-05-22',
-        status: 'Pending',
-        grade: '—',
-        teacherNotes: 'Due tomorrow before 08:30 AM.',
-      },
-      {
-        id: 'hw-03',
-        subject: 'English',
-        title: 'Formal Letter to Editor on Road Safety',
-        assignedDate: '2026-05-16',
-        dueDate: '2026-05-19',
-        status: 'Graded',
-        grade: 'A',
-        teacherNotes: 'Good vocabulary, watch paragraph transitions.',
-      },
-    ];
+    const canonicalClass = normalizeClassName(student.class) || student.class;
+    const canonicalSection = normalizeSectionName(student.section) || student.section;
+    let homeworkList = [];
+    try {
+      const { default: Homework } = await import('../../models/Homework.js');
+      const filter = { status: { $ne: 'draft' } };
+      if (canonicalClass) {
+        filter.$or = [{ className: canonicalClass }, { class: canonicalClass }];
+      }
+      const docs = !checkFallback()
+        ? await Homework.find(filter).sort({ dueDate: -1, createdAt: -1 }).limit(25).lean()
+        : [];
+      const studentIdStr = String(student._id || student.id || '');
+      homeworkList = docs
+        .filter((hw) => {
+          const sec = normalizeSectionName(hw.sectionName || hw.section);
+          return !sec || !canonicalSection || sec === canonicalSection;
+        })
+        .map((hw) => {
+          const sub = Array.isArray(hw.submissions)
+            ? hw.submissions.find((s) => String(s.studentId) === studentIdStr)
+            : null;
+          return {
+            id: String(hw._id),
+            subject: hw.subject || '—',
+            title: hw.title || 'Assignment',
+            assignedDate: hw.createdAt ? new Date(hw.createdAt).toISOString().split('T')[0] : null,
+            dueDate: hw.dueDate ? new Date(hw.dueDate).toISOString().split('T')[0] : null,
+            status: sub?.status ? sub.status.charAt(0).toUpperCase() + sub.status.slice(1) : 'Pending',
+            grade: sub?.grade || sub?.marks || '—',
+            teacherNotes: sub?.remarks || hw.description || '',
+          };
+        });
+    } catch {
+      homeworkList = [];
+    }
 
     return {
       success: true,
       student: formatStudentDetail(student),
       summary: {
         total: homeworkList.length,
-        submitted: homeworkList.filter((h) => h.status === 'Submitted' || h.status === 'Graded').length,
+        submitted: homeworkList.filter((h) => ['Submitted', 'Graded'].includes(h.status)).length,
         pending: homeworkList.filter((h) => h.status === 'Pending').length,
       },
       homeworkList,
+      message: homeworkList.length ? undefined : `No homework assignments found for ${student.name}.`,
     };
   },
 
-  // Student Timetable / Daily Class Schedule
+  // Student Timetable / Daily Class Schedule (Live Database Query)
   async getStudentTimetableSchedule(args, context) {
-    const student = await findStudentByAnyIdentifier(args.studentId || args.studentName);
-    const targetClass = student?.class || args.class || 'Class 10';
-    const targetSection = student?.section || args.section || 'A';
+    const student = args.studentId || args.studentName
+      ? await findStudentByAnyIdentifier(args.studentId || args.studentName)
+      : null;
+    const rawClass = student?.class || args.class || '';
+    const rawSection = student?.section || args.section || '';
+    const canonicalClass = normalizeClassName(rawClass) || rawClass;
+    const canonicalSection = normalizeSectionName(rawSection) || rawSection;
 
-    const timetable = [
-      { period: 1, time: '08:00 - 08:45 AM', subject: 'Mathematics', teacher: 'Dr. R. K. Gupta', room: 'Room 201' },
-      { period: 2, time: '08:45 - 09:30 AM', subject: 'Physics', teacher: 'Mrs. Kavita Roy', room: 'Physics Lab' },
-      { period: 3, time: '09:30 - 10:15 AM', subject: 'English Literature', teacher: 'Ms. Sarah Joseph', room: 'Room 201' },
-      { period: 'Break', time: '10:15 - 10:45 AM', subject: 'Morning Recess & Snack', teacher: '—', room: 'Campus Cafeteria' },
-      { period: 4, time: '10:45 - 11:30 AM', subject: 'Chemistry', teacher: 'Mr. Arvind Saxena', room: 'Chemistry Lab' },
-      { period: 5, time: '11:30 - 12:15 PM', subject: 'Social Science (History)', teacher: 'Mrs. Neha Verma', room: 'Room 201' },
-      { period: 'Lunch', time: '12:15 - 01:00 PM', subject: 'Lunch Break & Library', teacher: '—', room: 'Dining Hall' },
-      { period: 6, time: '01:00 - 01:45 PM', subject: 'Computer Science & AI', teacher: 'Mr. Vivek Sharma', room: 'Computer Lab 2' },
-      { period: 7, time: '01:45 - 02:30 PM', subject: 'Physical Education / Sports', teacher: 'Coach R. Yadav', room: 'Main Sports Complex' },
-    ];
+    if (!canonicalClass) {
+      return { success: false, error: 'Provide a student name/ID or class to view the timetable.' };
+    }
+
+    let schedule = [];
+    let timetableTitle = null;
+    try {
+      const { default: ClassTimetable } = await import('../../models/ClassTimetable.js');
+      const filter = { className: canonicalClass };
+      if (canonicalSection) filter.sectionName = canonicalSection;
+      if (context?.academicSessionId && mongoose.isValidObjectId(context.academicSessionId)) {
+        filter.sessionId = context.academicSessionId;
+      }
+      const doc = !checkFallback()
+        ? await ClassTimetable.findOne(filter).sort({ updatedAt: -1 }).lean()
+        : null;
+      if (doc) {
+        timetableTitle = doc.title || doc.name || `${canonicalClass} Timetable`;
+        schedule = doc.days || doc.schedule || doc.periods || [];
+      }
+    } catch {
+      schedule = [];
+    }
 
     return {
       success: true,
       student: student ? formatStudentDetail(student) : null,
-      class: targetClass,
-      section: targetSection,
-      schedule: timetable,
+      class: canonicalClass,
+      section: canonicalSection || 'All',
+      timetableTitle,
+      schedule,
+      message: schedule.length
+        ? undefined
+        : `No timetable configured yet for ${canonicalClass}${canonicalSection ? ` (${canonicalSection})` : ''}.`,
     };
   },
 

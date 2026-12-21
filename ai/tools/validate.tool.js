@@ -74,6 +74,7 @@ export const SYSTEM_MODULE_DOMAINS = [
       "school profile", "setting", "settings", "policy", "policies", "rule", "rules",
       "role", "roles", "permission", "permissions", "rbac", "access", "view scope",
       "notice", "circular", "announcement", "dashboard", "analytics", "kpi",
+      "report", "reports", "summary", "overview", "export", "executive",
     ],
   },
 ];
