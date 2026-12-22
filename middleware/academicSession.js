@@ -2,7 +2,7 @@ import { academicError } from '../utils/academicScope.js';
 import { activeAcademicSession, schoolClassOptions } from '../services/academicSessionService.js';
 import { getSchool, readProcurement } from '../services/procurementStore.js';
 
-const modulePaths = /^\/(?:attendance|students|classes|exams|results|homework|online-classes|syllabus|periods|leaves|notices|finance|inventory|budget|payroll|dashboard|reports|ai|documents\/certificates|erp\/(?:classes|curriculum|library|transport|hostel|reports|notifications|notices|leaves|my|all|applicant|request|review))(?:\/|$)/;
+const modulePaths = /^\/(?:attendance|students|classes|exams|results|homework|online-classes|syllabus|periods|leaves|notices|finance|inventory|budget|payroll|dashboard|reports|ai|documents\/certificates|erp\/(?:classes|sections|curriculum|library|transport|hostel|reports|notifications|notices|leaves|my|all|applicant|request|review))(?:\/|$)/;
 const teacherReads = /^\/teachers(?:\/[^/]+|\/export\/csv)?\/?$/;
 const adminRoles = new Set(['super-admin', 'superadmin', 'school-admin', 'admin', 'principal']);
 

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import tenantPlugin from '../utils/tenantPlugin.js';
 import { createDynamicModelProxy } from '../utils/tenantContext.js';
 
@@ -30,7 +30,6 @@ const LibrarySchema = new mongoose.Schema(
     },
     sectionName: {
       type: String,
-      enum: [...SECTION_ENUM, ''],
       trim: true,
       default: '',
     },

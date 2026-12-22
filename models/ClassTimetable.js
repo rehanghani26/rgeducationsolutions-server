@@ -1,6 +1,6 @@
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const SlotAllocationSchema = new mongoose.Schema({
@@ -27,7 +27,7 @@ const ClassTimetableSchema = new mongoose.Schema(
       index: true,
     }, // e.g., "Class 10 - Section A"
     className: { type: String, enum: [...CLASS_ENUM, ''], default: '', index: true },
-    sectionName: { type: String, enum: [...SECTION_ENUM, 'ALL_SECTIONS', 'All Sections', ''], default: '', index: true },
+    sectionName: { type: String, trim: true, default: '', index: true },
     scheduleType: {
       type: String,
       enum: ['regular', 'exam'],

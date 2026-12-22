@@ -6,6 +6,7 @@ import BudgetAllocation from '../models/BudgetAllocation.js';
 import Class from '../models/Class.js';
 import ClassRoom from '../models/ClassRoom.js';
 import ClassSyllabus from '../models/ClassSyllabus.js';
+import ClassTeacherHistory from '../models/ClassTeacherHistory.js';
 import ClassTimetable from '../models/ClassTimetable.js';
 import ClassFeeStructure from '../models/ClassFeeStructure.js';
 import Curriculum from '../models/Curriculum.js';
@@ -62,6 +63,7 @@ const models = {
   vendors: Vendor,
   classes: Class,
   classRooms: ClassRoom,
+  classTeacherHistories: ClassTeacherHistory,
   classTimetables: ClassTimetable,
   classFeeStructures: ClassFeeStructure,
   curriculums: Curriculum,

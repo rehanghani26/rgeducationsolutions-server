@@ -7,6 +7,7 @@ import {
   saveClassOrder, saveSchoolCurriculum, saveSessionConfiguration, schoolClassOptions, schoolCurriculum, writeRolloverSettings,
   ensureSchoolUpcomingSession, ensureUpcomingSession, sessionsInDateOrder, updateFollowingSessionDates,
 } from '../services/academicSessionService.js';
+import { ensureDefaultSectionsInStore } from '../services/classSectionService.js';
 import { getSchool, readProcurement, writeProcurement } from '../services/procurementStore.js';
 import { previewRollover, runRollover } from '../services/sessionRolloverService.js';
 import { procurementError, recordId } from '../utils/procurementValues.js';
@@ -85,8 +86,14 @@ export const activateAcademicSession = handle(async (req, res) => {
     if (selected.isCurrent) return selected;
     if (current) throw procurementError('Use the whole-school upgrade to switch the active session.', 409);
     if (selected.status !== 'upcoming') throw procurementError('Only an upcoming session can be activated.', 409);
-    if (!await schoolCurriculum(store, { persist: true })) throw procurementError('Set the school class range before activating a session.', 409);
+    const curriculum = await schoolCurriculum(store, { persist: true });
+    if (!curriculum) throw procurementError('Set the school class range before activating a session.', 409);
     const session = await store.update('academicSessions', req.params.id, { status: 'active', isCurrent: true });
+    await ensureDefaultSectionsInStore(store, {
+      sessionId: String(recordId(session) || req.params.id),
+      sessionName: session.sessionName || '',
+      classNames: curriculum.classNames || [],
+    });
     await ensureUpcomingSession(store, session);
     return session;
   });

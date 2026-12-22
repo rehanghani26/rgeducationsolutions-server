@@ -1,11 +1,10 @@
 import { scopedStudentRoster } from '../../services/studentEnrollmentService.js';
 import { getAcademicScope } from '../../utils/academicScope.js';
-import { formatClassName, gradeByValue, normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
+import { formatClassName, formatSectionName, gradeByValue, normalizeClassName, normalizeSectionName } from '../../utils/academicClass.js';
 // File: class.tools.js
 // AI Tool definitions and executors for Classes, Sections, and Subjects.
 
 import ClassRoom from '../../models/ClassRoom.js';
-import Section from '../../models/Section.js';
 import Subject from '../../models/Subject.js';
 import Student from '../../models/Student.js';
 import { checkFallback } from '../../config/db.js';
@@ -72,29 +71,30 @@ export const classToolExecutors = {
   },
 
   async getSections(args, context) {
-    let list = [];
+    const scope = getAcademicScope();
     const targetClass = args.className ? normalizeClassName(args.className) || args.className : '';
-    if (checkFallback()) {
-      list = FallbackDb.find('sections') || [];
-      if (targetClass) {
-        list = list.filter((s) =>
-          (s.className || '').toLowerCase() === targetClass.toLowerCase()
-        );
-      }
-    } else {
-      const filter = {};
-      if (targetClass) filter.className = targetClass;
-      list = await Section.find(filter);
-    }
+    const filter = {
+      ...(scope?.sessionId && scope.sessionId !== 'legacy' ? { sessionId: scope.sessionId } : {}),
+      ...(targetClass ? { className: targetClass } : {}),
+    };
+    const allowedGrades = scope?.grades?.length ? new Set(scope.grades.map((g) => g.name)) : null;
+    const rooms = checkFallback()
+      ? (FallbackDb.find('classRooms') || []).filter((room) =>
+        (!filter.sessionId || String(room.sessionId) === String(filter.sessionId)) &&
+        (!targetClass || String(room.className || '').toLowerCase() === targetClass.toLowerCase()))
+      : await ClassRoom.find(filter).sort({ className: 1, sectionName: 1 }).lean();
+    const list = rooms.filter((room) => room.status !== 'archived' && (!allowedGrades || allowedGrades.has(room.className)));
 
     return {
       success: true,
       count: list.length,
-      sections: list.map((s) => ({
-        id: s._id || s.id,
-        name: s.name,
-        className: s.className || '-',
-        capacity: s.capacity || '-',
+      sections: list.map((room) => ({
+        id: room._id || room.id,
+        name: room.sectionName,
+        label: formatSectionName(room.sectionName),
+        className: room.className || '-',
+        capacity: room.capacity || '-',
+        studentCount: room.studentCount ?? room.students?.length ?? 0,
       })),
     };
   },

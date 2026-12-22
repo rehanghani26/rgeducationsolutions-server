@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 // ClassTeacherHistory — one record every time a teacher is assigned to or
@@ -53,7 +53,6 @@ const ClassTeacherHistorySchema = new mongoose.Schema(
     },
     sectionName: {
       type: String,
-      enum: [...SECTION_ENUM, ''],
       trim: true,
       default: '',
     },

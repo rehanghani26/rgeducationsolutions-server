@@ -44,6 +44,8 @@ const initialDb = {
   settings: {},
   // Academic scheduling collections
   academicSessions: [],
+  classRooms: [],
+  classTeacherHistories: [],
   masterPeriods: [],
   classTimetables: [],
   // Payment configuration & dynamic finance ledger collections

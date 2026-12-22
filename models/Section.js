@@ -1,11 +1,11 @@
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 const SectionSchema = new mongoose.Schema({
   name: {
     type: String,
-    enum: SECTION_ENUM,
+    trim: true,
     required: true
   },
   className: {

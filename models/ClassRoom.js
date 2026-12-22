@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import { formatClassName, formatSectionName } from '../utils/academicClass.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -36,11 +36,11 @@ const ClassRoomSchema = new mongoose.Schema(
     }, // e.g. "Class 10"
     sectionName: {
       type: String,
-      enum: SECTION_ENUM,
       required: true,
       trim: true,
+      maxlength: 40,
       index: true,
-    }, // e.g. "Section A"
+    }, // e.g. "SECTION_A", "SECTION_1", or custom name like "Rose"
     displayName: {
       type: String,
       trim: true,
@@ -54,7 +54,11 @@ const ClassRoomSchema = new mongoose.Schema(
     },
     capacity: {
       type: Number,
-      default: 40,
+      default: null,
+    },
+    isDefault: {
+      type: Boolean,
+      default: false,
     },
 
     // ── Class Teacher ─────────────────────────────────────────────────────────

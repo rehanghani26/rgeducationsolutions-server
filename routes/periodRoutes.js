@@ -7,6 +7,7 @@ import { requireRoleAccess } from "../middleware/rbac.js";
 
 // 8. Controllers
 import {
+  copyClassTimetable,
   createMasterPeriod,
   createSectionTimetables,
   deleteClassTimetable,
@@ -29,6 +30,7 @@ const requireAcademicsRead = requireRoleAccess('academics');
 router.get('/timetable', protect, requireAcademicsRead, getClassTimetable);
 router.post('/timetable', protect, requireRoleAccess('academics', 'SAVE_TIMETABLE', 'super-admin', 'school-admin', 'principal'), saveClassTimetable);
 router.post('/timetable/sections', protect, requireRoleAccess('academics', 'CREATE_SECTION_TIMETABLES', 'super-admin', 'school-admin', 'principal'), createSectionTimetables);
+router.post('/timetable/copy', protect, requireRoleAccess('academics', 'SAVE_TIMETABLE', 'super-admin', 'school-admin', 'principal'), copyClassTimetable);
 router.delete('/timetable/:id', protect, requireRoleAccess('academics', 'DELETE_CLASS_TIMETABLE', 'super-admin', 'school-admin', 'principal'), deleteClassTimetable);
 
 router.get('/', protect, requireAcademicsRead, getMasterPeriods);

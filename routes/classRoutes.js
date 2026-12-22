@@ -9,6 +9,8 @@ import { requireRoleAccess } from "../middleware/rbac.js";
 import {
   assignClassTeacher,
   assignTimetable,
+  bulkAssignClassTeacher,
+  bulkMoveStudents,
   createClassRoom,
   deleteClassRoom,
   enrollStudents,
@@ -19,7 +21,9 @@ import {
   getClassTeacherHistory,
   getClassTimetable,
   getStudentFullHistory,
+  getStudentsByClass,
   getTeacherClassHistory,
+  moveStudentSection,
   promoteClassRoom,
   removeClassTeacher,
   removeStudent,
@@ -32,6 +36,13 @@ const router = express.Router();
 const requireAcademicsRead = requireRoleAccess('academics');
 
 router.get('/session/:sessionId', protect, requireAcademicsRead, getClassRoomsBySession);
+router.get('/by-class/:className/students', protect, requireRoleAccess('academics', 'VIEW_CLASS_ROSTER', 'super-admin', 'school-admin', 'principal', 'director', 'teacher', 'head-teacher', 'hod', 'coordinator'), getStudentsByClass);
+router.patch(
+  '/bulk-assign-teacher',
+  protect,
+  requireRoleAccess('academics', 'ASSIGN_CLASS_TEACHER', 'super-admin', 'school-admin', 'principal', 'admin'),
+  bulkAssignClassTeacher
+);
 router.get('/student/:studentId/history', protect, requireRoleAccess('students'), getStudentFullHistory);
 router.get(
   '/teacher/:teacherId/class-history',
@@ -86,6 +97,18 @@ router.post(
   protect,
   requireRoleAccess('academics', 'ENROLL_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin'),
   enrollStudents
+);
+router.post(
+  '/:id/students/move',
+  protect,
+  requireRoleAccess('academics', 'ENROLL_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin'),
+  bulkMoveStudents
+);
+router.patch(
+  '/:id/students/:studentId/move',
+  protect,
+  requireRoleAccess('academics', 'ENROLL_STUDENTS', 'super-admin', 'school-admin', 'principal', 'admin'),
+  moveStudentSection
 );
 router.delete(
   '/:id/students/:studentId',

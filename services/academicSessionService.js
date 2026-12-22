@@ -5,11 +5,12 @@ import { classKey, gradeByValue, normalizeClassName, standardGrade, standardGrad
 import { addSessionDays, defaultSessionEnd, sessionDay, shiftedSessionEnd, validSessionDay } from '../utils/academicDates.js';
 import { procurementError, recordId as rawRecordId, recordIds } from '../utils/procurementValues.js';
 import { FallbackDb } from './dbFallback.js';
+import { ensureDefaultSectionsInStore } from './classSectionService.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
 
 const recordId = (record) => String(rawRecordId(record) || '');
 
-export const curriculumCollections = ['academicSessions', 'classes', 'schoolCurricula'];
+export const curriculumCollections = ['academicSessions', 'classes', 'schoolCurricula', 'classRooms'];
 export const defaultRolloverSettings = {
   timeZone: 'Asia/Kolkata', prepareTime: '00:00', cutoffTime: '00:00', autoPromote: false,
 };
@@ -179,6 +180,14 @@ export async function initializeSchoolCurriculum(store, body = {}) {
     }
   }
   await store.create('schoolCurricula', range);
+  const currentSession = (await store.find('academicSessions')).find((session) => session.isCurrent);
+  if (currentSession) {
+    await ensureDefaultSectionsInStore(store, {
+      sessionId: recordId(currentSession),
+      sessionName: currentSession.sessionName || '',
+      classNames: range.classNames,
+    });
+  }
   return range;
 }
 
@@ -366,6 +375,13 @@ export async function configureSession(store, body, { id, createdBy, initial = f
   if (current && current.sessionName !== sessionName) {
     const budgets = await store.find('budgetAllocations', { sessionId: currentId });
     for (const budget of budgets) await store.update('budgetAllocations', recordId(budget), { sessionName });
+  }
+  if (makeActive && curriculum?.classNames?.length) {
+    await ensureDefaultSectionsInStore(store, {
+      sessionId: recordId(session),
+      sessionName: session.sessionName || sessionName,
+      classNames: curriculum.classNames,
+    });
   }
   const shiftedSessions = await updateFollowingSessionDates(store, changes);
   const upcomingSession = makeActive ? await ensureUpcomingSession(store, session) : null;

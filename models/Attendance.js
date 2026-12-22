@@ -1,4 +1,4 @@
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -35,7 +35,7 @@ const AttendanceSchema = new mongoose.Schema({
   },
   sectionName: {
     type: String,
-    enum: [...SECTION_ENUM, '', null],
+    trim: true,
   },
   classSection: {
     type: String,

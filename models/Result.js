@@ -1,4 +1,4 @@
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from 'mongoose';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -37,7 +37,7 @@ const ResultSchema = new mongoose.Schema({
   rollNumber: { type: Number },
 
   className: { type: String, enum: [...CLASS_ENUM, '', null] },
-  sectionName: { type: String, enum: [...SECTION_ENUM, '', null] },
+  sectionName: { type: String, trim: true },
   section: { type: String },
 
   // Subject-wise marks

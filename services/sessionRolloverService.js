@@ -9,6 +9,7 @@ import {
   curriculumCollections, curriculumGrades, ensureSchoolUpcomingSession, ensureUpcomingSession,
   readRolloverSettings, scheduledSuccessor, schoolCurriculum,
 } from './academicSessionService.js';
+import { ensureDefaultSectionsInStore } from './classSectionService.js';
 import { readProcurement, writeProcurement } from './procurementStore.js';
 import { FallbackDb } from './dbFallback.js';
 import { carryForwardSessionBalancesInStore } from './financeBillingService.js';
@@ -204,6 +205,12 @@ async function commitPlan(store, source, target, plan, now, actor) {
   for (const room of sourceRooms) await store.update('classRooms', recordId(room), { status: 'completed' });
   await store.update('academicSessions', sourceSessionId, { status: 'completed', isCurrent: false });
   const current = await store.update('academicSessions', targetSessionId, { status: 'active', isCurrent: true });
+  const activeCurriculum = await schoolCurriculum(store);
+  await ensureDefaultSectionsInStore(store, {
+    sessionId: targetSessionId,
+    sessionName: target.sessionName,
+    classNames: activeCurriculum?.classNames || [],
+  });
   await ensureUpcomingSession(store, current);
   await carryForwardSessionBalancesInStore(store, source, target, {
     studentIds: plan.entries.map(({ student }) => recordId(student)),

@@ -1,4 +1,4 @@
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import academicRecordPlugin from '../utils/academicRecordPlugin.js';
 import mongoose from "mongoose";
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
@@ -56,7 +56,7 @@ const ExamSchema = new mongoose.Schema(
     classTargets: [{
       _id: false,
       className: { type: String, enum: CLASS_ENUM },
-      sectionName: { type: String, enum: [...SECTION_ENUM, 'ALL_SECTIONS', 'All Sections', ''] },
+      sectionName: { type: String, trim: true },
     }],
     // subject schedule with marks config
     subjectSchedule: [SubjectScheduleSchema],

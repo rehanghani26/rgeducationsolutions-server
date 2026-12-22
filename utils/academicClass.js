@@ -41,32 +41,51 @@ export function formatClassName(value) {
   return String(value ?? '').trim();
 }
 
-// Resolves any section input (e.g. "SECTION_A", "Section A", "A", "sec-a", { sectionName, name })
-// to a canonical enum value from SECTION_ENUM, or null if not recognized.
+const RESERVED_SECTION_KEYS = /^(?:all(?:[\s_]+sections?)?|section_id|n\/a|null|undefined)$/i;
+const CUSTOM_SECTION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._\-/&()]{0,39}$/;
+
+// Resolves any section input (e.g. "SECTION_A", "Section A", "A", "1", "Section 1", "Rose", { sectionName, name })
+// to a canonical value ("SECTION_A".."SECTION_Z", "SECTION_1".."SECTION_99", or trimmed custom name),
+// or null if empty/reserved/invalid.
 export function normalizeSectionName(value) {
   const raw =
     value && typeof value === 'object'
       ? value.sectionName || value.name || value.section || ''
       : value;
-  const key = classKey(raw);
-  if (!key || /^(?:all(?:[\s_]+sections?)?|section_id|n\/a|null|undefined)$/.test(key)) {
+  const cleaned = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  const key = classKey(cleaned);
+  if (!key || RESERVED_SECTION_KEYS.test(key)) {
     return null;
   }
-  const match = /^(?:sec-|section[\s_]*)?([a-z])$/.exec(key);
-  if (match) {
-    const candidate = `SECTION_${match[1].toUpperCase()}`;
+  const letterMatch = /^(?:sec[-_\s]*|section[\s_]*)?([a-z])$/.exec(key);
+  if (letterMatch) {
+    const candidate = `SECTION_${letterMatch[1].toUpperCase()}`;
     if (SECTION_ENUM.includes(candidate)) return candidate;
   }
-  return SECTION_ENUM.find((name) => classKey(name) === key || classKey(SECTION_LABELS[name]) === key) || null;
+  const numberMatch = /^(?:sec[-_\s]*|section[\s_]*)?(\d{1,2})$/.exec(key);
+  if (numberMatch) {
+    const num = Number(numberMatch[1]);
+    if (num >= 1 && num <= 99) return `SECTION_${num}`;
+  }
+  const knownEnum = SECTION_ENUM.find((name) => classKey(name) === key || classKey(SECTION_LABELS[name]) === key);
+  if (knownEnum) return knownEnum;
+  if (CUSTOM_SECTION_PATTERN.test(cleaned)) return cleaned;
+  return null;
 }
 
-// Formats a section enum value (e.g. "SECTION_A") for display (e.g. "Section A").
+// Formats a section value for display (e.g. "SECTION_A" -> "Section A", "SECTION_1" -> "Section 1", "Rose" -> "Rose").
 export function formatSectionName(value) {
   if (!value) return '';
-  if (/^all(?:[\s_]+sections?)?$/i.test(String(value).trim())) return 'All Sections';
-  const canonical = normalizeSectionName(value);
-  if (canonical) return SECTION_LABELS[canonical] || canonical;
-  return String(value).trim();
+  const text = String(value).trim();
+  if (/^all(?:[\s_]+sections?)?$/i.test(text)) return 'All Sections';
+  const canonical = normalizeSectionName(text);
+  if (canonical) {
+    if (SECTION_LABELS[canonical]) return SECTION_LABELS[canonical];
+    const numMatch = /^SECTION_(\d{1,2})$/.exec(canonical);
+    if (numMatch) return `Section ${numMatch[1]}`;
+    return canonical;
+  }
+  return text;
 }
 
 export function standardGrade(value) {
@@ -98,17 +117,17 @@ export function sectionByValue(value) {
       : value;
   const text = String(raw ?? '').trim();
   const key = classKey(text);
-  if (!key || /^(?:all(?:[\s_]+sections?)?|section_id|n\/a|null|undefined)$/.test(key)) return null;
+  if (!key || RESERVED_SECTION_KEYS.test(key)) return null;
   const canonical = normalizeSectionName(text);
-  if (canonical) {
-    return {
-      name: canonical,
-      label: SECTION_LABELS[canonical] || canonical,
-      letter: canonical.replace(/^SECTION_/, ''),
-      standard: true,
-    };
-  }
-  return null;
+  if (!canonical) return null;
+  const isLetterEnum = SECTION_ENUM.includes(canonical);
+  const label = formatSectionName(canonical);
+  return {
+    name: canonical,
+    label,
+    letter: /^SECTION_/.test(canonical) ? canonical.replace(/^SECTION_/, '') : canonical,
+    standard: isLetterEnum,
+  };
 }
 
 // Checks whether an enrollment or record belongs to the requested section.

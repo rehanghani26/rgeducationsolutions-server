@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
+import { CLASS_ENUM } from '../constants/index.js';
 import { createDynamicModelProxy } from "../utils/tenantContext.js";
 
 // StudentSessionHistory — one record per student per academic session.
@@ -58,11 +58,10 @@ const StudentSessionHistorySchema = new mongoose.Schema(
     }, // e.g. "Class 10"
     sectionName: {
       type: String,
-      enum: SECTION_ENUM,
       required: true,
       trim: true,
       index: true,
-    }, // e.g. "Section A"
+    }, // e.g. "SECTION_A", "SECTION_1", or custom name
     rollNumber: {
       type: Number,
       default: null,

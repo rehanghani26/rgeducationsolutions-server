@@ -563,7 +563,7 @@ export const buildStudentPayload = async (data, req) => {
 
   const admissionNumber = await getNextAdmissionNumber(req);
   const matchedClass = resolveClass(data.class);
-  const matchedSection = resolveSection(data.section);
+  const matchedSection = resolveSection(data.section || 'SECTION_A');
   const resolvedClass = matchedClass ? matchedClass.name : null;
   const resolvedSection = matchedSection ? matchedSection.name : null;
   const academicYear = data.academicYear || currentAcademicYear();

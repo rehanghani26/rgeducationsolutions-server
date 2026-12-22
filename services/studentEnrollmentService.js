@@ -3,7 +3,8 @@ import Student from '../models/Student.js';
 import { checkFallback } from '../config/db.js';
 import { academicError, academicGrade, getAcademicScope } from '../utils/academicScope.js';
 import { recordId as rawRecordId } from '../utils/procurementValues.js';
-import { normalizeClassName, sectionByValue, standardGrade } from '../utils/academicClass.js';
+import { classKey, formatSectionName, normalizeClassName, normalizeSectionName, sectionByValue, standardGrade } from '../utils/academicClass.js';
+import { DEFAULT_SECTION_NAME, formatRoomDisplayName, hasCapacityLimit } from './classSectionService.js';
 import { isStudentUnavailable, isStudentVisible, studentVisibilityFilter, unavailableStudentStatuses } from '../utils/studentStatus.js';
 import { getSchool, readProcurement, writeProcurement } from './procurementStore.js';
 import { FallbackDb } from './dbFallback.js';
@@ -18,7 +19,7 @@ const statusCollections = [...enrollmentCollections, 'hostelAllocations', 'hoste
 
 export function studentPlacement(scope, fields) {
   const grade = academicGrade(scope, fields.class || fields.className);
-  const section = sectionByValue(fields.section || fields.sectionName);
+  const section = sectionByValue(fields.section || fields.sectionName || DEFAULT_SECTION_NAME);
   if (!section) throw academicError('Choose the student’s section.');
   return {
     class: grade.name,
@@ -39,14 +40,55 @@ async function confirmActiveSession(store, scope) {
   }
 }
 
-async function savePlacement(store, scope, student, placement, actor, existing) {
+async function savePlacement(store, scope, student, placement, actor, existing, { requireExistingSection = false } = {}) {
   const studentId = idOf(student);
   const { sessionId, class: className, section: sectionName } = placement;
   const sessionName = scope.session.sessionName;
-  let room = await store.one('classRooms', { sessionId, className, sectionName });
-  if (!room) {
-    room = await store.create('classRooms', { sessionId, sessionName, className, sectionName, createdBy: actor });
+  const activeClassRooms = (await store.find('classRooms', { sessionId, className })).filter(
+    (candidate) => candidate.status !== 'archived'
+  );
+  const targetKey = String(sectionName || '').trim().toLowerCase();
+  let room = activeClassRooms.find(
+    (candidate) => String(candidate.sectionName || '').trim().toLowerCase() === targetKey
+  ) || null;
+  if (!room && classKey(sectionName) === classKey(DEFAULT_SECTION_NAME) && activeClassRooms.length === 0) {
+    room = await store.create('classRooms', {
+      sessionId,
+      sessionName,
+      className,
+      sectionName: DEFAULT_SECTION_NAME,
+      displayName: formatRoomDisplayName(className, DEFAULT_SECTION_NAME, sessionName),
+      room: '',
+      capacity: null,
+      students: [],
+      studentCount: 0,
+      isDefault: true,
+      status: 'active',
+      createdBy: actor || 'System default',
+    });
   }
+  if (!room && requireExistingSection) {
+    throw academicError('No such section exists for this class. Add the section in Academics first.', 400);
+  }
+  if (!room) {
+    room = await store.create('classRooms', {
+      sessionId,
+      sessionName,
+      className,
+      sectionName,
+      capacity: null,
+      createdBy: actor,
+    });
+  }
+  const alreadyMember = (room.students || []).some((member) => String(member) === studentId);
+  const currentCount = room.studentCount ?? room.students?.length ?? 0;
+  if (!alreadyMember && hasCapacityLimit(room.capacity) && currentCount >= Number(room.capacity)) {
+    throw academicError(
+      `${formatSectionName(room.sectionName)} has reached its capacity limit of ${room.capacity} students.`,
+      409
+    );
+  }
+  const resolvedSection = room.sectionName || sectionName;
   const classRoomId = idOf(room);
   if (existing?.classRoomId && String(existing.classRoomId) !== classRoomId) {
     const previous = await store.get('classRooms', existing.classRoomId);
@@ -57,15 +99,16 @@ async function savePlacement(store, scope, student, placement, actor, existing) 
   }
   const students = [...new Set([...(room.students || []).map(String), studentId])];
   await store.update('classRooms', classRoomId, { students, studentCount: students.length });
-  const unchanged = existing && existing.className === className && existing.sectionName === sectionName;
+  const unchanged = existing && existing.className === className &&
+    String(existing.sectionName || '').trim().toLowerCase() === String(resolvedSection || '').trim().toLowerCase();
   let rollNumber = unchanged ? existing.rollNumber : null;
   if (!rollNumber) {
-    const classmates = await store.find('students', { sessionId, class: className, section: sectionName });
+    const classmates = await store.find('students', { sessionId, class: className, section: resolvedSection });
     rollNumber = Math.max(0, ...classmates.filter((member) => idOf(member) !== studentId).map((member) => Number(member.rollNumber) || 0)) + 1;
   }
   const snapshot = {
     studentId, studentName: student.name, admissionNumber: student.admissionNumber,
-    sessionId, sessionName, className, sectionName, classRoomId, rollNumber,
+    sessionId, sessionName, className, sectionName: resolvedSection, classRoomId, rollNumber,
   };
   if (existing) {
     await store.update('studentSessionHistories', idOf(existing), snapshot);
@@ -74,7 +117,7 @@ async function savePlacement(store, scope, student, placement, actor, existing) 
       ...snapshot, enrolledAt: new Date(), enrolledBy: actor, action: 'enrolled', status: 'active',
     });
   }
-  return { currentClassRoomId: classRoomId, rollNumber };
+  return { currentClassRoomId: classRoomId, rollNumber, section: resolvedSection };
 }
 
 export async function createEnrolledStudent(req, data) {
@@ -95,7 +138,7 @@ export async function createEnrolledStudent(req, data) {
       throw academicError('This student email is already registered.', 409);
     }
     const student = await store.create('students', { ...data, ...placement, rollNumber: null });
-    const enrollment = await savePlacement(store, scope, student, placement, req.user?.name || 'Administrator');
+    const enrollment = await savePlacement(store, scope, student, placement, req.user?.name || 'Administrator', null, { requireExistingSection: true });
     return store.update('students', idOf(student), enrollment);
   });
   await syncStudentFeesSafely(req, idOf(created));
@@ -148,7 +191,14 @@ export async function updateEnrolledStudent(req, id, changes) {
       };
     }
     const { className: _ignoredClassName, sectionName: _ignoredSectionName, ...cleanChanges } = changes;
-    const enrollment = await savePlacement(store, scope, { ...student, ...cleanChanges }, placement, req.user?.name || 'Administrator', current);
+    const prevSection = current?.sectionName || student.section || student.sectionName || '';
+    const isPlacementChanged =
+      normalizeClassName(currentClass) !== normalizeClassName(placement.class) ||
+      classKey(normalizeSectionName(prevSection) || prevSection) !== classKey(normalizeSectionName(placement.section) || placement.section);
+    const enrollment = await savePlacement(
+      store, scope, { ...student, ...cleanChanges }, placement, req.user?.name || 'Administrator', current,
+      { requireExistingSection: isPlacementChanged }
+    );
     return store.update('students', idOf(student), { ...cleanChanges, ...placement, ...enrollment });
   });
   await syncStudentFeesSafely(req, idOf(updated));

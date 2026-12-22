@@ -1,20 +1,23 @@
 import { allowsRoleAccess } from './roleAccessService.js';
 ﻿import { randomUUID } from 'node:crypto';
 import { academicError } from '../utils/academicScope.js';
+import { classKey, normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { cleanText } from '../utils/procurementValues.js';
+import { isStudentUnavailable } from '../utils/studentStatus.js';
 import {
   academicsScope, canManageAcademics, checkRevision, idOf,
   linkedStudents, requireAcademicAccess, roleOf, teacherForAccount, writeAcademics,
 } from './academicsAccess.js';
 import { publishedSyllabus, requireTitle } from './classSyllabusService.js';
+import { ensureDefaultSectionsForScope, hasCapacityLimit, normalizedCapacity } from './classSectionService.js';
 import { orderedGrades } from './academicSessionService.js';
 import { readProcurement } from './procurementStore.js';
 
 const teacherName = (teacher) => teacher?.name || [teacher?.firstName, teacher?.lastName].filter(Boolean).join(' ');
 const versioned = (row) => Boolean(row.classRoomId && row.subjectId);
-const roomSummary = ({ _id, id, className, sectionName, classTeacherId, classTeacherName, timetableId, studentCount, status }) => ({
-  id: idOf(_id || id), className, sectionName, classTeacherId: idOf(classTeacherId),
-  classTeacherName, timetableId: idOf(timetableId), studentCount: studentCount || 0, status,
+const roomSummary = ({ _id, id, className, sectionName, room, classTeacherId, classTeacherName, timetableId, studentCount, capacity, status }) => ({
+  id: idOf(_id || id), className, sectionName, room: room || '', classTeacherId: idOf(classTeacherId),
+  classTeacherName, timetableId: idOf(timetableId), studentCount: studentCount || 0, capacity: normalizedCapacity(capacity), status,
 });
 
 export async function readAcademicWorkspace(req) {
@@ -38,34 +41,107 @@ export async function readAcademicWorkspace(req) {
   }
   const teacher = manage ? null : await teacherForAccount(store, req);
   requireAcademicAccess(manage || teacher);
+  await ensureDefaultSectionsForScope(req, scope);
   const teacherId = idOf(teacher);
   const match = { sessionId: scope.sessionId };
-  const [rooms, courses, plans, subjects, teachers, classMaster] = await Promise.all([
+  const [rooms, courses, plans, subjects, teachers, classMaster, timetables, enrollments, sessionStudents] = await Promise.all([
     store.find('classRooms', match), store.find('curriculums', match), store.find('syllabus', match),
     manage ? store.find('subjects') : [],
     manage ? store.find('teachers') : [],
     manage ? orderedGrades(store) : [],
+    store.find('classTimetables', match),
+    manage ? store.find('studentSessionHistories', match) : [],
+    manage ? store.find('students', match) : [],
   ]);
+  const allowedGrades = new Set(scope.grades.map(({ name }) => name));
+  const activeRooms = rooms.filter((room) => room.status !== 'archived' && allowedGrades.has(room.className));
+  const enrollmentByStudent = new Map(enrollments.map((entry) => [idOf(entry.studentId), entry]));
+  const roomStudentCounts = new Map();
+  const classStudentCounts = new Map();
+  if (manage) {
+    for (const student of sessionStudents) {
+      if (!scope.readOnly && isStudentUnavailable(student)) continue;
+      const enrollment = enrollmentByStudent.get(idOf(student));
+      const cls = normalizeClassName(enrollment?.className || student.class || student.className);
+      if (!cls || !allowedGrades.has(cls)) continue;
+      classStudentCounts.set(cls, (classStudentCounts.get(cls) || 0) + 1);
+      const sec = normalizeSectionName(enrollment?.sectionName || student.section || student.sectionName);
+      if (sec) {
+        const key = `${cls}::${classKey(sec)}`;
+        roomStudentCounts.set(key, (roomStudentCounts.get(key) || 0) + 1);
+      }
+    }
+  }
+  const roomCount = (room) => {
+    const key = `${room.className}::${classKey(normalizeSectionName(room.sectionName) || room.sectionName)}`;
+    return Math.max(room.studentCount ?? room.students?.length ?? 0, roomStudentCounts.get(key) || 0);
+  };
+  const timetableByRoom = new Map();
+  const timetableByKey = new Map();
+  for (const tt of timetables) {
+    if ((tt.scheduleType || 'regular') !== 'regular') continue;
+    if (tt.classRoomId) timetableByRoom.set(idOf(tt.classRoomId), idOf(tt));
+    if (tt.className && tt.sectionName) {
+      timetableByKey.set(`${tt.className}::${String(tt.sectionName).trim().toLowerCase()}`, idOf(tt));
+    }
+  }
   const activeCourses = courses.filter(versioned);
   const visibleRoomIds = new Set(teacherId
     ? activeCourses.filter((course) => idOf(course.teacherId) === teacherId).map((course) => idOf(course.classRoomId))
     : []);
-  const visibleRooms = rooms.filter((room) => manage || (teacherId && (
+  const visibleRooms = activeRooms.filter((room) => manage || (teacherId && (
     idOf(room.classTeacherId) === teacherId || visibleRoomIds.has(idOf(room))
   )));
+  const resolvedTimetableId = (room) =>
+    idOf(room.timetableId) ||
+    timetableByRoom.get(idOf(room)) ||
+    timetableByKey.get(`${room.className}::${String(room.sectionName || '').trim().toLowerCase()}`) ||
+    '';
   return {
     manage, readOnly: scope.readOnly, teacherId, sessionName: scope.session.sessionName,
     classMaster: classMaster.map(({ name, label, sortOrder }) => ({ name, label, sortOrder })),
     rooms: visibleRooms.map((room) => ({
       ...roomSummary(room),
+      studentCount: roomCount(room),
+      timetableId: resolvedTimetableId(room),
       ...(manage && { openRequests: activeCourses.filter((course) =>
         idOf(course.classRoomId) === idOf(room) && course.changeRequest?.note && !course.changeRequest.resolvedAt).length }),
     })),
     classes: manage ? scope.grades.map(({ name, label }) => {
       const plan = plans.find((row) => row.className === name);
+      const gradeRooms = activeRooms
+        .filter((room) => room.className === name)
+        .sort((a, b) => String(a.sectionName || '').localeCompare(String(b.sectionName || ''), undefined, { numeric: true }));
+      const roomSum = gradeRooms.reduce((sum, room) => sum + roomCount(room), 0);
+      const studentCount = Math.max(roomSum, classStudentCounts.get(name) || 0);
+      const capacity = gradeRooms.reduce((sum, room) => sum + (hasCapacityLimit(room.capacity) ? Number(room.capacity) : 0), 0);
+      const hasUnlimitedSections = gradeRooms.some((room) => !hasCapacityLimit(room.capacity));
+      const timetableCount = gradeRooms.filter((room) => Boolean(resolvedTimetableId(room))).length;
+      const classTeachers = [...new Set(gradeRooms.map((room) => String(room.classTeacherName || '').trim()).filter(Boolean))];
+      const activeSubjects = plan?.published?.subjects?.length ? plan.published.subjects : (plan?.subjects || []);
+      const chapterCount = activeSubjects.reduce((sum, item) => sum + (item.chapters?.length || 0), 0);
       return {
-        name, label, status: plan?.status || (plan ? 'legacy' : 'unplanned'),
-        version: plan?.published?.version || 0, subjectCount: plan?.published?.subjects?.length || 0,
+        name,
+        label,
+        status: plan?.status || (plan ? 'legacy' : 'unplanned'),
+        version: plan?.published?.version || 0,
+        subjectCount: activeSubjects.length,
+        publishedSubjectCount: plan?.published?.subjects?.length || 0,
+        chapterCount,
+        sectionCount: gradeRooms.length,
+        studentCount,
+        capacity,
+        hasUnlimitedSections,
+        timetableCount,
+        classTeachers,
+        sections: gradeRooms.map((room) => ({
+          id: idOf(room),
+          sectionName: room.sectionName,
+          studentCount: roomCount(room),
+          capacity: normalizedCapacity(room.capacity),
+          classTeacherName: room.classTeacherName || '',
+          hasTimetable: Boolean(resolvedTimetableId(room)),
+        })),
       };
     }) : [],
     subjects: subjects.map((row) => ({ id: idOf(row), name: row.name, code: row.code, type: row.type })),

@@ -1,7 +1,7 @@
 import { addressDetailsSchema } from './addressSchema.js';
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { CLASS_ENUM, SECTION_ENUM } from "../constants/index.js";
+import { CLASS_ENUM } from "../constants/index.js";
 import { currentAcademicYear } from "../utils/studentUtil.js";
 import tenantPlugin from "../utils/tenantPlugin.js";
 
@@ -65,10 +65,10 @@ const StudentSchema = new mongoose.Schema(
       enum: [...CLASS_ENUM, null],
       default: null,
     },
-    // Section info stored as canonical enum name
+    // Section info stored as canonical code (SECTION_A, SECTION_1) or custom section name
     section: {
       type: String,
-      enum: [...SECTION_ENUM, null],
+      trim: true,
       default: null,
     },
     // Academic year e.g. "2025-26"

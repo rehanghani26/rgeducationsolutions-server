@@ -2,10 +2,11 @@ import { normalizePortalFiles } from '../services/portalFileService.js';
 import { normalizePortalAddress } from '../utils/address.js';
 import { saveSchoolSettings, schoolAddress } from '../services/schoolSettingsService.js';
 import { academicError, getAcademicScope } from '../utils/academicScope.js';
-import { getSchool, writeProcurement } from '../services/procurementStore.js';
+import { getSchool, readProcurement, writeProcurement } from '../services/procurementStore.js';
 import { orderedGrades } from '../services/academicSessionService.js';
+import { ensureDefaultSectionsForScope, normalizedCapacity } from '../services/classSectionService.js';
 import { CLASS_ENUM, SECTION_ENUM } from '../constants/index.js';
-import { standardGrade } from '../utils/academicClass.js';
+import { formatSectionName, normalizeClassName, standardGrade } from '../utils/academicClass.js';
 // 3. Configuration
 import { checkFallback } from '../config/db.js';
 import { uploadManagedFile, storedFileValue, resolveFileUrl, isS3Key, validateManagedReference } from '../config/s3.js';
@@ -19,7 +20,6 @@ import {
   deleteNotice as deleteNoticeCtrl,
 } from './noticeController.js';
 import Parent from '../models/Parent.js';
-import Section from '../models/Section.js';
 import Setting from '../models/Setting.js';
 import Student from '../models/Student.js';
 import Subject from '../models/Subject.js';
@@ -45,34 +45,64 @@ import {
 // Upload an image buffer to S3 under the company-profile folder.
 // Returns an S3-result-shaped object.
 
-// Retrieve all registered academic classes.
+// Retrieve all active session classrooms (single source of truth for class-section pairs).
 //
 // Route: GET /api/erp/classes
 export const getClasses = async (req, res) => {
   try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('classes');
-    } else {
-      list = await ClassRoom.find().sort({ className: 1, sectionName: 1 });
+    const scope = getAcademicScope();
+    const sessionId = req.query.sessionId || req.academicSessionId || scope?.sessionId || null;
+    if (scope && (!sessionId || String(sessionId) === String(scope.sessionId))) {
+      await ensureDefaultSectionsForScope(req, scope);
     }
+    const allowedGrades = scope?.grades?.length ? new Set(scope.grades.map((g) => g.name)) : null;
+    const filter = { ...(sessionId && sessionId !== 'legacy' ? { sessionId } : {}) };
+    let list = checkFallback()
+      ? await readProcurement(req).find('classRooms', filter)
+      : await ClassRoom.find(filter).sort({ className: 1, sectionName: 1 }).lean();
+    list = list
+      .filter((room) => room.status !== 'archived' && (!allowedGrades || allowedGrades.has(room.className)))
+      .map((room) => ({ ...room, capacity: normalizedCapacity(room.capacity) }));
     return res.json({ success: true, classes: list, classEnum: CLASS_ENUM });
   } catch (err) {
     return sendError(res, 'Server error', 500, err);
   }
 };
 
-// Retrieve all registered academic sections.
+// Retrieve all created academic sections for the active session (from ClassRoom records).
 //
 // Route: GET /api/erp/sections
 export const getSections = async (req, res) => {
   try {
-    let list = [];
-    if (checkFallback()) {
-      list = FallbackDb.find('sections');
-    } else {
-      list = await Section.find();
+    const scope = getAcademicScope();
+    const sessionId = req.query.sessionId || req.academicSessionId || scope?.sessionId || null;
+    if (scope && (!sessionId || String(sessionId) === String(scope.sessionId))) {
+      await ensureDefaultSectionsForScope(req, scope);
     }
+    const classFilter = req.query.className ? normalizeClassName(req.query.className) || req.query.className : '';
+    const allowedGrades = scope?.grades?.length ? new Set(scope.grades.map((g) => g.name)) : null;
+    const filter = {
+      ...(sessionId && sessionId !== 'legacy' ? { sessionId } : {}),
+      ...(classFilter ? { className: classFilter } : {}),
+    };
+    const rooms = checkFallback()
+      ? await readProcurement(req).find('classRooms', filter)
+      : await ClassRoom.find(filter).sort({ className: 1, sectionName: 1 }).lean();
+    const list = rooms
+      .filter((room) => room.status !== 'archived' && (!allowedGrades || allowedGrades.has(room.className)))
+      .map((room) => ({
+        _id: room._id || room.id,
+        id: room._id || room.id,
+        name: room.sectionName,
+        label: formatSectionName(room.sectionName),
+        className: room.className,
+        room: room.room || '',
+        capacity: normalizedCapacity(room.capacity),
+        enrolled: room.studentCount ?? room.students?.length ?? 0,
+        classTeacherId: room.classTeacherId || null,
+        classTeacherName: room.classTeacherName || '',
+        sessionId: room.sessionId,
+      }));
     return res.json({ success: true, sections: list, sectionEnum: SECTION_ENUM });
   } catch (err) {
     return sendError(res, 'Server error', 500, err);
