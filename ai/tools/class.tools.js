@@ -54,9 +54,9 @@ export const classToolExecutors = {
     if (scope) return { success: true, count: scope.grades.length, classes: scope.grades.map(({ name, label }) => ({ name, label: label || formatClassName(name) })) };
     let list = [];
     if (checkFallback()) {
-      list = FallbackDb.find('classes') || [];
+      list = (FallbackDb.find('classRooms') || []).filter((room) => room.status !== 'archived');
     } else {
-      list = await ClassRoom.find().sort({ className: 1, sectionName: 1 });
+      list = await ClassRoom.find({ status: { $ne: 'archived' } }).sort({ className: 1, sectionName: 1 });
     }
 
     return {
@@ -65,7 +65,7 @@ export const classToolExecutors = {
       classes: list.map((c) => ({
         id: c._id || c.id,
         name: c.displayName || `${formatClassName(c.className || c.name)} - ${c.sectionName || ''}`,
-        capacity: c.capacity || '-',
+        capacity: c.capacity ?? 'No limit',
       })),
     };
   },
@@ -92,8 +92,8 @@ export const classToolExecutors = {
         id: room._id || room.id,
         name: room.sectionName,
         label: formatSectionName(room.sectionName),
-        className: room.className || '-',
-        capacity: room.capacity || '-',
+        className: room.className || '',
+        capacity: room.capacity ?? 'No limit',
         studentCount: room.studentCount ?? room.students?.length ?? 0,
       })),
     };

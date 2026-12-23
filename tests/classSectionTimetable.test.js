@@ -293,6 +293,29 @@ test('class sections, custom names, multi-section teachers, student move, and ti
     body: { className: 'CLASS_1', sectionNames: ['SECTION_Z'], scheduleType: 'regular', masterPeriodId: master.id, allocations: [] },
   })).status, 400);
 
+  // Master period list must NOT inject hardcoded legacy Saturday schedules when only monday is configured
+  const masterRes = await reqApi('/periods?type=regular');
+  assert.equal(masterRes.status, 200);
+  const fetchedMaster = masterRes.body.data.schedules.find((m) => (m._id || m.id) === master.id);
+  assert.ok(fetchedMaster);
+  assert.equal(fetchedMaster.daySchedules.saturday, undefined);
+
+  // 2nd & 3rd updates via POST /periods/timetable with timetableId ONLY (no className / classSectionKey) must succeed cleanly
+  const updateById = await reqApi(`/periods/timetable?sessionId=${sessionId}`, {
+    method: 'POST',
+    body: {
+      timetableId: ttId,
+      scheduleType: 'regular',
+      masterPeriodId: master.id,
+      allocations: [{
+        day: 'monday', periodOrder: 1, periodType: 'class',
+        startTime: '08:00', endTime: '09:00', subject: 'English', teacherName: 'Ravi Verma',
+      }],
+    },
+  });
+  assert.equal(updateById.status, 200);
+  assert.equal(updateById.body.data.timetable.allocations[0].subject, 'English');
+
   // Copy to Rose
   const copyRes = await reqApi(`/periods/timetable/copy?sessionId=${sessionId}`, {
     method: 'POST',

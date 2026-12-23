@@ -1,7 +1,7 @@
 import {
   defaultMasterPeriod, listClassTimetables, listMasterPeriods, removeMasterPeriod, saveMasterPeriod, setDefaultMasterPeriod, writePeriodRecords,
 } from '../services/masterPeriodService.js';
-import { classKey, gradeByValue, normalizeSectionName } from '../utils/academicClass.js';
+import { classKey, gradeByValue, normalizeClassName, normalizeSectionName } from '../utils/academicClass.js';
 import { academicFields, academicGrade, getAcademicScope } from '../utils/academicScope.js';
 import { procurementError, recordId, recordIds, sendProcurementError } from '../utils/procurementValues.js';
 import { sendCreated, sendSuccess } from '../utils/responseUtil.js';
@@ -55,7 +55,7 @@ const matchesType = (timetable, type) => (timetable.scheduleType || 'regular') =
 const normalizeClassKey = (key) => classKey(key).replace(/\s+[-\u2013\u2014]\s+/g, ' - ');
 
 function timetableTarget(row, grades) {
-  const [classFromKey, sectionFromKey] = classKey(row.classSectionKey).split(/\s+[-\u2013\u2014]\s+/, 2);
+  const [classFromKey = '', sectionFromKey = ''] = classKey(row.classSectionKey).split(/\s+[-\u2013\u2014]\s+/, 2);
   const grade = gradeByValue(grades, row.className) || gradeByValue(grades, classFromKey);
   const rawSection = row.sectionName || sectionFromKey || '';
   const sectionName = normalizeSectionName(rawSection) || rawSection;
@@ -69,7 +69,61 @@ function sameTimetableSection(record, target, grades) {
   if (normalizeClassKey(record.classSectionKey) === normalizeClassKey(target.classSectionKey)) return true;
   const existing = timetableTarget(record, grades);
   const desired = timetableTarget(target, grades);
-  return existing.className && existing.className === desired.className && desired.section && existing.section === desired.section;
+  return Boolean(existing.className && existing.className === desired.className && desired.section && existing.section === desired.section);
+}
+
+function sanitizeAllocations(allocations) {
+  return allocations.map((slot) => ({
+    day: String(slot?.day || '').trim().toLowerCase(),
+    periodOrder: Number(slot?.periodOrder) || 1,
+    periodId: String(slot?.periodId || ''),
+    periodType: String(slot?.periodType || 'class'),
+    customLabel: String(slot?.customLabel || ''),
+    startTime: String(slot?.startTime || ''),
+    endTime: String(slot?.endTime || ''),
+    subject: String(slot?.subject || '').trim(),
+    teacherId: slot?.teacherId ? String(slot.teacherId) : '',
+    teacherName: String(slot?.teacherName || '').trim(),
+    roomNo: String(slot?.roomNo || '').trim(),
+    bookName: String(slot?.bookName || '').trim(),
+    subjectCode: String(slot?.subjectCode || '').trim(),
+  }));
+}
+
+function findMatchingRoom(rooms, className, sectionName) {
+  if (!className || !sectionName) return null;
+  const clsKey = classKey(normalizeClassName(className) || className);
+  const secKey = classKey(normalizeSectionName(sectionName) || sectionName);
+  return rooms.find(
+    (room) =>
+      room.status !== 'archived' &&
+      classKey(normalizeClassName(room.className) || room.className) === clsKey &&
+      classKey(normalizeSectionName(room.sectionName) || room.sectionName) === secKey
+  ) || null;
+}
+
+async function resolveMasterPeriodId(store, session, scheduleType, requestedId, existingId = '') {
+  const nextId = String(requestedId ?? existingId ?? '').trim();
+  const currentId = String(existingId || '').trim();
+  if (nextId && nextId === currentId) return nextId;
+
+  const schedules = await store.find('masterPeriods', session);
+  if (nextId) {
+    const exists = schedules.some((item) => recordIds(item).includes(nextId) && matchesType(item, scheduleType));
+    if (!exists) {
+      throw procurementError('The selected master schedule is unavailable in this academic session.', 409);
+    }
+    return nextId;
+  }
+  return String(recordId(defaultMasterPeriod(schedules, scheduleType)) || '');
+}
+
+async function linkRoomIfNeeded(store, room, timetable) {
+  if (!room || !timetable) return;
+  const ttId = String(recordId(timetable));
+  if (String(room.timetableId || '') !== ttId) {
+    await store.update('classRooms', recordId(room), { timetableId: ttId });
+  }
 }
 
 export const getClassTimetable = handle(async (req, res) => {
@@ -84,84 +138,184 @@ export const getClassTimetable = handle(async (req, res) => {
   return sendData(res, { timetable: timetable || null, timetables });
 });
 
+async function updateExistingTimetable(req, store, session, scope, {
+  timetableId, scheduleType, masterPeriodId, allocations,
+}) {
+  const entries = (await store.find('classTimetables', session)).filter((item) => matchesType(item, scheduleType));
+  const saved = entries.find((item) => recordIds(item).includes(String(timetableId)));
+  if (!saved) throw procurementError('This timetable is no longer available.', 404);
+
+  const linkedMasterId = await resolveMasterPeriodId(store, session, scheduleType, masterPeriodId, saved.masterPeriodId);
+  const rooms = scope ? await store.find('classRooms', session) : [];
+  const parsed = timetableTarget(saved, scope?.grades || []);
+  const resolvedClass = saved.className || normalizeClassName(parsed.className) || '';
+  const resolvedSection = saved.sectionName || normalizeSectionName(parsed.section) || parsed.section || '';
+
+  const room = scheduleType === 'regular'
+    ? (saved.classRoomId && rooms.find((r) => recordIds(r).includes(String(saved.classRoomId)) && r.status !== 'archived')) ||
+      findMatchingRoom(rooms, resolvedClass, resolvedSection)
+    : null;
+  const canLinkRoom = Boolean(
+    room && (!room.timetableId || String(room.timetableId) === String(recordId(saved)))
+  );
+
+  const fields = {
+    masterPeriodId: linkedMasterId,
+    allocations,
+    ...(canLinkRoom && { classRoomId: recordId(room) }),
+    ...(!saved.className && resolvedClass && { className: resolvedClass }),
+    ...(!saved.sectionName && resolvedSection && { sectionName: resolvedSection }),
+  };
+
+  if (scope) {
+    Object.assign(fields, academicFields(scope, 'classTimetables', fields, { creating: false }));
+  }
+
+  const updated = await store.update('classTimetables', recordId(saved), fields);
+  if (canLinkRoom) await linkRoomIfNeeded(store, room, updated);
+  return [updated];
+}
+
+async function createOrSaveSectionTimetables(req, store, session, scope, {
+  sectionNames, classSectionKey, className, sectionName, scheduleType, masterPeriodId, allocations, createOnly,
+}) {
+  const target = className || classSectionKey || '';
+  if (!target) throw procurementError('className is required.');
+
+  const grade = sectionNames && scope ? academicGrade(scope, target) : null;
+  const gradeName = grade?.name || normalizeClassName(target) || className || target;
+  const rooms = scope ? await store.find('classRooms', session) : [];
+
+  let destinations;
+  if (sectionNames) {
+    destinations = sectionNames.map((rawSection) => {
+      const canonicalSec = normalizeSectionName(rawSection);
+      if (!canonicalSec) throw procurementError('Choose a valid section.');
+      const room = findMatchingRoom(rooms, gradeName, canonicalSec);
+      if (scope && !room) {
+        throw procurementError(`Section "${canonicalSec}" does not exist for this class. Add the section first.`, 400);
+      }
+      const resolvedSec = room?.sectionName || canonicalSec;
+      return {
+        className: gradeName,
+        sectionName: resolvedSec,
+        classSectionKey: `${gradeName} - ${resolvedSec}`,
+      };
+    });
+  } else {
+    const [rawClassFromKey = '', rawSecFromKey = ''] = String(target).split(/\s+[-\u2013\u2014]\s+/, 2);
+    const resolvedClass = grade?.name || normalizeClassName(className || rawClassFromKey) || className || rawClassFromKey;
+    const resolvedSec = normalizeSectionName(sectionName || rawSecFromKey) || sectionName || rawSecFromKey;
+    const resolvedKey = classSectionKey || (resolvedSec ? `${resolvedClass} - ${resolvedSec}` : resolvedClass);
+    destinations = [{
+      classSectionKey: resolvedKey,
+      className: resolvedClass,
+      sectionName: resolvedSec,
+    }];
+  }
+
+  const create = Boolean(sectionNames) || createOnly === true;
+  const entries = (await store.find('classTimetables', session)).filter((item) => matchesType(item, scheduleType));
+  const matches = destinations.map((destination) => {
+    const existing = entries.find(
+      (item) =>
+        item.classSectionKey === destination.classSectionKey ||
+        (destination.className &&
+          destination.sectionName &&
+          item.className === destination.className &&
+          classKey(normalizeSectionName(item.sectionName) || item.sectionName) ===
+            classKey(normalizeSectionName(destination.sectionName) || destination.sectionName)) ||
+        (create && sameTimetableSection(item, destination, scope?.grades || []))
+    );
+    if (create && existing) {
+      throw procurementError(`${destination.classSectionKey} already has a timetable. Use Edit in the saved list.`, 409);
+    }
+    return { destination, existing };
+  });
+
+  const linkedMasterId = await resolveMasterPeriodId(
+    store,
+    session,
+    scheduleType,
+    masterPeriodId,
+    matches[0]?.existing?.masterPeriodId
+  );
+
+  const timetables = [];
+  for (const { destination, existing: saved } of matches) {
+    const fields = {
+      ...destination,
+      scheduleType,
+      masterPeriodId: linkedMasterId,
+      allocations,
+    };
+    if (scope) {
+      Object.assign(fields, academicFields(scope, 'classTimetables', fields, { creating: !saved }));
+    }
+    const room = scheduleType === 'regular'
+      ? findMatchingRoom(rooms, fields.className || saved?.className, fields.sectionName || saved?.sectionName)
+      : null;
+    const canLinkRoom = Boolean(
+      room && (!room.timetableId || (saved && String(room.timetableId) === String(recordId(saved))))
+    );
+    if (canLinkRoom) fields.classRoomId = recordId(room);
+
+    const timetable = saved
+      ? await store.update('classTimetables', recordId(saved), fields)
+      : await store.create('classTimetables', {
+          ...fields,
+          ...session,
+          sessionName: scope?.session?.sessionName || '',
+          createdBy: req.user?.name || 'admin',
+        });
+
+    if (canLinkRoom) await linkRoomIfNeeded(store, room, timetable);
+    timetables.push(timetable);
+  }
+  return timetables;
+}
+
 async function saveTimetables(req, sectionNames) {
   const {
     classSectionKey, className = '', sectionName = '',
     scheduleType = 'regular', masterPeriodId, allocations = [], timetableId, createOnly,
   } = req.body || {};
-  const target = className || classSectionKey;
-  if (!timetableId && !target) throw procurementError('className is required.');
-  if (sectionNames && timetableId) throw procurementError('Edit saved timetables individually.');
-  if (sectionNames && !['regular', 'exam'].includes(scheduleType)) throw procurementError('Choose a regular or exam schedule.');
-  if (!Array.isArray(allocations)) throw procurementError('Provide a list of period allocations.');
+
+  if (!timetableId && !(className || classSectionKey)) {
+    throw procurementError('className is required.');
+  }
+  if (sectionNames && timetableId) {
+    throw procurementError('Edit saved timetables individually.');
+  }
+  if (sectionNames && !['regular', 'exam'].includes(scheduleType)) {
+    throw procurementError('Choose a regular or exam schedule.');
+  }
+  if (!Array.isArray(allocations)) {
+    throw procurementError('Provide a list of period allocations.');
+  }
+
   const scope = getAcademicScope();
-  const grade = sectionNames && scope ? academicGrade(scope, target) : null;
-  const gradeName = grade?.name || className || target;
-  const create = Boolean(sectionNames) || createOnly === true;
+  const cleanAllocations = sanitizeAllocations(allocations);
 
   return writePeriodRecords(req, ['classTimetables', 'masterPeriods', 'classRooms'], async (store, session) => {
-    const rooms = scope ? await store.find('classRooms', session) : [];
-    const findRoom = (clsName, secName) => {
-      const targetKey = classKey(secName);
-      return rooms.find((room) =>
-        room.className === clsName &&
-        room.status !== 'archived' &&
-        classKey(room.sectionName) === targetKey);
-    };
-    const destinations = sectionNames ? sectionNames.map((rawSection) => {
-      const canonicalSec = normalizeSectionName(rawSection);
-      if (!canonicalSec) throw procurementError('Choose a valid section.');
-      const room = findRoom(gradeName, canonicalSec);
-      if (scope && !room) {
-        throw procurementError(`Section "${canonicalSec}" does not exist for this class. Add the section first.`, 400);
-      }
-      const name = room?.sectionName || canonicalSec;
-      return { className: gradeName, sectionName: name, classSectionKey: gradeName + ' - ' + name };
-    }) : [{
-      classSectionKey: classSectionKey || (sectionName ? `${target} - ${normalizeSectionName(sectionName) || sectionName}` : target),
-      className: grade?.name || className || target.split(/\s+[-\u2013\u2014]\s+/)[0],
-      sectionName: normalizeSectionName(sectionName) || sectionName,
-    }];
-    const entries = (await store.find('classTimetables', session)).filter((item) => matchesType(item, scheduleType));
-    const matches = destinations.map((destination) => {
-      const existing = timetableId
-        ? entries.find((item) => recordIds(item).includes(String(timetableId)))
-        : entries.find((item) => item.classSectionKey === destination.classSectionKey ||
-          (destination.className && destination.sectionName && item.className === destination.className && item.sectionName === destination.sectionName) ||
-          (create && sameTimetableSection(item, destination, scope?.grades || [])));
-      if (timetableId && !existing) throw procurementError('This timetable is no longer available.', 404);
-      if (create && existing) {
-        throw procurementError(destination.classSectionKey + ' already has a timetable. Use Edit in the saved list.', 409);
-      }
-      return { destination, existing };
-    });
-
-    const existing = matches[0].existing;
-    let linkedId = String(masterPeriodId ?? existing?.masterPeriodId ?? '');
-    if ((linkedId && linkedId !== existing?.masterPeriodId) || !existing) {
-      const schedules = await store.find('masterPeriods', session);
-      if (linkedId && !schedules.some((item) => recordIds(item).includes(linkedId) && matchesType(item, scheduleType))) {
-        throw procurementError('The selected master schedule is unavailable in this academic session.', 409);
-      }
-      if (!linkedId) linkedId = String(recordId(defaultMasterPeriod(schedules, scheduleType)) || '');
-    }
-
-    const timetables = [];
-    for (const { destination, existing: saved } of matches) {
-      const fields = { masterPeriodId: linkedId, allocations };
-      if (!timetableId) Object.assign(fields, {
-        ...destination, className: destination.className || saved?.className || '', scheduleType,
+    if (timetableId) {
+      return updateExistingTimetable(req, store, session, scope, {
+        timetableId,
+        scheduleType,
+        masterPeriodId,
+        allocations: cleanAllocations,
       });
-      if (scope) Object.assign(fields, academicFields(scope, 'classTimetables', fields, { creating: !saved }));
-      const room = scheduleType === 'regular' && findRoom(fields.className || saved?.className, fields.sectionName || saved?.sectionName);
-      const link = room && (!room.timetableId || (saved && String(room.timetableId) === String(recordId(saved))));
-      if (link) fields.classRoomId = recordId(room);
-      const timetable = saved ? await store.update('classTimetables', recordId(saved), fields)
-        : await store.create('classTimetables', { ...fields, ...session, createdBy: req.user?.name || 'admin' });
-      if (link) await store.update('classRooms', recordId(room), { timetableId: recordId(timetable) });
-      timetables.push(timetable);
     }
-    return timetables;
+    return createOrSaveSectionTimetables(req, store, session, scope, {
+      sectionNames,
+      classSectionKey,
+      className,
+      sectionName,
+      scheduleType,
+      masterPeriodId,
+      allocations: cleanAllocations,
+      createOnly,
+    });
   });
 }
 
@@ -225,6 +379,7 @@ export const copyClassTimetable = handle(async (req, res) => {
       );
     }
 
+    const cleanAllocations = sanitizeAllocations(source.allocations || []);
     const savedList = [];
     for (const { room, existing } of targets) {
       const roomId = String(recordId(room));
@@ -234,7 +389,7 @@ export const copyClassTimetable = handle(async (req, res) => {
         sectionName: room.sectionName,
         scheduleType: type,
         masterPeriodId: String(source.masterPeriodId || ''),
-        allocations: (source.allocations || []).map((slot) => ({ ...slot })),
+        allocations: cleanAllocations,
         classRoomId: roomId,
         sessionName: room.sessionName || scope?.session?.sessionName || '',
       };

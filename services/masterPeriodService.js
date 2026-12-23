@@ -35,30 +35,19 @@ function normalizePeriods(periods) {
   }));
 }
 
-const legacySaturday = normalizePeriods([
-  { type: 'prayer', customLabel: 'Morning Prayer & Assembly', startTime: '08:00', endTime: '08:20' },
-  { type: 'class', customLabel: 'Period 1', startTime: '08:20', endTime: '09:05' },
-  { type: 'class', customLabel: 'Period 2', startTime: '09:05', endTime: '09:50' },
-  { type: 'recess', customLabel: 'Fruit Recess', startTime: '09:50', endTime: '10:15' },
-  { type: 'class', customLabel: 'Period 3', startTime: '10:15', endTime: '11:00' },
-  { type: 'class', customLabel: 'Period 4', startTime: '11:00', endTime: '11:45' },
-  { type: 'leave', customLabel: 'School Dispersal', startTime: '11:45', endTime: '12:00' },
-]);
-
 function daySchedulesFor({ days, periods, schoolStartTime, schoolEndTime, daySchedules }) {
   const keys = new Set([...days, ...Object.keys(daySchedules || {}).filter((key) => validDays.has(key))]);
   return Object.fromEntries([...keys].map((day) => {
     const saved = daySchedules?.[day];
-    const saturday = !saved && day === 'saturday';
     return [day, {
       day,
       dayLabel: saved?.dayLabel || capitalize(day),
-      name: saved?.name || (saturday ? 'Saturday Half Day' : capitalize(day) + ' Schedule'),
+      name: saved?.name || `${capitalize(day)} Schedule`,
       enabled: days.includes(day) && saved?.enabled !== false,
-      isHalfDay: saved?.isHalfDay ?? saturday,
-      schoolStartTime: saved?.schoolStartTime || (saturday ? '08:00' : schoolStartTime),
-      schoolEndTime: saved?.schoolEndTime || (saturday ? '12:00' : schoolEndTime),
-      periods: Array.isArray(saved?.periods) ? normalizePeriods(saved.periods) : saturday ? legacySaturday : periods,
+      isHalfDay: Boolean(saved?.isHalfDay),
+      schoolStartTime: saved?.schoolStartTime || schoolStartTime,
+      schoolEndTime: saved?.schoolEndTime || schoolEndTime,
+      periods: Array.isArray(saved?.periods) ? normalizePeriods(saved.periods) : periods,
     }];
   }));
 }
@@ -70,9 +59,9 @@ function normalizeSchedule(record) {
     ...record,
     scheduleType: typeOf(record),
     name: record.name || record.scheduleName || 'Master Schedule',
-    schoolStartTime: record.schoolStartTime || record.startTime || '07:00',
-    schoolEndTime: record.schoolEndTime || record.endTime || '14:00',
-    days: days.length ? days : weekdays,
+    schoolStartTime: record.schoolStartTime || record.startTime || '',
+    schoolEndTime: record.schoolEndTime || record.endTime || '',
+    days,
     periods: normalizePeriods(record.periods),
   };
   return { ...schedule, daySchedules: daySchedulesFor(schedule) };
